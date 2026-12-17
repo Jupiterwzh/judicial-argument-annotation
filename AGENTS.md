@@ -1,5 +1,7 @@
 # 仓库约束
 
+- 前端采用 Vue 3 和 TypeScript，后端采用 Java 和 Spring Boot，数据库采用 PostgreSQL。分工见[总体架构设计](docs/architecture/总体架构设计.md)。
+
 - 读写文件前，先从仓库根目录到目标文件所在目录依次查阅各级 `AGENTS.md`。规则冲突时，以离目标文件最近的为准。
 - 仅在单一子目录生效的规则只写在该目录的 `AGENTS.md`。
 - 读写文档前还须查阅 [docs/AGENTS.md](docs/AGENTS.md)。开发、测试、验收和代码审查按docs/中的需求判定规则执行。
