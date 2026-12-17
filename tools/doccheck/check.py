@@ -207,7 +207,7 @@ def main():
     for path in docs:
         lines = path.read_text(encoding="utf-8").split("\n")
         check_links(path, lines)
-        if (ROOT / "docs" / "archive") in path.parents:
+        if (ROOT / "docs" / "archive") in path.parents and path.name != "AGENTS.md":
             continue
         rows.append(check_document(path, lines, default, overrides))
         corpus.append((path.relative_to(ROOT).as_posix(), lines))
