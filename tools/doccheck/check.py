@@ -104,15 +104,24 @@ def sections_of(lines):
     return out
 
 
-def check_document(path, default, overrides):
+def check_links(path, lines):
+    for number, line in enumerate(lines, start=1):
+        for match in LINK.finditer(line):
+            target = match.group(2)
+            if not target or target.startswith("#") or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
+                continue
+            local = target.split("#", 1)[0]
+            if local and not (path.parent / local).exists():
+                report("error", path.relative_to(ROOT).as_posix(), number, f"链接指向不存在的文件：{target}")
+
+
+def check_document(path, lines, default, overrides):
     rel = path.relative_to(ROOT)
     name = rel.as_posix()
     parent = rel.parent.as_posix()
     budget, key = budget_for("" if parent == "." else parent, default, overrides)
 
-    text = path.read_text(encoding="utf-8")
-    lines = text.split("\n")
-    total = visible(text)
+    total = visible("\n".join(lines))
     if total > budget["total"]:
         report("error", name, 1, f"全篇 {total} 字符，超出 {key} 的上限 {budget['total']}；按第 5 节先搬迁或压缩")
 
@@ -124,15 +133,6 @@ def check_document(path, default, overrides):
             size = visible("\n".join(chunk))
             if size > budget["paragraph"]:
                 report("error", name, at, f"单段 {size} 字符，超出段落上限 {budget['paragraph']}")
-
-    for number, line in enumerate(lines, start=1):
-        for match in LINK.finditer(line):
-            target = match.group(2)
-            if not target or target.startswith("#") or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
-                continue
-            local = target.split("#", 1)[0]
-            if local and not (path.parent / local).exists():
-                report("error", name, number, f"链接指向不存在的文件：{target}")
 
     fenced = False
     for number, line in enumerate(lines, start=1):
@@ -205,8 +205,12 @@ def main():
 
     rows, corpus = [], []
     for path in docs:
-        rows.append(check_document(path, default, overrides))
-        corpus.append((path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8").split("\n")))
+        lines = path.read_text(encoding="utf-8").split("\n")
+        check_links(path, lines)
+        if (ROOT / "docs" / "archive") in path.parents:
+            continue
+        rows.append(check_document(path, lines, default, overrides))
+        corpus.append((path.relative_to(ROOT).as_posix(), lines))
 
     repeat_check(corpus)
 
@@ -216,7 +220,7 @@ def main():
 
     for item in errors + warnings:
         print(item)
-    print(f"检查 {len(rows)} 个文档：{len(errors)} 个错误，{len(warnings)} 个警告")
+    print(f"检查 {len(docs)} 个文档（其中 {len(docs) - len(rows)} 个仅检查链接）：{len(errors)} 个错误，{len(warnings)} 个警告")
 
     summary = "\n".join(["### 文档字数", "", *table, ""])
     print(summary)
