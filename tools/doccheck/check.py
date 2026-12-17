@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""按 docs/AGENTS.md 的约束检查仓库内的 Markdown 文档。
+"""检查仓库内 Markdown 文档的字数、相对链接、用词和重复句。
 
 错误（退出码 1）：字数超出预算、相对链接指向不存在的文件、指代无法在 HEAD 定位。
 警告：历史叙述、推导过程、跨文档重复的句子。
@@ -123,7 +123,8 @@ def check_document(path, lines, default, overrides):
 
     total = visible("\n".join(lines))
     if total > budget["total"]:
-        report("error", name, 1, f"全篇 {total} 字符，超出 {key} 的上限 {budget['total']}；按第 5 节先搬迁或压缩")
+        report("error", name, 1, f"全篇 {total} 字符，超出 {key} 的上限 {budget['total']}。"
+               "参见 .agents/skills/write-project-docs/SKILL.md 的「字数预算」")
 
     for start, title, body in sections_of(lines):
         chars = visible("\n".join(body))

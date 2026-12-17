@@ -1,6 +1,6 @@
 # doccheck
 
-检查仓库内 Markdown 文档是否满足 `docs/AGENTS.md` 的约束。
+检查仓库内 Markdown 文档的字数、相对链接、用词和重复句。
 
 ## 运行
 
@@ -12,7 +12,7 @@ python tools/doccheck/check.py
 
 ## 配置
 
-`budget.json` 按目录给出全篇、单个二级章节、单个段落的字数上限：`default` 适用于未单列的目录，其余键是仓库相对路径，取最长匹配。改上限时按 `docs/AGENTS.md` 第 5 节说明理由。
+[`budget.json`](budget.json) 中的 `default` 适用于未单列的目录。其余键是仓库相对路径，取最长匹配。调整上限按[字数预算](../../.agents/skills/write-project-docs/SKILL.md#字数预算)执行。
 
 ## 输出
 
