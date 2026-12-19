@@ -67,7 +67,6 @@ watch([() => w.selected, source], () => {
         <ClipboardList />命题列表<span class="count">{{ w.propositions.length }}</span>
       </button>
       <button :aria-pressed="source" @click="source = true"><BookOpen />原文</button>
-      <span class="push">只读</span>
     </header>
     <div v-if="source" class="paper-scroll">
       <div id="source" class="source-text"><span v-for="{ start, text, item } in segments" :key="start"
@@ -95,7 +94,6 @@ watch([() => w.selected, source], () => {
 
 <style scoped>
 .pane-head { padding: 0 12px; gap: 5px; color: var(--gray) }
-.pane-head .push { font-size: 12px; white-space: nowrap }
 .pane-head button { min-height: 36px; font-size: 15px; padding-inline: 7px }
 .pane-head [aria-pressed=true] { color: var(--teal); font-weight: 600; background: var(--soft) }
 .pane-head [aria-pressed=true] .count { color: var(--teal); background: white }
