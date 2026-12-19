@@ -4,7 +4,7 @@ import { ArrowUpRight, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide
 import Modal from '../Modal.vue'
 import ToolButton from '../ToolButton.vue'
 import type { Segment } from '../core/api'
-import { expression, type Ref, type RelationType, type Row } from '../core/relations'
+import { expression, reading, type Ref, type RelationType, type Row } from '../core/relations'
 import { descendants } from '../core/arguments'
 import { portOffsets } from './geometry'
 import type { GraphNode, Point } from './layout'
@@ -24,6 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [item: Ref, anchor: Point], connect: [from: Ref, to: Ref, anchor: Point] }>()
 const legend = { support: '●→', attack: '○→', joint: '─⊕─', match: '⊕→', identity: 'P/P' }
 const arrow = useId()
+const tooltip = useId()
 const drawing = useTemplateRef<HTMLElement>('drawing')
 const { diagram, progress, error, retry, pins, reset: rebuild } = useDiagram(() => drawing.value ? {
   aspect: drawing.value.clientWidth / (drawing.value.clientHeight || 1),
@@ -58,6 +59,10 @@ const inspecting = computed(() => {
   if (gesture.value) return target.value
   if (!choices.value && ready.value) return nodes.value.find(n => n.id === (hovered.value ?? focused.value))
 })
+const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
+  const row = kind === 'R' && props.rows.find(r => r.id === id)
+  return { id, detail: row && reading(row, props.rows, props.types) }
+}))
 const showAbove = computed(() => inspecting.value && inspecting.value.y * scale.value + pan.value.y > height.value / 2)
 const related = computed(() => {
   const roots = inspecting.value?.refs ?? props.arguments ?? [props.selected]
@@ -164,6 +169,7 @@ watch([ready, () => props.readonly], () => {
                        related: node.refs.some(r => related.has(r.id)), marked: marks.has(node.id),
                        candidate: node.refs.some(r => available.has(r.id)) }"
              role="button" :tabindex="ready ? 0 : -1" :aria-label="node.refs.map(describe).join('，')"
+             :aria-describedby="inspecting?.id === node.id ? tooltip : undefined"
              @keydown.enter.prevent="ready && activate(node, $event)" @keydown.space.prevent="ready && activate(node, $event)"
              @pointermove="hovered = node.id" @pointerleave="hovered = undefined"
              @focus="focus(node)" @blur="focused = undefined">
@@ -188,9 +194,10 @@ watch([ready, () => props.readonly], () => {
           </g>
         </g>
       </svg>
-      <div v-if="inspecting" class="graph-preview" :class="{ above: showAbove }" role="tooltip">
-        <p v-for="item in inspecting.refs" :key="item.id">
-          <b>{{ item.id }}</b>{{ descriptions.get(item.id) }}
+      <div v-if="preview" :id="tooltip" class="graph-preview" :class="{ above: showAbove }" role="tooltip">
+        <p v-for="{ id, detail } in preview" :key="id">
+          <b>{{ id }}</b>{{ descriptions.get(id) }}
+          <span v-if="detail">{{ detail }}</span>
         </p>
       </div>
       <div v-if="error" class="empty" role="alert">
@@ -279,6 +286,7 @@ line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-even
 }
 .graph-preview.above { top: 10px; bottom: auto }
 .graph-preview b { color: var(--teal); margin-right: 8px }
+.graph-preview span { display: block; font-size: 13px; color: var(--gray) }
 .graph-preview p + p { margin-top: 4px }
 .legend { justify-content: center; gap: 2px 16px; padding: 9px 8px }
 .legend span { display: flex; align-items: center; gap: 4px }
