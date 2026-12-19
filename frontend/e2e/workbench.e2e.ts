@@ -56,8 +56,8 @@ const test = base.extend<{ sample: DocumentCopy[] }>({
   },
 })
 
-async function draw(page: Page, text: string, last = false) {
-  const coordinates = await page.locator('#source').evaluate((source, { text, last }) => {
+async function locateText(page: Page, text: string, last = false) {
+  return page.locator('#source').evaluate((source, { text, last }) => {
     const span = [...source.querySelectorAll('span')].filter(el => el.textContent?.includes(text)).at(last ? -1 : 0)!
     const node = span.firstChild!
     const content = span.textContent!
@@ -73,9 +73,22 @@ async function draw(page: Page, text: string, last = false) {
     return { x1: first.left + 2, y1: first.top + first.height / 2,
       x2: end.right - 2, y2: end.top + end.height / 2 }
   }, { text, last })
+}
+
+async function draw(page: Page, text: string, last = false) {
+  const coordinates = await locateText(page, text, last)
   await page.mouse.move(coordinates.x1, coordinates.y1)
   await page.mouse.down()
   await page.mouse.move(coordinates.x2, coordinates.y2, { steps: 10 })
+  await page.mouse.up()
+}
+
+async function resize(page: Page, edge: 'start' | 'end', text: string) {
+  const { x1, y1, x2, y2 } = await locateText(page, text)
+  const handle = page.locator(`[data-edge="${edge}"]`)
+  await handle.hover()
+  await page.mouse.down()
+  await page.mouse.move(edge === 'start' ? x1 : x2, edge === 'start' ? y1 : y2, { steps: 12 })
   await page.mouse.up()
 }
 
@@ -83,7 +96,7 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 
 async function save(page: Page) {
   const response = page.waitForResponse(r => r.url().endsWith('/draft'))
-  await button(page, '保存草稿').click()
+  await button(page, '保存').click()
   return (await response).status()
 }
 
@@ -95,26 +108,30 @@ test('鼠标划选、标签补全、刷新恢复、提交后只读及撤回重�
   const item = page.locator('article[data-id]')
   await expect(item).toContainText(sentence)
   await button(page, /一般规范判断/).click()
-  await expect(item).toContainText('待补全')
+  await expect(button(page, /待补全\s*1/)).toBeVisible()
   expect(await save(page)).toBe(200)
   await page.reload()
-  await expect(item).toContainText('待补全')
-  await item.click()
+  await expect(button(page, /待补全\s*1/)).toBeVisible()
+  await button(page, '提交').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('#source .selected')).toHaveText(sentence)
   await button(page, /法律条文/).click()
   await expect(item).toContainText('GM-L')
+  await button(page, '划选新命题').click()
   await draw(page, '原告已依约提供劳务，')
   await button(page, /个别事实判断/).click()
   await expect(item.last()).toContainText('SF')
+  await expect(page.getByText('满足提交条件')).toBeVisible()
   if (process.env.WORKBENCH_SCREENSHOT) await page.screenshot({ path: process.env.WORKBENCH_SCREENSHOT })
   for (let attempt = 0; attempt < 2; attempt++) {
-    await button(page, '提交标注').click()
+    await button(page, '提交').click()
     await button(page, '确认提交').click()
     await expect(page.getByText('只读模式')).toBeVisible()
     await draw(page, '本院不予支持。')
     await expect(item).toHaveCount(2)
     await button(page, '撤回提交').click()
     await button(page, '确认撤回').click()
-    await expect(button(page, '提交标注')).toBeEnabled()
+    await expect(button(page, '提交')).toBeEnabled()
   }
 })
 
@@ -134,6 +151,8 @@ test('切换长文、首尾互定位、切换后还原位置和标签', async ({
   await button(page, /个别规范判断/).click()
   await open(1)
   await open(2)
+  await page.reload()
+  await expect(page.locator('h1')).toHaveText(sample[2].title)
   const marks = page.locator('#source [data-id]')
   await expect(marks).toHaveText([first, last])
   await expect(marks.first()).toHaveAttribute('data-number', 'IS')
@@ -169,22 +188,29 @@ test('双窗口旧版本不能覆盖新草稿', async ({ page, context, sample }
   await expect(page.locator('article')).toContainText(first)
 })
 
-test('重划、拆分、合并、撤销重做和个人范围越界保护', async ({ page, sample }) => {
+test('图标工具栏、拆分、两处删除入口和个人范围越界保护', async ({ page, sample }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
-  await draw(page, '依法成立的合同，')
+  for (const name of ['选择', '划选新命题', '撤销', '重做', '拆分', '删除']) {
+    await expect(button(page, name)).toHaveText('')
+    await expect(button(page, name).locator('svg')).toBeVisible()
+  }
+  await expect(button(page, '删除')).toBeDisabled()
+  await expect(button(page, '拆分')).toBeDisabled()
+  await expect(button(page, '检查')).toHaveCount(0)
+  await expect(page.getByText('至少需要一个命题')).toBeVisible()
+  await draw(page, '当事人应当按照约定全面履行自己的义务。')
   await button(page, /一般规范判断/).click()
   await button(page, /法律条文/).click()
-  await button(page, '重划').click()
-  await draw(page, '当事人应当按照约定全面履行自己的义务。')
   const item = page.locator('article[data-id]')
   await expect(item).toContainText('GM-L')
+  await expect(button(page, '合并')).toHaveCount(0)
+  await expect(button(page, '删除')).toBeEnabled()
   await button(page, '拆分').click()
   await button(page, '照').click()
   await button(page, '确认拆分').click()
   await expect(item).toHaveCount(2)
-  await button(page, '合并').click()
-  await button(page, /向后合并/).click()
+  await button(page, '删除 P2').click()
   await expect(item).toHaveCount(1)
   await button(page, '撤销').click()
   await expect(item).toHaveCount(2)
@@ -193,6 +219,52 @@ test('重划、拆分、合并、撤销重做和个人范围越界保护', async
   await button(page, '调整范围').click()
   await draw(page, '依法成立的合同，自成立时生效。')
   await button(page, '应用范围').click()
-  await expect(page.getByRole('alert')).toContainText('当事人应当按照约定')
+  await expect(page.getByRole('alert')).toContainText('「当事人应当按照」')
   await expect(item).toHaveCount(1)
+  await button(page, '取消').click()
+  await item.locator('.entry').click()
+  await button(page, '删除').click()
+  await expect(item).toHaveCount(0)
+  await expect(button(page, '删除')).toBeDisabled()
+})
+
+test('选择模式禁止划选，拖动两端跨行调整，重叠保护且撤销保留标签', async ({ page, sample }) => {
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  const primary = '当事人应当按照约定全面履行自己的义务。'
+  const prefix = '依法成立的合同，自成立时生效。'
+  const extension = '当事人一方未支付价款、报酬、租金、利息，或者不履行其他金钱债务的，'
+  const neighbor = '对方可以请求其支付。'
+  await draw(page, primary)
+  await button(page, /一般规范判断/).click()
+  await button(page, /法律条文/).click()
+  await draw(page, neighbor)
+  const entries = page.locator('article .entry')
+  await entries.first().click()
+  await expect(button(page, '选择')).toHaveAttribute('aria-pressed', 'true')
+  await draw(page, prefix)
+  await expect(entries).toHaveCount(2)
+  await entries.first().click()
+  await resize(page, 'start', prefix)
+  const active = page.locator('#source .selected')
+  await expect(active).toHaveText(prefix + primary)
+  await resize(page, 'end', extension)
+  await expect(active).toHaveText(prefix + primary + extension)
+  expect(await active.evaluate(el => el.getClientRects().length)).toBeGreaterThan(1)
+  await resize(page, 'end', '对方可以')
+  await expect(page.getByRole('alert')).toContainText(neighbor)
+  await expect(active).toHaveText(prefix + primary + extension)
+  await button(page, '撤销').click()
+  await expect(active).toHaveText(prefix + primary)
+  await expect(entries.first()).toContainText('GM-L')
+  await button(page, '重做').click()
+  await expect(active).toHaveText(prefix + primary + extension)
+  await expect(entries.first()).toContainText('GM-L')
+  await button(page, '划选新命题').click()
+  await expect(button(page, '删除')).toBeDisabled()
+  await button(page, /待补全\s*1/).click()
+  await expect(active).toHaveText(neighbor)
+  await resize(page, 'start', '可以请求')
+  await expect(active).toHaveText('可以请求其支付。')
+  await expect(page.locator('#source [data-id]').first()).toHaveText(prefix + primary + extension)
 })
