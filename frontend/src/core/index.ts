@@ -7,7 +7,7 @@ export type { DocumentCopy, Issue, Label, Span, Segment, Summary } from './api'
 export type { Item } from './annotations'
 export type Workbench = ReturnType<typeof useWorkbench>
 
-type Operation = 'loading' | 'saving' | 'submitting' | 'withdrawing'
+type Operation = 'loading' | 'saving' | 'autosaving' | 'submitting' | 'withdrawing'
 type Action = 'draft' | 'submit' | 'withdraw'
 const operations = { draft: 'saving', submit: 'submitting', withdraw: 'withdrawing' } as const
 
@@ -22,7 +22,8 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   const future = shallowRef<Draft[]>([])
   const selectedId = ref<string | null>(null)
   const operation = ref<Operation | null>(null)
-  const failed = ref(false)
+  const failed = ref<Operation | null>(null)
+  const autoSaved = ref(false)
   const error = ref('')
   const serverIssues = shallowRef<Issue[]>([])
   const conflict = ref(false)
@@ -31,11 +32,17 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   const items = computed(() => describe(draft.value.items, labels.value))
   const range = computed(() => draft.value.range)
   const busy = computed(() => operation.value !== null)
+  const autosaving = computed(() => operation.value === 'autosaving')
   const submitted = computed(() => !!doc.value?.submitted)
-  const editable = computed(() => !!doc.value && !busy.value && !submitted.value && !conflict.value)
+  const editable = computed(() => !!doc.value && (!busy.value || autosaving.value) && !submitted.value && !conflict.value)
   const dirty = computed(() => draft.value !== saved.value)
-  const status = computed(() => operation.value ?? (failed.value ? 'failed' :
-    dirty.value ? 'dirty' : doc.value ? 'saved' : 'idle'))
+  const status = computed(() => {
+    if (operation.value) return operation.value
+    if (failed.value) return failed.value === 'autosaving' ? 'autosaveFailed' : 'failed'
+    if (dirty.value) return 'dirty'
+    if (!doc.value) return 'idle'
+    return autoSaved.value ? 'autosaved' : 'saved'
+  })
   const canUndo = computed(() => editable.value && past.value.length > 0)
   const canRedo = computed(() => editable.value && future.value.length > 0)
   const issues = computed(() => doc.value
@@ -54,7 +61,7 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   function clearMessages() {
     error.value = ''
     serverIssues.value = []
-    failed.value = false
+    failed.value = null
   }
 
   function change(next: Draft) {
@@ -150,15 +157,16 @@ export function useWorkbench(onEditError?: (message: string) => void) {
 
   async function run(task: Operation, execute: () => Promise<void>) {
     if (busy.value) return false
+    const snapshot = draft.value
     operation.value = task
     clearMessages()
     try {
       await execute()
       return true
     } catch (e) {
-      failed.value = true
+      failed.value = task
       if (e instanceof ApiError) {
-        serverIssues.value = e.issues
+        if (draft.value === snapshot) serverIssues.value = e.issues
         if (e.status === 409 || e.status === 403) conflict.value = true
         error.value = e.message
       } else error.value = '无法连接服务器，请检查连接后重试'
@@ -168,38 +176,42 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     }
   }
 
-  function accept(copy: DocumentCopy, reset: boolean) {
+  function accept(copy: DocumentCopy) {
     doc.value = copy
     documents.value = documents.value.map(entry => entry.id === copy.id
       ? { id: copy.id, title: copy.title, submitted: copy.submitted } : entry)
     conflict.value = false
-    if (reset) {
-      selectedId.value = null
-      past.value = []
-      future.value = []
-      draft.value = { range: copy.range, items: copy.items }
-    }
+    selectedId.value = null
+    past.value = []
+    future.value = []
+    draft.value = { range: copy.range, items: copy.items }
     saved.value = draft.value
+    autoSaved.value = false
   }
 
   function init() {
     return run('loading', async () => {
       documents.value = await api.list()
       const first = documents.value[0]
-      if (first) accept(await api.load(first.id), true)
+      if (first) accept(await api.load(first.id))
     })
   }
 
-  async function write(action: Action) {
+  async function write(action: Action, automatic = false) {
     const current = doc.value
     if (!current || busy.value || conflict.value) return false
     if (action === 'withdraw' ? !submitted.value || !current.canWithdraw : submitted.value) return false
     if (action === 'submit' && validate(range.value, items.value, points.value).length) {
       return reject('请先处理标注检查中的问题')
     }
-    return run(operations[action], async () => {
-      const copy = await api.write(current, action, draft.value)
-      accept(copy, action !== 'draft')
+    const snapshot = draft.value
+    return run(automatic ? 'autosaving' : operations[action], async () => {
+      const copy = await api.write(current, action, snapshot)
+      if (action !== 'draft') return accept(copy)
+      // 保存只确认请求发出时的不可变快照。在途编辑、选中项和撤销栈仍属于当前工作副本。
+      doc.value = { ...copy, labels: current.labels }
+      saved.value = snapshot
+      autoSaved.value = automatic
     })
   }
 
@@ -207,19 +219,20 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     if (busy.value) return false
     if (id === doc.value?.id) return true
     if (dirty.value && !(await write('draft'))) return false
-    return run('loading', async () => accept(await api.load(id), true))
+    return run('loading', async () => accept(await api.load(id)))
   }
 
   function reload() {
     const current = doc.value
-    return current ? run('loading', async () => accept(await api.load(current.id), true)) : init()
+    return current ? run('loading', async () => accept(await api.load(current.id))) : init()
   }
 
   return reactive({
-    documents, doc, labels, range, items, selectedId, canUndo, canRedo, dirty, busy, submitted,
+    documents, doc, labels, range, items, selectedId, canUndo, canRedo, dirty, busy, autosaving, submitted,
     conflict, status, issues, error, serverIssues, init, open, reload, select, undo, redo,
     add: (start: number, end: number) => draw(start, end),
     redraw, setLabel, remove, setRange, split,
+    autosave: async () => dirty.value && write('draft', true),
     save: () => write('draft'), submit: () => write('submit'), withdraw: () => write('withdraw'),
   })
 }

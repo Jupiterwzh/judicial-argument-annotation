@@ -188,6 +188,70 @@ test('双窗口旧版本不能覆盖新草稿', async ({ page, context, sample }
   await expect(page.locator('article')).toContainText(first)
 })
 
+test('未改动不写入，持续编辑满 30 秒保存，期间修改留待下轮并可刷新恢复', async ({ page, sample }) => {
+  await page.clock.install()
+  let writes = 0
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/documents/*/draft', async route => {
+    if (++writes === 1) await gate
+    await route.fallback()
+  })
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  await page.clock.fastForward(31_000)
+  expect(writes).toBe(0)
+  const status = page.locator('.commands .status')
+  await draw(page, '依法成立的合同，自成立时生效。')
+  await page.clock.fastForward(20_000)
+  await button(page, /一般规范判断/).click()
+  expect(writes).toBe(0)
+  await page.clock.fastForward(10_000)
+  try {
+    await expect(status).toHaveText('自动保存中')
+    await expect(button(page, '保存')).toBeDisabled()
+    await expect(button(page, '提交')).toBeDisabled()
+    await expect(button(page, '下一篇')).toBeDisabled()
+    await button(page, /法律条文/).click()
+    await expect(page.locator('article')).toContainText('GM-L')
+    await page.clock.fastForward(31_000)
+    expect(writes).toBe(1)
+  } finally {
+    release()
+  }
+  await expect(status).toHaveText('未保存')
+  await expect(page.locator('#source .selected')).toHaveCount(1)
+  await page.clock.fastForward(31_000)
+  await expect(status).toHaveText('已自动保存')
+  await expect(button(page, '撤销')).toBeEnabled()
+  await page.clock.fastForward(31_000)
+  expect(writes).toBe(2)
+  await page.reload()
+  await expect(page.locator('article')).toContainText('GM-L')
+})
+
+test('调整裁判理由时自动保存遇到冲突，停止重试并支持显式重载', async ({ page, sample }) => {
+  await page.clock.install()
+  let writes = 0
+  await page.route('**/api/documents/*/draft', route => {
+    writes++
+    return route.fulfill({ status: 409, json: { message: '版本已变化' } })
+  })
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  await draw(page, '原告已依约提供劳务，')
+  await button(page, '调整裁判理由范围').click()
+  await page.clock.fastForward(31_000)
+  await expect(page.locator('.commands .status')).toHaveText('自动保存失败')
+  await expect(page.locator('article')).toContainText('原告已依约提供劳务，')
+  await page.clock.fastForward(61_000)
+  expect(writes).toBe(1)
+  await button(page, '加载最新版本').click()
+  await button(page, '确认加载').click()
+  await expect(button(page, '调整裁判理由范围')).toBeEnabled()
+  await expect(page.locator('article')).toHaveCount(0)
+})
+
 test('无需预选即可连续在原文拆分，支持撤销和两处删除入口', async ({ page, sample }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
