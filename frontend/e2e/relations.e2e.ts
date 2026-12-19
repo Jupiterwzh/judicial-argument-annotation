@@ -16,6 +16,17 @@ function controls(page: Page) {
     await part(from).hover()
     await part(from).locator('[data-port]').dragTo(part(to))
   }
+  async function dragOverInvalidTarget(from: string, to: string) {
+    await part(from).hover()
+    await part(from).locator('[data-port]').hover()
+    await page.mouse.down()
+    const box = (await part(to).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 })
+    await expect(part(from).locator('.role')).toHaveText('起点')
+    await expect(part(to)).not.toHaveClass(/candidate|target/)
+    await expect(part(to)).toHaveCSS('opacity', /^0\./)
+    await expect(part(to).locator('.role')).toHaveCount(0)
+  }
   async function create(id: string, formula: string) {
     await expect(editor).toContainText(formula)
     await expect(editor).toHaveCSS('position', /^(absolute|fixed)$/)
@@ -26,7 +37,7 @@ function controls(page: Page) {
     await expect(editor).toHaveCount(0)
     await expect(node(id)).toBeVisible()
   }
-  return { button, editor, ledger, command, deletion, node, part, entry, source, connect, create }
+  return { button, editor, ledger, command, deletion, node, part, entry, source, connect, dragOverInvalidTarget, create }
 }
 
 const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
@@ -253,15 +264,8 @@ test('反对关系可查看但没有连接点，也不能作为拖线目标', as
   await expect(part('R2').locator('[data-port]')).toHaveCount(0)
   await expect(page.locator('.graph-preview b')).toHaveText('R2')
 
-  await part('P7').hover()
-  await part('P7').locator('[data-port]').hover()
-  await page.mouse.down()
-  const box = (await part('R2').boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 })
+  await workbench.dragOverInvalidTarget('P7', 'R2')
   await expect(part('R1')).toHaveClass(/candidate/)
-  await expect(part('R2')).not.toHaveClass(/candidate|target/)
-  await expect(part('R2')).toHaveCSS('opacity', /^0\./)
-  await expect(part('R2').locator('.role')).toHaveCount(0)
   await page.mouse.up()
   await expect(part('R2')).toHaveCSS('opacity', '1')
   await expect(page.locator('[data-ref].candidate')).toHaveCount(0)
@@ -433,7 +437,7 @@ test('组合与匹配共用 ⊕ 时，在新建浮窗内明确选择要引用的
 })
 
 test('点选、拖线和更换参数时排除同址关系，窄屏继续标注', async ({ page, workbench }) => {
-  const { button, editor, node, entry, source, create, command, deletion, connect } = workbench
+  const { button, editor, node, entry, source, create, command, deletion, part } = workbench
   await entry('P4').click()
   await button('原文').click()
   await source('P5').click()
@@ -441,7 +445,10 @@ test('点选、拖线和更换参数时排除同址关系，窄屏继续标注',
   await expect(button('确认新建')).toBeEnabled()
   await page.keyboard.press('Enter')
   await expect(node('R1')).toBeVisible()
-  await connect('P5', 'P4')
+  await workbench.dragOverInvalidTarget('P5', 'P4')
+  await page.mouse.up()
+  await expect(part('P4')).toHaveCSS('opacity', '1')
+  await expect(page.locator('[data-ref].candidate')).toHaveCount(0)
   await expect(editor).toHaveCount(0)
   await expect(page.locator('.selection')).toHaveCount(0)
   await node('P5').click()
