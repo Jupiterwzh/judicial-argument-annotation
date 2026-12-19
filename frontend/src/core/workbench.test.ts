@@ -1,0 +1,121 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { useWorkbench } from './index'
+import type { DocumentCopy, Label } from './index'
+
+function label(code: string, parent: string | null = null, terminal = true, proposition = true): Label {
+  return { code, name: code, parent, terminal, proposition, individual: null, normative: null }
+}
+
+const copy: DocumentCopy = {
+  title: '案件一', id: 'one', text: '前𠮷乙丙丁后', range: { start: 1, end: 5 }, items: [],
+  version: 3, binding: 'b1', submitted: false, canWithdraw: false,
+  labels: [label('SF'), label('GM', null, false), label('GM-L', 'GM'),
+    label('SM'), label('SM-C', 'SM'), label('Non', null, true, false)],
+}
+
+async function setup() {
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json([copy, { ...copy, id: 'two' }]))
+    .mockResolvedValueOnce(Response.json(copy))
+  vi.stubGlobal('fetch', fetch)
+  const w = useWorkbench()
+  await w.init()
+  return { w, fetch }
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('按全文码点划选、重排并保留原文，阻止重叠和越界', async () => {
+  const { w } = await setup()
+  expect(w.add(1, 1)).toBe(false)
+  expect(w.add(0, 1)).toBe(false)
+  w.add(3, 5)
+  w.add(1, 3)
+  expect(w.items.map(i => [i.text, i.number])).toEqual([['𠮷乙', 1], ['丙丁', 2]])
+  const [a, b] = w.items
+  expect(w.redraw(b.id, 2, 4)).toBe(false)
+  expect(w.error).toContain(a.text)
+  expect(w.setRange(2, 6)).toBe(false)
+  expect(w.range).toEqual(copy.range)
+  expect(w.setRange(0, 6)).toBe(true)
+  w.setLabel(a.id, 'Non')
+  expect(w.items.map(i => i.number)).toEqual([null, 1])
+  expect(w.redraw(a.id, 0, 2)).toBe(true)
+  expect(w.items[0]).toMatchObject({ text: '前𠮷', label: 'Non' })
+  expect(w.merge(a.id, b.id)).toBe(false)
+})
+
+it('子标签切换、原子拆分合并和撤销重做', async () => {
+  const { w } = await setup()
+  w.add(1, 5)
+  const id = w.items[0].id
+  w.setLabel(id, 'GM')
+  expect(await w.submit()).toBe(false)
+  w.setLabel(id, 'GM-L')
+  expect(w.items[0].labels).toEqual(['GM', 'GM-L'])
+  w.setLabel(id, 'SM')
+  expect(w.items[0].labels).toEqual(['SM'])
+  expect(w.issues).toEqual([])
+  w.split(id, 2)
+  expect(w.items.map(i => i.label)).toEqual(['SM', 'SM'])
+  const second = w.items[1].id
+  w.setLabel(second, 'SF')
+  w.merge(id, second)
+  expect(w.items[0]).toMatchObject({ text: '𠮷乙丙丁', complete: false })
+  w.undo()
+  expect(w.items.map(i => i.label)).toEqual(['SM', 'SF'])
+  w.redo()
+  expect(w.items).toHaveLength(1)
+  w.setLabel(id, 'Non')
+  expect(w.issues).toEqual([{ message: '至少需要一个命题' }])
+  w.remove(id)
+  expect(w.items).toHaveLength(0)
+})
+
+it('切换文书先保存未完成项，防止并发写入和覆盖旧版本', async () => {
+  const { w, fetch } = await setup()
+  w.add(1, 3)
+  fetch.mockResolvedValueOnce(Response.json({ message: '版本已变化' }, { status: 409 }))
+  const attempt = w.open('two')
+  expect(w.status).toBe('saving')
+  expect(w.add(3, 4)).toBe(false)
+  expect(await w.save()).toBe(false)
+  expect(await attempt).toBe(false)
+  expect(w.doc?.id).toBe('one')
+  expect(w.conflict && w.dirty).toBe(true)
+  expect(w.items[0].text).toBe('𠮷乙')
+  fetch.mockResolvedValueOnce(Response.json({ ...copy, version: 4 }))
+  await w.reload()
+  expect(w.conflict || w.dirty).toBe(false)
+  w.add(1, 3)
+  fetch.mockResolvedValueOnce(Response.json({ ...copy, version: 5 }))
+    .mockResolvedValueOnce(Response.json({ ...copy, id: 'two' }))
+  expect(await w.open('two')).toBe(true)
+  expect(w.doc?.id).toBe('two')
+  expect(w.canUndo).toBe(false)
+  expect(JSON.parse(String(fetch.mock.calls.at(-2)?.[1]?.body))).toMatchObject({
+    version: 4, binding: 'b1', items: [{ text: '𠮷乙', labels: [] }],
+  })
+})
+
+it('网络失败重试沿用请求标识，提交后只读，撤回后恢复编辑', async () => {
+  const { w, fetch } = await setup()
+  w.add(1, 3)
+  const id = w.items[0].id
+  w.setLabel(id, 'SF')
+  const saved = { ...copy, items: [{ id, start: 1, end: 3, labels: ['SF'], text: '𠮷乙' }] }
+  fetch.mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ ...saved, submitted: true, version: 4, canWithdraw: true }))
+    .mockResolvedValueOnce(Response.json({ ...saved, version: 5 }))
+  expect(await w.submit()).toBe(false)
+  expect(w.status).toBe('failed')
+  expect(await w.submit()).toBe(true)
+  const keys = fetch.mock.calls.slice(2).map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'))
+  expect(keys[0]).toBeTruthy()
+  expect(keys[0]).toBe(keys[1])
+  expect(w.remove(id)).toBe(false)
+  expect(w.undo()).toBe(false)
+  expect(await w.withdraw()).toBe(true)
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ version: 4, binding: 'b1' })
+  expect(w.remove(id)).toBe(true)
+})
