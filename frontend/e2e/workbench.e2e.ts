@@ -495,6 +495,8 @@ test('无需预选即可连续在原文拆分，支持撤销和两处删除入�
   await dragEdge(page, 'end', '当事人应当')
   await expect(box).toHaveCSS('box-shadow', /rgb\(179, 55, 48\)/)
   await expect(mark).toHaveText('当事人应当按照')
+  await expect(mark.locator('.inside')).toHaveCSS('-webkit-text-stroke-width', '0.304px')
+  await expect(mark.locator('.outside')).toHaveCSS('-webkit-text-stroke-width', '0px')
   await page.keyboard.press('Escape')
   await page.mouse.up()
   await expect(box).toHaveCSS('box-shadow', /rgb\(8, 111, 105\)/)
@@ -513,6 +515,7 @@ test('无需预选即可连续在原文拆分，支持撤销和两处删除入�
 })
 
 test('全文可划选和定位，越界与重叠实时变红且不改动命题', async ({ page, sample }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
   await expect(page.locator('.section-title')).toHaveCount(0)
@@ -520,8 +523,10 @@ test('全文可划选和定位，越界与重叠实时变红且不改动命题',
   await full.check()
   const toast = page.locator('.toast')
   const marked = page.locator('#source [data-id]')
+  const pulses = () => page.locator('#source .inside').evaluateAll(nodes => nodes.flatMap(el => el.getAnimations()).length)
   await draw(page, '本院认为，')
   await expect(toast).toHaveText('请在裁判理由范围内划选')
+  expect(await pulses()).toBe(1)
   const outside = await locateText(page, '本院认为，')
   const inside = await locateText(page, '依法成立的合同，')
   await page.mouse.move(outside.x1, outside.y1)
@@ -534,13 +539,23 @@ test('全文可划选和定位，越界与重叠实时变红且不改动命题',
   await page.mouse.up()
   await expect(toast).toHaveText('请在裁判理由范围内划选')
   await expect(marked).toHaveCount(0)
+  expect(await pulses()).toBe(1)
   const first = '依法成立的合同，自成立时生效。'
   await draw(page, first)
   await expect(marked).toHaveText(first)
+  expect(await pulses()).toBe(0)
   await button(page, /一般规范判断/).click()
   await button(page, /法律条文/).click()
   await page.locator('article .entry').click()
   await expect(full).toBeChecked()
+  await expect(marked).toHaveCSS('-webkit-text-stroke-width', '0.304px')
+  await expect(page.locator('#source .outside').first()).toHaveCSS('-webkit-text-stroke-width', '0px')
+  const markColor = await marked.evaluate(el => getComputedStyle(el).backgroundColor)
+  await draw(page, '本院认为，')
+  await expect(marked).toHaveClass(/selected/)
+  await expect(marked).toHaveCSS('background-color', markColor)
+  expect(await pulses()).toBe(2)
+  await expect.poll(pulses).toBe(0)
   await dragEdge(page, 'start', '本院认为，')
   await expect(page.locator('.surface.invalid .ghost').first()).toBeVisible()
   await page.mouse.up()
@@ -552,12 +567,36 @@ test('全文可划选和定位，越界与重叠实时变红且不改动命题',
   await expect(rejected).toHaveCount(1)
   await page.mouse.up()
   await expect(toast).toHaveText('命题重叠')
+  expect(await pulses()).toBe(0)
   await expect(marked).toHaveText(first)
   await resize(page, 'end', '当事人应当按照')
   await expect(marked).toHaveText(first + '当事人应当按照')
   expect(await save(page)).toBe(200)
   await page.reload()
   await expect(marked).toHaveText(first + '当事人应当按照')
+})
+
+test('裁判理由在视口外时提示方向，不强制滚动或切换视图', async ({ page, sample }) => {
+  const doc = sample[0]
+  const prefix = '案情摘要。\n'.repeat(40)
+  const text = prefix + '裁判理由。' + '\n附录内容。'.repeat(40)
+  await page.route('**/api/documents/' + doc.id, route => route.fulfill({
+    json: { ...doc, text, range: { start: prefix.length, end: prefix.length + 5 } },
+  }))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const full = page.getByRole('checkbox', { name: '显示全文' })
+  await full.check()
+  for (const [part, hint] of [['案情摘要', '下方'], ['附录内容', '上方']]) {
+    await draw(page, part, hint === '上方')
+    await expect(page.locator('.range-direction')).toContainText(hint)
+    await expect(full).toBeChecked()
+    const inside = page.locator('#source .inside')
+    await expect(inside).not.toBeInViewport()
+    expect(await inside.evaluate(el => el.getAnimations().length)).toBe(0)
+  }
+  await full.uncheck()
+  await expect(page.locator('.range-direction')).toHaveCount(0)
 })
 
 test('全文只灰显范围外文字，拖动实时更新边界，支持还原并保持显示偏好', async ({ page, sample }) => {
@@ -587,6 +626,8 @@ test('全文只灰显范围外文字，拖动实时更新边界，支持还原�
   for (const state of ['拖动中', '松手后']) {
     if (state === '松手后') await page.mouse.up()
     await expect(inside).toHaveText(shortened)
+    await expect(inside).toHaveCSS('-webkit-text-stroke-width', '0.304px')
+    await expect(source.locator('.outside').first()).toHaveCSS('-webkit-text-stroke-width', '0px')
     await expect(inside).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(inside).toHaveCSS('border-top-width', '0px')
     await expect(page.locator('.ghost, .surface.invalid')).toHaveCount(0)

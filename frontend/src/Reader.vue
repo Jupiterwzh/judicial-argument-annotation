@@ -58,27 +58,33 @@ watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => preview.value ? target.value ?? preview.value : w.range)
 const rejectedRange = computed(() => invalid.value || (!!preview.value && excludesItem(range.value)))
+type Run = { start: number; active: boolean; text: string }
 const sections = computed(() => {
-  const parts: (Span & { text: string; active?: boolean; item?: Item })[] = []
-  function add(start: number, end: number, active = true, item?: Item) {
-    if (start < end) parts.push({ start, end, active, item, text: chars.value.slice(start, end).join('') })
-  }
+  const parts: (Run & { item?: Item; runs?: Run[] })[] = []
   const { start, end } = range.value
-  function gap(from: number, to: number) {
-    add(from, Math.min(to, start), false)
-    add(Math.max(from, start), Math.min(to, end))
-    add(Math.max(from, end), to, false)
+  function add(from: number, to: number, item?: Item) {
+    if (from >= to) return
+    const runs: Run[] = []
+    function run(left: number, right: number, active: boolean) {
+      if (left < right) runs.push({ start: left, active, text: chars.value.slice(left, right).join('') })
+    }
+    run(from, Math.min(to, start), false)
+    run(Math.max(from, start), Math.min(to, end), true)
+    run(Math.max(from, end), to, false)
+    // 预览边界穿过命题时只拆分文字样式，编号和选中状态仍归同一片段。
+    if (!item) parts.push(...runs)
+    else if (runs.length === 1) parts.push({ ...runs[0], item })
+    else parts.push({ start: from, active: false, text: '', item, runs })
   }
-  // 预览边界可能穿过命题，命题保持完整以免序号重复或换行位置改变。
   let pos = origin.value
   for (const item of w.items) {
     const moving = !preview.value && drag.value?.edge === 'start' && item.id === w.selectedId
     const left = moving && target.value && target.value.start >= pos ? target.value.start : item.start
-    gap(pos, left)
-    add(left, item.end, true, item)
+    add(pos, left)
+    add(left, item.end, item)
     pos = item.end
   }
-  gap(pos, full.value ? chars.value.length : end)
+  add(pos, full.value ? chars.value.length : end)
   return parts
 })
 
@@ -138,6 +144,37 @@ function selection() {
 
 const drawing = ref<number>()
 const invalidSelection = ref(false)
+const direction = ref<'above' | 'below'>()
+let hintTimer: number | undefined
+let rangePulses: Animation[] = []
+
+function clearRangeHint() {
+  window.clearTimeout(hintTimer)
+  direction.value = undefined
+  for (const pulse of rangePulses) pulse.cancel()
+  rangePulses = []
+}
+
+function hintRange() {
+  const parts = source.value?.querySelectorAll('.inside')
+  const viewport = scroll.value?.getBoundingClientRect()
+  if (!parts?.length || !viewport) return
+  if (parts[0].getBoundingClientRect().top >= viewport.bottom) direction.value = 'below'
+  if (parts[parts.length - 1].getBoundingClientRect().bottom <= viewport.top) direction.value = 'above'
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    rangePulses = Array.from(parts, part => {
+      const peak = part.hasAttribute('data-id')
+        ? { outline: '2px solid #269a86', outlineOffset: '2px' }
+        : { backgroundColor: '#a7e7da' }
+      return part.animate([{ offset: 0.5, ...peak }], { duration: 620, iterations: 2, easing: 'ease-in-out' })
+    })
+  }
+  hintTimer = window.setTimeout(clearRangeHint, 2200)
+}
+
+watch([full, preview, drag, () => tool, () => w.doc?.id, () => w.items], clearRangeHint)
+onUnmounted(clearRangeHint)
+
 function checkSelection() {
   if (drawing.value === undefined) return
   const span = selection()
@@ -146,6 +183,7 @@ function checkSelection() {
 let ignoreClick = false
 
 function start(event: PointerEvent) {
+  clearRangeHint()
   ignoreClick = false
   if (event.button === 0 && event.isPrimary && editing.value && !splitting.value) {
     drawing.value = event.pointerId
@@ -169,6 +207,7 @@ function finish(event: PointerEvent) {
   window.getSelection()?.removeAllRanges()
   ignoreClick = true
   if (w.add(span.start, span.end)) emit('added', w.items.find(item => item.start === span.start)!.id)
+  else if (full.value && !inside(span, w.range)) hintRange()
 }
 
 function abort(event: Event) {
@@ -237,7 +276,7 @@ onUnmounted(() => events.abort())
         <button class="primary" :disabled="!!drag || locked" @click="apply">应用范围</button>
       </div>
     </div>
-    <div ref="scroll" class="paper-scroll" @scroll="cut = undefined"
+    <div ref="scroll" class="paper-scroll" @scroll="cut = undefined; direction = undefined"
          @pointerdown.capture="ignoreClick = false" @click="clearOnBlank">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
@@ -245,10 +284,12 @@ onUnmounted(() => events.abort())
           <div id="source" class="source-text" ref="source" :style="{ fontSize: size + 'px' }"
                :class="{ full, adjusting: preview, splitting, splittable: cut, rejected: drawing !== undefined && invalidSelection }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
-            :data-start="part.start" :data-id="part.item?.id" :style="part.item && labelStyles.get(part.item.label)"
+            :data-start="part.runs ? undefined : part.start" :data-id="part.item?.id" :style="part.item && labelStyles.get(part.item.label)"
             :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
-            :class="{ inside: part.active, selected: !preview && part.item?.id === w.selectedId }"
-            @pointermove="aim($event, part.item)" @click="click($event, part.item)">{{ part.text }}</span></div>
+            :class="{ inside: part.active, outside: !part.active && !part.runs, selected: !preview && part.item?.id === w.selectedId }"
+            @pointermove="aim($event, part.item)" @click="click($event, part.item)">{{ part.text }}<span
+              v-for="run in part.runs" :key="run.start" :data-start="run.start"
+              :class="run.active ? 'inside' : 'outside'">{{ run.text }}</span></span></div>
           <div v-if="cut" class="cut" :data-split-at="cut.at"
                :style="{ left: cut.left+'px', top: cut.top+'px', height: cut.height+'px' }" />
           <div v-for="(box, index) in highlights" :key="index" :class="preview ? 'range-box' : 'ghost'"
@@ -260,11 +301,27 @@ onUnmounted(() => events.abort())
         </div>
       </div>
     </div>
+    <span v-if="direction" class="range-direction" :class="direction" role="status">
+      {{ direction === 'above' ? '↑ 裁判理由在上方' : '↓ 裁判理由在下方' }}
+    </span>
     <span class="word-count">{{ full ? chars.length : range.end - range.start }} 字</span>
   </section>
 </template>
 
 <style scoped>
+.reader { position: relative }
+.range-direction {
+  position: absolute;
+  align-self: center;
+  pointer-events: none;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: white;
+  background: var(--teal);
+}
+.range-direction.above { top: 68px }
+.range-direction.below { bottom: 34px }
 .surface { position: relative; isolation: isolate; --edge: var(--teal) }
 .drag-map { position: absolute; inset: 0 0 auto; opacity: 0; user-select: none; cursor: ew-resize }
 .notice .row { margin-top: 6px; gap: 5px; flex-wrap: wrap }
