@@ -209,11 +209,51 @@ test('提交问题仅提示一次，进出方向相反，连续触发和减少�
   await draw(page, text)
   await page.keyboard.press('Escape')
   await submit.click()
-  await expect(toast).toHaveText('请补全 P1 的标签后再提交')
+  await expect(toast).toHaveText('请补全标签再提交')
   await expect(toast).toHaveCSS('animation-name', 'none')
+  expect(await page.locator('[data-id].selected').evaluateAll(nodes =>
+    nodes.flatMap(node => node.getAnimations()).length)).toBe(0)
   await expect(page.locator('#source .selected')).toHaveText(text)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('article')).toContainText('请补全标签')
+})
+
+test('提交定位后原文和列表同步闪烁，同一命题可重新触发，手动选择不闪烁', async ({ page, sample }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await button(page, '切换文书').click()
+  await page.getByRole('dialog').getByText(sample[2].title).click()
+  await expect(page.locator('h1')).toHaveText(sample[2].title)
+  const text = '本案的争议焦点是各批次的实际交付数量、货物质量及相应价款。'
+  await draw(page, text)
+  const selected = page.locator('[data-id].selected')
+  const count = () => selected.evaluateAll(nodes => nodes.map(el => el.getAnimations().length))
+  expect(await count()).toEqual([0, 0])
+  await page.keyboard.press('Escape')
+  await page.locator('.paper-scroll').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect(page.locator('#source [data-id]')).not.toBeInViewport()
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await button(page, '提交').click()
+    await expect(page.locator('.toast')).toHaveText('请补全标签再提交')
+    await expect(page.locator('#source .selected')).toBeInViewport()
+    await expect(page.locator('article.selected')).toBeInViewport()
+    expect(await count()).toEqual([1, 1])
+    for (const node of await selected.all()) {
+      const changed = await node.evaluate(el => {
+        const [animation] = el.getAnimations()
+        if (animation.playState !== 'running') return false
+        animation.pause()
+        animation.currentTime = 0
+        const color = getComputedStyle(el).backgroundColor
+        const top = el.getBoundingClientRect().top
+        animation.currentTime = Number(animation.effect!.getTiming().duration) / 2
+        return color !== getComputedStyle(el).backgroundColor && top === el.getBoundingClientRect().top
+      })
+      expect(changed).toBe(true)
+    }
+  }
+  await page.locator('article .entry').click()
+  expect(await count()).toEqual([0, 0])
 })
 
 test('提交遇到服务端校验问题可从提示定位并修改后提交', async ({ page, sample }) => {
@@ -257,7 +297,7 @@ test('鼠标划选、标签补全、刷新恢复、提交后只读及撤回重�
   await expect(button(page, /待补全\s*1/)).toBeVisible()
   await button(page, '提交').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.toast')).toHaveText('请补全 P1 的标签后再提交')
+  await expect(page.locator('.toast')).toHaveText('请补全标签再提交')
   await expect(page.locator('#source .selected')).toHaveText(sentence)
   await button(page, /法律条文/).click()
   await expect(item).toContainText('GM-L')

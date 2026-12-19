@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CloudCheck, CloudOff,
   Files, GripVertical, MousePointer2, Redo2, Save, Scissors, Send,
   Trash2, Undo2, UserRound, X } from '@lucide/vue'
@@ -65,7 +65,16 @@ watch([() => w.doc?.id, () => w.submitted, () => w.conflict], () => {
   tool.value = 'select'
 })
 
+let pulses: Animation[] = []
+function stopPulses() {
+  for (const pulse of pulses) pulse.cancel()
+  pulses = []
+}
+
+watch(() => w.items, stopPulses)
+
 function select(id: string | null) {
+  stopPulses()
   w.select(id)
   annotations.value?.locate()
 }
@@ -119,10 +128,19 @@ async function init() {
 
 function reportSubmissionIssue() {
   if (!w.issues.length) return false
-  annotations.value?.nextProblem()
-  const item = w.items.find(entry => entry.id === w.selectedId)
+  const item = annotations.value?.nextProblem()
   const issue = w.issues.find(entry => entry.id === item?.id) ?? w.issues[0]
-  if (issue.id && item?.number && !item.complete) showToast(`请补全 P${item.number} 的标签后再提交`)
+  if (item && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    // 两个面板都在下一次 DOM 更新后滚动到选中项。
+    nextTick(() => {
+      if (w.selectedId !== item.id) return
+      workspace.value?.querySelectorAll('[data-id].selected').forEach(element => {
+        pulses.push(element.animate([{ offset: 0.5, backgroundColor: '#ffda81' }],
+          { duration: 560, iterations: 2, easing: 'ease-in-out' }))
+      })
+    })
+  }
+  if (issue.id && item?.number && !item.complete) showToast('请补全标签再提交')
   else if (!w.items.some(entry => entry.number)) showToast('请先在裁判理由中标注至少一条命题')
   else showToast(issue.message)
   return true

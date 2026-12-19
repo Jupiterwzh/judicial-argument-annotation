@@ -40,6 +40,7 @@ function nextProblem() {
   const next = items.find(item => item.start > (active.value?.start ?? -1)) ?? items[0]
   if (next) emit('locate', next.id)
   else validation.value?.focus()
+  return next
 }
 
 defineExpose({ locate, nextProblem })
