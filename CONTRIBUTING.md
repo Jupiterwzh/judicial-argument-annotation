@@ -26,3 +26,18 @@
 docs: 明确正式任务的草稿保存规则
 feat(标注工作台): 添加论证关系预览
 ```
+
+## 验证命题标注
+
+按[本机演示](README.md#启动本机演示)准备工具和前端依赖。
+
+- 在 `backend` 运行 `mvn test`。集成测试在临时目录中启动独立的 PostgreSQL。
+- 在 `frontend` 运行 `npm test` 和 `npm run build`。
+
+### 浏览器验收
+
+测试会写入标注。仅使用空白临时实例，禁止连接已有草稿或用户实例。Windows 使用本机 Edge，其他平台先在 `frontend` 运行 `npx playwright install chromium`。
+
+1. 停止占用端口 8080 的演示后端。在 `backend` 运行 `mvn spring-boot:run "-Dspring-boot.run.arguments=--demo.temporary=true"`。
+2. 确认临时后端启动成功后，在另一终端的 `frontend` 运行 `npm run e2e`。Playwright 自动启动端口 5183 的测试前端。
+3. 测试结束后，在后端终端按 `Ctrl+C` 停止临时实例。
