@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { expression, type Ref, type RelationCopy, type Row } from './relations'
+import { expression, reading, type Ref, type RelationCopy, type RelationType, type Row } from './relations'
 import { useRelations } from './useRelations'
 
 const a: Ref = { kind: 'P', id: 'P1' }
@@ -28,6 +28,22 @@ async function setup(document = copy) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('按图示语义读出嵌套关系，反对支持关系与反对结论的含义不同', () => {
+  const types: RelationType[] = [
+    { ...copy.types[0], code: 'X', symbol: 'joint' },
+    { ...copy.types[1], code: 'Y', symbol: 'match' },
+    { ...copy.types[1], code: 'Z', symbol: 'support' },
+    { ...copy.types[1], code: 'W', symbol: 'attack' },
+  ]
+  const match: Row = { ...outer, args: [outer.args[0], { kind: 'P', id: 'P3' }] }
+  const support: Row = { id: 'R3', type: 'Z', args: [{ kind: 'R', id: 'R2' }, { kind: 'P', id: 'P4' }] }
+  const attack: Row = { id: 'R4', type: 'W', args: [{ kind: 'P', id: 'P5' }, { kind: 'R', id: 'R3' }] }
+  const rows = [inner, match, support, attack]
+  expect(reading(support, rows, types)).toBe('P1 和 P2 共同匹配 P3，匹配结果支持 P4')
+  expect(reading(attack, rows, types)).toBe('P5 质疑「P1 和 P2 共同匹配 P3，匹配结果支持 P4」这条支持关系')
+  expect(reading({ ...attack, args: [attack.args[0], support.args[1]] }, rows, types)).toBe('P5 反对 P4')
+})
 
 function matchingCopy(): RelationCopy {
   const slot = { name: '成员', proposition: true, individual: null, relations: [] }

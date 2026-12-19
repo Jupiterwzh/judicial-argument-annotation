@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, ListTree, Pencil, Plus, Trash2, X } from '@lucide/vue'
-import { expression, type RelationType } from './core/relations'
+import { expression, reading, type RelationType } from './core/relations'
 import type { RelationWorkbench } from './core/useRelations'
 import { slotAt } from './core/arguments'
 
@@ -10,6 +10,7 @@ const expanded = ref(false)
 const entries = ref<HTMLElement>()
 const types = computed(() => new Map(w.doc!.types.map(t => [t.code, t])))
 const active = computed(() => w.table.rows.find(r => r.id === w.selected?.id))
+const meaning = computed(() => active.value && reading(active.value, w.table.rows, w.doc!.types))
 const selectedType = computed(() => active.value && types.value.get(active.value.type))
 const candidates = computed(() => w.choices && new Set(w.choices.map(c => c.id)))
 const canAppend = computed(() => selectedType.value && active.value!.args.length < (selectedType.value.max ?? Infinity))
@@ -53,7 +54,10 @@ watch([() => w.selected, expanded], () => {
       </article>
     </div>
     <div v-if="active && !w.edit" class="row actions">
-      <strong class="formula">{{ expression(active, w.table.rows) }}</strong>
+      <div class="reading">
+        <span>{{ meaning }}</span>
+        <strong class="formula">{{ expression(active, w.table.rows) }}</strong>
+      </div>
       <template v-if="!w.locked">
         <button v-if="canAppend" @click="append"><Plus />添加成员</button>
         <button v-for="t in w.outerTypes" :key="t.code" :title="t.description"
@@ -67,7 +71,7 @@ watch([() => w.selected, expanded], () => {
 </template>
 
 <style scoped>
-.ledger { --tag: var(--teal); max-height: max(154px, 36%); min-height: 0; flex: none }
+.ledger { --tag: var(--teal); max-height: max(178px, 36%); min-height: 0; flex: none }
 .ledger.expanded { max-height: 48% }
 .ledger-head { padding: 4px 12px; min-height: 42px; gap: 7px; color: var(--teal) }
 .heading { gap: 7px; color: var(--teal); white-space: nowrap }
@@ -83,9 +87,10 @@ article, .entry, .actions button { font-size: 13px }
 .ledger:not(.expanded) .entry .formula { overflow: hidden; text-overflow: ellipsis }
 .expanded .entries { flex-direction: column; gap: 3px }
 .expanded .entry .formula { white-space: normal }
-.actions { flex: none; flex-wrap: wrap; gap: 2px; background: var(--soft); padding: 5px 8px; color: var(--teal);
-  overflow: auto; max-height: 100px; scrollbar-width: thin }
-.actions strong { margin-inline: 5px; font-weight: 600; color: var(--ink) }
+.actions { flex: none; flex-wrap: wrap; gap: 2px; background: var(--soft); padding: 6px 8px; color: var(--teal);
+  overflow: auto; max-height: 124px; scrollbar-width: thin }
+.reading { display: grid; flex: 1 1 240px; min-width: 0; padding: 0 5px; color: var(--ink); overflow-wrap: anywhere }
+.reading strong { color: var(--teal); font-weight: 600 }
 .actions button { padding-inline: 6px; background: white }
 .actions button:hover { border-color: currentColor }
 .actions .remove { color: #983624 }
