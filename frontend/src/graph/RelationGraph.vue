@@ -53,17 +53,29 @@ const descriptions = computed(() => {
   for (const row of props.rows) items.set(row.id, names.get(row.type) + '　' + expression(row))
   return items
 })
-const hovered = ref<string>()
+const hovered = ref<string | { row: string, above: boolean }>()
 const focused = ref<string>()
+function hoverLink(row: string, event: PointerEvent) {
+  if (!ready.value || gesture.value) return
+  const above = event.clientY - drawing.value!.getBoundingClientRect().top > height.value / 2
+  const current = hovered.value
+  if (typeof current !== 'object' || current.row !== row || current.above !== above) {
+    hovered.value = { row, above }
+  }
+}
 const inspecting = computed(() => {
-  if (gesture.value) return target.value
-  if (!choices.value && ready.value) return nodes.value.find(n => n.id === (hovered.value ?? focused.value))
+  if (choices.value || !ready.value) return
+  const item = hovered.value ?? focused.value
+  if (!gesture.value && typeof item === 'object') {
+    return { id: undefined, refs: [{ kind: 'R', id: item.row } as Ref], above: item.above }
+  }
+  const node = gesture.value ? target.value : nodes.value.find(n => n.id === item)
+  if (node) return { id: node.id, refs: node.refs, above: node.y * scale.value + pan.value.y > height.value / 2 }
 })
 const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
   const row = kind === 'R' && props.rows.find(r => r.id === id)
   return { id, detail: row && reading(row, props.rows, props.types) }
 }))
-const showAbove = computed(() => inspecting.value && inspecting.value.y * scale.value + pan.value.y > height.value / 2)
 const related = computed(() => {
   const roots = inspecting.value?.refs ?? props.arguments ?? [props.selected]
   const ids = new Set(roots.map(item => item?.id))
@@ -158,9 +170,12 @@ watch([ready, () => props.readonly], () => {
           </marker>
         </defs>
         <g v-if="!error" :transform="`translate(${pan.x} ${pan.y}) scale(${scale})`">
-          <polyline v-for="(link, i) in links" :key="i" :points="link.points"
-                    :class="{ active: related.has(link.row) }"
-                    :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
+          <g v-for="(link, i) in links" :key="i" :data-link="link.row"
+             @pointermove="hoverLink(link.row, $event)" @pointerleave="hovered = undefined">
+            <polyline :points="link.points" :class="{ active: related.has(link.row) }"
+                      :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
+            <polyline :points="link.points" class="link-hit" vector-effect="non-scaling-stroke" />
+          </g>
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="node in nodes" :key="node.id" :data-node="node.id"
@@ -194,7 +209,7 @@ watch([ready, () => props.readonly], () => {
           </g>
         </g>
       </svg>
-      <div v-if="preview" :id="tooltip" class="graph-preview" :class="{ above: showAbove }" role="tooltip">
+      <div v-if="preview" :id="tooltip" class="graph-preview" :class="{ above: inspecting?.above }" role="tooltip">
         <p v-for="{ id, detail } in preview" :key="id">
           <b>{{ id }}</b>{{ descriptions.get(id) }}
           <span v-if="detail">{{ detail }}</span>
@@ -246,6 +261,7 @@ svg.dragging { cursor: grabbing }
 svg.connecting, [data-port] { cursor: crosshair }
 [data-node] { stroke: #52697d; color: var(--ink); fill: white; stroke-width: 1.6 }
 polyline { stroke: #52697d; stroke-width: 1.8; fill: none; stroke-linejoin: round }
+.link-hit { stroke: transparent; stroke-width: 10 }
 text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .solid { fill: currentColor }
 .hit { stroke: none; fill: transparent }

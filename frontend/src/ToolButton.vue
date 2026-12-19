@@ -6,8 +6,8 @@ let dismissTip: (() => void) | undefined
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 
 const props = defineProps<{
-  label: string
-  hint: string
+  label?: string
+  hint?: string
   shortcut?: string
   explainOnClick?: boolean
   disabledReason?: string
@@ -33,6 +33,12 @@ function position() {
   if (!button.value || !tip.value) return
   const { left, width, bottom, top } = button.value.getBoundingClientRect()
   const box = tip.value.getBoundingClientRect()
+  if (button.value.classList.contains('entry') && left >= box.width + 16) {
+    tip.value.style.left = left - box.width - 8 + 'px'
+    const middle = (top + bottom - box.height) / 2
+    tip.value.style.top = Math.max(8, Math.min(middle, window.innerHeight - box.height - 8)) + 'px'
+    return
+  }
   const x = Math.min(left + (width - box.width) / 2, window.innerWidth - box.width - 8)
   const toolbar = button.value.closest('.commands')
   const below = toolbar ? toolbar.getBoundingClientRect().bottom : bottom + 8
@@ -97,8 +103,8 @@ onBeforeUnmount(hide)
     <slot />
     <Teleport v-if="visible" to="body">
       <div :id="id" ref="tip" role="tooltip" class="tool-tip">
-        <div class="row"><strong>{{ label }}</strong><kbd v-if="shortcut">{{ shortcut }}</kbd></div>
-        <div>{{ disabledReason || hint }}</div>
+        <div v-if="label" class="row"><strong>{{ label }}</strong><kbd v-if="shortcut">{{ shortcut }}</kbd></div>
+        <div><slot name="hint">{{ disabledReason || hint }}</slot></div>
       </div>
     </Teleport>
   </button>
@@ -111,6 +117,7 @@ onBeforeUnmount(hide)
   pointer-events: none;
   width: max-content;
   max-width: min(244px, calc(100vw - 16px));
+  overflow-wrap: anywhere;
   border-radius: 7px;
   padding: 9px 13px 10px;
   color: #d4e4ed;

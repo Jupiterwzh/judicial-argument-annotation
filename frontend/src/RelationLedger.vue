@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ListTree, Trash2 } from '@lucide/vue'
 import { expression, reading } from './core/relations'
 import type { RelationWorkbench } from './core/useRelations'
+import ToolButton from './ToolButton.vue'
 
 const { w } = defineProps<{ w: RelationWorkbench }>()
 const entries = ref<HTMLElement>()
@@ -22,19 +23,18 @@ watch(() => w.selected, () => {
       <article v-for="row in w.table.rows" :key="row.id"
                :class="{ selected: w.active?.id === row.id, related: w.related.has(row.id),
                          unavailable: candidates && !candidates.has(row.id) }">
-        <button class="entry" :data-id="row.id" :title="expression(row, w.table.rows)"
-                @click="w.pick({ kind: 'R', id: row.id })">
+        <ToolButton class="entry" :data-id="row.id" @click="w.pick({ kind: 'R', id: row.id })">
           <span class="row"><b class="badge">{{ row.id }}</b>{{ types.get(row.type)?.name }}</span>
           <span class="formula">{{ expression(row) }}</span>
-        </button>
+          <span v-if="w.active?.id === row.id && row.args.some(arg => arg.kind === 'R')" class="formula expanded">
+            {{ expression(row, w.table.rows) }}
+          </span>
+          <template #hint>{{ reading(row, w.table.rows, w.doc!.types) }}</template>
+        </ToolButton>
         <button v-if="!w.locked" class="icon remove" :aria-label="'删除 ' + row.id" :title="'删除 ' + row.id"
                 :disabled="!!w.edit || !!w.operation"
                 @click="$event.detail <= 1 && w.start('delete', [], row)"><Trash2 /></button>
       </article>
-    </div>
-    <div v-if="w.active && !w.edit" class="reading" :key="w.active.id">
-      <strong class="formula">{{ expression(w.active, w.table.rows) }}</strong>
-      {{ reading(w.active, w.table.rows, w.doc!.types) }}
     </div>
   </section>
 </template>
@@ -49,12 +49,9 @@ watch(() => w.selected, () => {
 .unavailable:not(.related) { opacity: .55 }
 .formula { display: block; font: 14px/1.5 Consolas, monospace; overflow-wrap: anywhere; white-space: normal }
 .entry .formula { margin-top: 4px }
-.reading { flex: none; padding: 10px 14px; color: var(--ink); background: var(--soft); overflow-wrap: anywhere;
-  max-height: 36%; overflow: auto; scrollbar-width: thin }
-.reading strong { margin-bottom: 4px; color: var(--teal); font-weight: 600 }
+.expanded { color: var(--teal); font-weight: 600 }
 @media (max-width: 760px) {
   .ledger { flex: none; max-height: 46dvh }
   .empty { min-height: 44px }
-  .reading { max-height: 16dvh }
 }
 </style>

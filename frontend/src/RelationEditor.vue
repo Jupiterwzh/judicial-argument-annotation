@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch, ref } from 'vue'
 import { ArrowLeftRight, Check, Plus, X } from '@lucide/vue'
-import { expression, type Ref } from './core/relations'
+import { expression, reading } from './core/relations'
 import { slotAt } from './core/arguments'
 import type { RelationWorkbench } from './core/useRelations'
 import Modal from './Modal.vue'
@@ -15,14 +15,11 @@ const mayAdd = computed(() => args.value.length < (w.type!.max ?? Infinity))
 const options = computed(() => args.value.map((arg, i) => {
   const slot = slotAt(w.type!, i)
   const name = slot.name + (w.type!.ordered ? '' : i + 1)
-  return { name, arg, text: arg && describe(arg) }
+  const row = arg?.kind === 'R' && w.table.rows.find(r => r.id === arg.id)
+  const text = row ? expression(row, w.table.rows) : w.propositions.find(p => p.id === arg?.id)?.text
+  const hint = row ? reading(row, w.table.rows, w.doc!.types) : text
+  return { name, arg, text, hint }
 }))
-
-function describe(item: Ref) {
-  if (item.kind === 'P') return w.propositions.find(p => p.id === item.id)?.text
-  const row = w.table.rows.find(r => r.id === item.id)!
-  return expression(row, w.table.rows)
-}
 
 function remove(index: number) {
   const next = args.value.slice()
@@ -83,9 +80,9 @@ const effects = computed(() => {
                 @click="w.setArgs([...args, null])"><Plus />添加成员</button>
       </div>
       <div class="arguments">
-        <div v-for="({ name, arg, text }, i) in options" :key="i" class="argument row">
+        <div v-for="({ name, arg, text, hint }, i) in options" :key="i" class="argument row">
           <button class="slot" :aria-label="'参数 ' + (i + 1)" :aria-pressed="w.position === i"
-                  :title="text || '选取' + name" :disabled="w.locked" @click="w.targetPosition(i)">
+                  :title="hint || '选取' + name" :disabled="w.locked" @click="w.targetPosition(i)">
             <span>{{ name }}</span>
             <b>{{ arg?.id }}</b>
             <span class="description">{{ text || '点击命题或关系' }}</span>
