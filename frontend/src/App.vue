@@ -8,6 +8,7 @@ import Annotations from './Annotations.vue'
 import Reader from './Reader.vue'
 import Modal from './Modal.vue'
 import ToolButton from './ToolButton.vue'
+import StageNav from './StageNav.vue'
 
 const toast = ref('')
 const toastTimer = ref<number>()
@@ -201,7 +202,7 @@ onUnmounted(() => {
 <template>
   <header class="mast row">
     <img src="/mark.svg" alt="" width="34" height="34">
-    <strong>法律论证标注</strong><i class="divider" /><span class="stage">命题标注</span>
+    <strong>法律论证标注</strong><i class="divider" /><StageNav />
     <button class="push" @click="modal = 'help'"><BookOpen />帮助</button>
     <i class="divider" /><span class="user row"><UserRound />演示标注者</span>
   </header>
