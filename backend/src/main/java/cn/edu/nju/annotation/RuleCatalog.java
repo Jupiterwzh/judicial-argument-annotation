@@ -1,0 +1,121 @@
+package cn.edu.nju.annotation;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.io.IOException;
+import java.util.*;
+
+import static cn.edu.nju.annotation.Elements.Label;
+
+@Component
+final class RuleCatalog {
+    record Slot(String name, boolean proposition, Boolean individual, List<String> relations) {
+        Slot {
+            relations = List.copyOf(relations);
+            if (name.isBlank() || (!proposition && relations.isEmpty())) throw new IllegalArgumentException("无效参数位");
+        }
+    }
+
+    record Type(String code, String name, String description, String symbol, boolean ordered,
+                int min, Integer max, boolean homogeneous, boolean supporting, List<Slot> slots) {
+        Type {
+            slots = List.copyOf(slots);
+            if (code.isBlank() || name.isBlank() || description.isBlank() || symbol.isBlank()
+                    || min < 2 || max != null && max < min || slots.isEmpty() || slots.size() > min
+                    || !ordered && slots.size() != 1
+                    || supporting && (!Objects.equals(max, 2) || !ordered || !slots.getLast().relations.isEmpty())) {
+                throw new IllegalArgumentException("关系定义无效：" + code);
+            }
+        }
+
+        Slot slot(int position) {
+            return slots.get(Math.min(position, slots.size() - 1));
+        }
+    }
+
+    record Definition(String guideVersion, String labelVersion, List<Label> entries, List<Type> types) {
+        Definition {
+            if (guideVersion.isBlank() || labelVersion.isBlank()
+                    || guideVersion.contains("/") || labelVersion.contains("/")) {
+                throw new IllegalArgumentException("规范版本号无效");
+            }
+            entries = List.copyOf(entries);
+            validate(entries);
+            types = List.copyOf(types);
+            var codes = new HashSet<String>();
+            for (Type type : types) {
+                if (!codes.add(type.code)) throw new IllegalArgumentException("关系代码重复：" + type.code);
+            }
+            for (Type type : types) {
+                for (Slot slot : type.slots) {
+                    if (!codes.containsAll(slot.relations)) throw new IllegalArgumentException("引用未知关系：" + type.code);
+                }
+            }
+        }
+    }
+
+    private record Version(String guide, String labels) {}
+    private final Map<Version, Definition> registry;
+    final Definition current;
+
+    @Autowired
+    RuleCatalog(ObjectMapper mapper) throws IOException {
+        this(load(mapper));
+    }
+
+    RuleCatalog(List<Definition> definitions) {
+        var byVersion = new HashMap<Version, Definition>();
+        for (var definition : definitions) {
+            var version = new Version(definition.guideVersion, definition.labelVersion);
+            if (byVersion.put(version, definition) != null) throw new IllegalArgumentException("规范版本重复");
+        }
+        registry = Map.copyOf(byVersion);
+        current = definitions.getLast();
+    }
+
+    Optional<Definition> find(String guide, String labels) {
+        return Optional.ofNullable(registry.get(new Version(guide, labels)));
+    }
+
+    private static List<Definition> load(ObjectMapper mapper) throws IOException {
+        try (var input = new ClassPathResource("rules.json").getInputStream()) {
+            return mapper.readerForListOf(Definition.class)
+                    .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                            DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
+                            DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                    .readValue(input);
+        }
+    }
+
+    private static void validate(List<Label> labels) {
+        var index = new HashMap<String, Label>();
+        var parents = new HashSet<String>();
+        for (var label : labels) {
+            if (label.code().isBlank() || label.name().isBlank() || label.description().isBlank()
+                    || index.put(label.code(), label) != null
+                    || label.proposition() != (label.individual() != null)
+                    || label.proposition() != (label.normative() != null)) {
+                throw new IllegalArgumentException("标签代码重复或属性无效：" + label.code());
+            }
+            parents.add(label.parent());
+        }
+        for (var label : labels) {
+            if (!label.terminal() && !parents.contains(label.code())) {
+                throw new IllegalArgumentException("非终止标签缺少子类型：" + label.code());
+            }
+            var seen = new HashSet<String>();
+            for (var node = label; node.parent() != null; node = index.get(node.parent())) {
+                if (!seen.add(node.code()) || !index.containsKey(node.parent())) {
+                    throw new IllegalArgumentException("标签层级循环或父级缺失：" + label.code());
+                }
+            }
+        }
+        if (labels.stream().noneMatch(label -> label.terminal() && label.proposition())) {
+            throw new IllegalArgumentException("规范缺少可提交的命题类型");
+        }
+    }
+}

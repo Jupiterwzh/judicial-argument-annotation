@@ -11,14 +11,14 @@ class ElementsTest {
     private final List<Label> labels;
 
     ElementsTest() throws java.io.IOException {
-        labels = new LabelCatalog(new com.fasterxml.jackson.databind.ObjectMapper()).current.entries();
+        labels = new RuleCatalog(new com.fasterxml.jackson.databind.ObjectMapper()).current.entries();
     }
 
     @Test
     void acceptsAdditionalLevelFromTheCatalog() {
         var expanded = new java.util.ArrayList<>(labels);
         expanded.add(new Label("EX", "额外子类", "SM-C", true, true, true, true, "用于测试第三级路径"));
-        var rules = new LabelCatalog.Definition("1", "2", expanded);
+        var rules = new RuleCatalog.Definition("1", "2", expanded, List.of());
         var items = List.of(new Item("a", 1, 2, "𠮷", List.of("SM", "SM-C", "EX")));
         assertThat(check(rules.entries(), text, range, items, true)).isEmpty();
         assertThat(check(labels, text, range, items, false)).isNotEmpty();

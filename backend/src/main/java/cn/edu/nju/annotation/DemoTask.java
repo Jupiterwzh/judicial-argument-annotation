@@ -12,9 +12,9 @@ class DemoTask implements ApplicationRunner {
     static final String TASK = "civil";
 
     private final JdbcTemplate jdbc;
-    private final LabelCatalog.Definition rules;
+    private final RuleCatalog.Definition rules;
 
-    DemoTask(JdbcTemplate jdbc, LabelCatalog catalog) {
+    DemoTask(JdbcTemplate jdbc, RuleCatalog catalog) {
         this.jdbc = jdbc;
         this.rules = catalog.current;
     }

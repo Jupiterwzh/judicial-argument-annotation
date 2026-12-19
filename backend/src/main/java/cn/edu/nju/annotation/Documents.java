@@ -36,12 +36,12 @@ class Documents {
             """;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
-    private final LabelCatalog.Definition rules;
+    private final RuleCatalog catalog;
 
-    Documents(JdbcTemplate jdbc, ObjectMapper mapper, LabelCatalog catalog) {
+    Documents(JdbcTemplate jdbc, ObjectMapper mapper, RuleCatalog catalog) {
         this.jdbc = jdbc;
         this.mapper = mapper;
-        this.rules = catalog.current;
+        this.catalog = catalog;
     }
 
     @GetMapping
@@ -61,10 +61,8 @@ class Documents {
                        a.items, d.body_version, t.guide_version, t.label_version, a.generation
                 """ + ASSIGNED + " and d.id = ?" + (lock ? " for update of d, a" : "");
         var states = jdbc.query(sql, (rs, i) -> {
-            if (!rules.guideVersion().equals(rs.getString("guide_version"))
-                    || !rules.labelVersion().equals(rs.getString("label_version"))) {
-                throw new Failure(409, "当前规范与任务绑定的指南和标签体系版本不匹配。");
-            }
+            var rules = catalog.find(rs.getString("guide_version"), rs.getString("label_version"))
+                    .orElseThrow(() -> new Failure(409, "当前规范与任务绑定的指南和标签体系版本不匹配。"));
             boolean submitted = rs.getBoolean("submitted");
             boolean open = rs.getBoolean("stage_open");
             var binding = String.join("/", TASK, id, ACTOR, rs.getString("body_version"),
