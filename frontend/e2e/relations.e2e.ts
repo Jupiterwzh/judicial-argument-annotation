@@ -91,14 +91,23 @@ test('论证图操作提示按需展开，点击固定后可用 Esc 关闭', asy
   await expect(tip).toBeHidden()
 })
 
-test('从工具栏、列表、图上连线和嵌套操作新建时，浮窗可移动，选参不挤压画布', async ({ page, workbench }) => {
+test('新建和修改关系时，浮窗可移动，选参不挤压画布', async ({ page, workbench }) => {
   const { button, editor, entry, command, connect, create } = workbench
   const canvas = page.locator('svg[aria-label="论证图画布"]')
   const before = await canvas.boundingBox()
-  async function expectOverlay() {
+  async function expectOverlay(action = '确认新建') {
     await expect(editor).toBeInViewport({ ratio: 1 })
-    await expect(button('确认新建')).toBeInViewport({ ratio: 1 })
+    await expect(button(action)).toBeInViewport({ ratio: 1 })
     expect(await canvas.boundingBox()).toEqual(before)
+  }
+  async function dragEditor() {
+    const box = (await editor.boundingBox())!
+    const header = editor.locator('header')
+    await header.dragTo(header, {
+      sourcePosition: { x: 120, y: 12 },
+      targetPosition: { x: box.x > before!.x + 60 ? 60 : 180, y: 12 },
+    })
+    expect((await editor.boundingBox())!.x).not.toBe(box.x)
   }
   await button('新建关系').click()
   await expectOverlay()
@@ -111,13 +120,7 @@ test('从工具栏、列表、图上连线和嵌套操作新建时，浮窗可�
   await expectOverlay()
   await entry('P8').click()
   await expect(editor).toContainText('J(P4,P8)')
-  const box = (await editor.boundingBox())!
-  const header = editor.locator('header')
-  await header.dragTo(header, {
-    sourcePosition: { x: 120, y: 12 },
-    targetPosition: { x: box.x > before!.x + 60 ? 60 : 180, y: 12 },
-  })
-  expect((await editor.boundingBox())!.x).not.toBe(box.x)
+  await dragEditor()
   await expectOverlay()
   await button('取消').click()
 
@@ -129,6 +132,14 @@ test('从工具栏、列表、图上连线和嵌套操作新建时，浮窗可�
   await expectOverlay()
   await button('组合').click()
   await create('R1', 'J(P4,P5)')
+  await command('修改').click()
+  await expectOverlay('确认修改')
+  await dragEditor()
+  await button('参数 2').click()
+  await entry('P8').click()
+  await expect(editor).toContainText('J(P4,P8)')
+  await expectOverlay('确认修改')
+  await button('取消').click()
   await command('用组合匹配').click()
   await expectOverlay()
   await entry('P2').click()
@@ -136,7 +147,7 @@ test('从工具栏、列表、图上连线和嵌套操作新建时，浮窗可�
 })
 
 for (const width of [1100, 390]) {
-  test(`${width}px 下从换行工具栏新建嵌套关系，补选参数时画布位置和尺寸保持不变`, async ({ page, workbench }) => {
+  test(`${width}px 下添加成员和新建嵌套关系时画布位置和尺寸保持不变`, async ({ page, workbench }) => {
     const { entry, button, command, create } = workbench
     await page.setViewportSize({ width, height: 844 })
     await entry('P4').click()
@@ -146,6 +157,12 @@ for (const width of [1100, 390]) {
 
     const canvas = page.locator('svg[aria-label="论证图画布"]')
     const before = await canvas.boundingBox()
+    await command('添加成员').click()
+    await entry('P8').click()
+    await expect(button('确认修改')).toBeInViewport({ ratio: 1 })
+    await expect(button('确认修改')).toBeEnabled()
+    expect(await canvas.boundingBox()).toEqual(before)
+    await button('取消').click()
     await command('用组合匹配').click()
     await expect(button('确认新建')).toBeInViewport({ ratio: 1 })
     expect(await canvas.boundingBox()).toEqual(before)
@@ -236,13 +253,14 @@ test('同一合框按原文命题悬停、点选和双向连线，新建浮窗�
     await connect('P3', id)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(editor.locator('header strong')).toHaveText(`S(P3,${id})`)
-    await expect(button('选用 ' + id)).toHaveAttribute('aria-pressed', 'true')
-    await expect(button('选用 R1')).toHaveCount(0)
+    await expect(editor).not.toContainText('同框')
+    await expect(editor.getByRole('button', { name: /^选用 / })).toHaveCount(0)
   }
   await dragToMember('P2')
   await button('取消').click()
   await dragToMember('P13')
-  await button('选用 P2').click()
+  await button('参数 2').click()
+  await part('P2').click()
   await create('R2', 'S(P3,P2)')
   await expect(entry('R2')).toContainText('S(P3,P2)')
 
@@ -254,7 +272,8 @@ test('同一合框按原文命题悬停、点选和双向连线，新建浮窗�
   await expect(part('P13')).not.toHaveClass(/active/)
   await part('P6').press('Enter')
   await expect(editor.locator('header strong')).toHaveText('S(P2,P6)')
-  await button('选用 P13').click()
+  await button('参数 1').click()
+  await part('P13').click()
   await expect(editor.locator('header strong')).toHaveText('S(P13,P6)')
   await button('取消').click()
   await expect(entry('R4')).toHaveCount(0)
