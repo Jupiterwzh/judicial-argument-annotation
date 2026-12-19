@@ -7,10 +7,7 @@ type Drag = { pointer: number; edge: Edge; item: Item; x: number; y: number }
 type Handle = { edge: Edge; left: number; top: number; height: number }
 
 // DOM 以 UTF-16 码元计数，草稿以全文码点计数。
-function position(source: HTMLElement, x: number, y: number, origin: number) {
-  const box = source.getBoundingClientRect()
-  if (y < box.top || y > box.bottom || x < box.left - 12 || x > box.right + 12) return
-  x = Math.min(Math.max(x, box.left + 1), box.right - 1)
+function caretAt(source: HTMLElement, x: number, y: number, origin: number) {
   const caret = document.caretPositionFromPoint?.(x, y)
   const fallback = caret ? null : document.caretRangeFromPoint?.(x, y)
   const node = caret?.offsetNode ?? fallback?.startContainer
@@ -18,7 +15,35 @@ function position(source: HTMLElement, x: number, y: number, origin: number) {
   const before = document.createRange()
   before.selectNodeContents(source)
   before.setEnd(node, caret?.offset ?? fallback!.startOffset)
-  return origin + Array.from(before.toString()).length
+  return { at: origin + Array.from(before.toString()).length, node, offset: before.endOffset }
+}
+
+export function splitPoint(source: HTMLElement, item: Item, x: number, y: number, origin: number) {
+  const caret = caretAt(source, x, y, origin)
+  if (!caret || caret.at <= item.start || caret.at >= item.end || !(caret.node instanceof Text)) return
+  const { node, offset, at } = caret
+  const range = document.createRange()
+  const left = Array.from(node.data.slice(0, offset)).at(-1)
+  const right = node.data.codePointAt(offset)
+  if (!left || right === undefined) return
+  // 软换行处的同一边界可显示在上一行末尾或下一行开头。
+  range.setStart(node, offset - left.length)
+  range.setEnd(node, offset)
+  const previous = range.getBoundingClientRect()
+  range.setStart(node, offset)
+  range.setEnd(node, offset + String.fromCodePoint(right).length)
+  const next = range.getBoundingClientRect()
+  const distance = (r: DOMRect) => Math.abs(r.top + r.height / 2 - y)
+  const line = distance(previous) < distance(next) ? previous : next
+  const box = source.getBoundingClientRect()
+  return { at, left: (line === previous ? line.right : line.left) - box.left,
+    top: line.top - box.top, height: line.height }
+}
+
+function position(source: HTMLElement, x: number, y: number, origin: number) {
+  const box = source.getBoundingClientRect()
+  if (y < box.top || y > box.bottom || x < box.left - 12 || x > box.right + 12) return
+  return caretAt(source, Math.min(Math.max(x, box.left + 1), box.right - 1), y, origin)?.at
 }
 
 function previewRects(source: HTMLElement, span: Span) {

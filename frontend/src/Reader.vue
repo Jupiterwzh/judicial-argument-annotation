@@ -2,17 +2,27 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Minus, Plus, ScanLine, MousePointer2, LockKeyhole } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
-import { useEdges } from './useEdges'
+import { splitPoint, useEdges } from './useEdges'
 
-const { w, locked, tool } = defineProps<{ w: Workbench; locked: boolean; tool: 'draw' | 'select' }>()
-const emit = defineEmits<{ select: [id: string | null]; added: [id: string]; dragging: [value: boolean]; adjust: [value: boolean] }>()
+const { w, locked, tool } = defineProps<{ w: Workbench; locked: boolean; tool: 'split' | 'select' }>()
+const emit = defineEmits<{
+  select: [id: string | null]
+  added: [id: string]
+  dragging: [value: boolean]
+  adjust: [value: boolean]
+  toast: [message: string]
+}>()
 const source = ref<HTMLElement>()
 const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
 const size = ref(19)
+const editing = computed(() => !locked && !full.value && !preview.value)
+const splitting = computed(() => editing.value && tool === 'split')
+const cut = ref<ReturnType<typeof splitPoint>>()
+watch([splitting, size, () => w.items], () => { cut.value = undefined })
 const { drag, handles, highlights, invalid, begin, move, release, cancel, paint } =
-  useEdges(w, source, scroll, () => !locked && !full.value && !preview.value, value => emit('dragging', value))
+  useEdges(w, source, scroll, () => editing.value && !splitting.value, value => emit('dragging', value))
 watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => preview.value ?? w.range)
@@ -90,7 +100,7 @@ let ignoreClick = false
 
 function start(event: PointerEvent) {
   ignoreClick = false
-  if (event.button === 0 && event.isPrimary && !locked && (preview.value || (!full.value && tool === 'draw'))) {
+  if (event.button === 0 && event.isPrimary && !locked && (preview.value || (!full.value && tool === 'select'))) {
     drawing = event.pointerId
   }
 }
@@ -99,7 +109,7 @@ function finish(event: PointerEvent) {
   if (drawing !== event.pointerId) return
   drawing = undefined
   const span = selection()
-  if (!span || locked || (!preview.value && (full.value || tool !== 'draw'))) return
+  if (!span || locked || (!preview.value && (full.value || tool !== 'select'))) return
   window.getSelection()?.removeAllRanges()
   ignoreClick = true
   if (preview.value) preview.value = span
@@ -114,9 +124,24 @@ function abort(event: Event) {
   window.getSelection()?.removeAllRanges()
 }
 
-function click(id?: string) {
-  if (ignoreClick || selection() || preview.value || drag.value) return
-  if (id || tool === 'select') emit('select', id ?? null)
+function aim(event: MouseEvent, item?: Item) {
+  cut.value = splitting.value && item && source.value
+    ? splitPoint(source.value, item, event.clientX, event.clientY, w.range.start)
+    : undefined
+}
+
+function click(event: MouseEvent, item?: Item) {
+  if (ignoreClick || preview.value || drag.value) return
+  if (!splitting.value) {
+    if (!selection()) emit('select', item?.id ?? null)
+    return
+  }
+  aim(event, item)
+  if (!item || !cut.value) {
+    emit('toast', item ? '请在片段内部的两个字符之间拆分' : '请点击已标注的片段进行拆分')
+    return
+  }
+  if (w.split(item.id, cut.value.at)) emit('select', item.id)
 }
 
 const events = new AbortController()
@@ -134,7 +159,7 @@ onUnmounted(() => events.abort())
   <section class="reader panel" aria-label="文书阅读">
     <header class="pane-head row">
       <button class="tab" :aria-pressed="!full" :disabled="!!preview || !!drag" @click="show(false)">裁判理由</button>
-      <button class="tab" :aria-pressed="full" :disabled="!!preview || !!drag" @click="show(true)">文书全文</button>
+      <button class="tab" :aria-pressed="full" :disabled="!!preview || !!drag || splitting" @click="show(true)">文书全文</button>
       <div class="zoom row push">
         <button class="icon" title="缩小字号" :disabled="size <= 15" @click="size--"><Minus /></button>
         <button title="还原字号" @click="size = 19">{{ size }}</button>
@@ -147,22 +172,23 @@ onUnmounted(() => events.abort())
       <button class="push" @click="adjust(false)">取消</button>
       <button class="primary" @click="apply">应用范围</button>
     </div>
-    <div ref="scroll" class="paper-scroll">
+    <div ref="scroll" class="paper-scroll" @scroll="cut = undefined">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
         <div class="section-title">{{ full ? '文书全文' : '裁判理由' }}</div>
         <div class="surface" :class="{ resizing: drag, invalid }">
           <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
-               :class="{ full, adjusting: preview, picking: tool === 'select' && !preview && !full && !locked }"
+               :class="{ full, adjusting: preview, splitting }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
             :data-start="part.start" :data-id="part.item?.id" :data-type="part.item?.labels[0]"
             :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
             :class="{ inside: part.active, selected: part.item?.id === w.selectedId }"
-            @click="click(part.item?.id)">{{ part.text }}</span></div>
+            @pointermove="aim($event, part.item)" @click="click($event, part.item)">{{ part.text }}</span></div>
+          <div v-if="cut" class="cut" :data-split-at="cut.at"
+               :style="{ left: cut.left+'px', top: cut.top+'px', height: cut.height+'px' }" />
           <div v-for="(box, index) in highlights" :key="index" class="ghost"
                :style="{ top: box.y+'px', left: box.x+'px', width: box.width+'px', height: box.height+'px' }" />
           <div v-for="h in handles" :key="h.edge" :data-edge="h.edge" class="edge"
-               :class="{ compact: tool === 'draw' }"
                :title="h.edge === 'start' ? '拖动调整起点' : '拖动调整终点'"
                :style="{ top: h.top+'px', left: h.left+'px', '--line-height': h.height+'px' }"
                @pointerdown.stop.prevent="begin($event, h.edge)" @pointermove="move"
@@ -174,7 +200,7 @@ onUnmounted(() => events.abort())
       <LockKeyhole v-if="locked" /><MousePointer2 v-else />
       <span>{{ locked ? '只读模式' : preview ? '高亮部分为新的标注范围' : full ? '高亮部分为裁判理由，返回裁判理由可继续标注' :
         drag ? (invalid ? '范围无效，松开将保留原片段' : '松开应用新范围，Esc 取消') :
-        tool === 'select' ? '点击高亮选中标注，拖动两端调整范围' : '划选文字添加标注，拖动两端调整范围' }}</span>
+        splitting ? '点击高亮片段内的分隔线拆分，Esc 返回选择' : '点击选中，划选新增，拖动两端调整范围' }}</span>
       <span class="push">{{ full ? chars.length : range.end - range.start }} 字</span>
     </footer>
   </section>
@@ -182,7 +208,24 @@ onUnmounted(() => events.abort())
 
 <style scoped>
 .surface { position: relative; --edge: var(--teal) }
-#source.picking { user-select: none; cursor: default }
+#source.splitting { user-select: none; cursor: not-allowed }
+#source.splitting > span[data-id] { cursor: crosshair }
+.cut {
+  position: absolute;
+  pointer-events: none;
+  width: 2px;
+  margin-left: -1px;
+  background: #b13614;
+  box-shadow: 0 0 0 1px white;
+}
+.cut::before, .cut::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  border: 5px solid transparent;
+}
+.cut::before { bottom: 100%; border-top-color: #b13614; margin-bottom: -5px }
+.cut::after { top: 100%; border-bottom-color: #b13614; margin-top: -5px }
 #source > span.selected { box-shadow: 0 0 0 2px var(--edge) }
 .resizing #source { user-select: none; cursor: ew-resize }
 .resizing #source > span.selected { background: none; box-shadow: none; border-color: transparent }
@@ -197,31 +240,27 @@ onUnmounted(() => events.abort())
 .edge {
   position: absolute;
   width: 18px;
-  height: var(--line-height);
+  height: 16px;
   margin-left: -9px;
   cursor: ew-resize;
   touch-action: none;
   user-select: none;
 }
 .edge::before, .edge::after { content: ""; position: absolute; background: var(--edge) }
-.edge::before { width: 3px; inset: 0 auto 0 7.5px }
+.edge::before { width: 3px; left: 7.5px; height: var(--line-height); pointer-events: none }
 .edge::after {
   width: 10px;
   height: 10px;
   left: 4px;
+  top: 3px;
   border-radius: 50%;
   box-shadow: 0 0 0 1.5px white;
   pointer-events: auto;
 }
-.edge[data-edge=start]::after { top: -7px }
-.edge[data-edge=end]::after { bottom: -7px }
 .edge:hover::after { transform: scale(1.2) }
-.edge.compact { height: 16px }
-.edge.compact[data-edge=start] { margin-top: -10px }
-.edge.compact[data-edge=end] { margin-top: calc(var(--line-height) - 6px) }
-.edge.compact::after { top: 3px }
-.edge.compact::before { height: var(--line-height); pointer-events: none }
-.edge.compact[data-edge=start]::before { top: 10px }
-.edge.compact[data-edge=end]::before { top: auto; bottom: 10px }
+.edge[data-edge=start] { margin-top: -10px }
+.edge[data-edge=end] { margin-top: calc(var(--line-height) - 6px) }
+.edge[data-edge=start]::before { top: 10px }
+.edge[data-edge=end]::before { bottom: 10px }
 .resizing .edge, .resizing .edge::after { pointer-events: none }
 </style>
