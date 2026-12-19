@@ -14,7 +14,7 @@ const panel = ref<HTMLElement>()
 const partial = computed(() => w.edit!.partial)
 const args = computed(() => partial.value.args)
 const body = ref<HTMLElement>()
-const mayAdd = computed(() => args.value.length < (w.type!.max ?? Infinity))
+const mayAdd = computed(() => w.canAppend(partial.value))
 const options = computed(() => args.value.map((arg, i) => {
   const slot = slotAt(w.type!, i)
   const name = slot.name + (w.type!.ordered ? '' : i + 1)
@@ -74,13 +74,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', place)
 })
 
-function remove(index: number) {
-  const next = args.value.slice()
-  if (args.value.length > w.type!.min) next.splice(index, 1)
-  else next[index] = null
-  w.setArgs(next)
-}
-
 watch(() => w.position, i => {
   if (i >= 0) body.value?.querySelector('[aria-pressed=true].slot')?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post', immediate: true })
@@ -130,7 +123,7 @@ const effects = computed(() => {
                 :disabled="w.locked" @click="w.setArgs([...args].reverse())">
           <ArrowLeftRight />调换方向
         </button>
-        <button v-if="mayAdd" class="push" :disabled="w.locked || args.includes(null)"
+        <button v-if="mayAdd" class="push" :disabled="w.locked"
                 @click="w.setArgs([...args, null])"><Plus />添加成员</button>
       </div>
       <div class="arguments">
@@ -142,8 +135,8 @@ const effects = computed(() => {
               <b>{{ arg?.id }}</b>
               <span class="description">{{ text || (choices.length ? '请选择要引用的关系' : '点击命题或关系') }}</span>
             </button>
-            <button v-if="arg || args.length > w.type.min" class="icon" :aria-label="'移除参数 ' + (i + 1)"
-                    :disabled="w.locked" @click="remove(i)"><X /></button>
+            <button v-if="arg || w.withoutArgument(i)" class="icon" :aria-label="'移除参数 ' + (i + 1)"
+                    :disabled="w.locked" @click="w.setArgs(w.withoutArgument(i)!)"><X /></button>
           </div>
           <div v-if="choices.length > 1" class="endpoints row" role="group" :aria-label="name + '可选对象'">
             <span v-if="arg">共用符号</span>
@@ -156,7 +149,6 @@ const effects = computed(() => {
         </div>
       </div>
       <div aria-live="polite">
-        <p v-if="w.hint" class="problem">{{ w.hint }}</p>
         <template v-if="w.diagnostics.length">
           <div v-for="(issue, i) in w.diagnostics" :key="i" class="problem">
             <button v-if="issue.id && w.table.rows.some(row => row.id === issue.id)"

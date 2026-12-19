@@ -8,9 +8,9 @@ import ToolButton from './ToolButton.vue'
 
 const { w } = defineProps<{ w: RelationWorkbench }>()
 // 编辑时选参会切换活动对象，冻结发起操作的工具栏以免折行变化挤动画布。
-const selection = computed<{ row: Row, types: RelationType[] } | undefined>(previous => {
+const selection = computed<{ row: Row, types: RelationType[], append: boolean } | undefined>(previous => {
   if (w.edit && !w.deleting) return previous
-  if (w.active && !w.edit) return { row: w.active, types: w.outerTypes }
+  if (w.active && !w.edit) return { row: w.active, types: w.outerTypes, append: w.canAppend(w.active) }
 })
 const selectedType = computed(() => w.doc!.types.find(t => t.code === selection.value?.row.type)!)
 
@@ -35,7 +35,7 @@ function append() {
       <ToolButton class="icon" label="修改" hint="调整类型、方向或参数" @click="w.start('replace', [], w.active)">
         <Pencil />
       </ToolButton>
-      <ToolButton v-if="selection.row.args.length < (selectedType.max ?? Infinity)" class="icon" label="添加成员"
+      <ToolButton v-if="selection.append" class="icon" label="添加成员"
                   hint="向当前关系添加一个成员" @click="append"><ListPlus /></ToolButton>
       <ToolButton v-for="t in selection.types" :key="t.code" :label="action(t)" :hint="t.description"
                   @click="w.start('add', [w.selected!], undefined, t.code)">

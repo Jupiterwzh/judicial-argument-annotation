@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, type Ref, type ShallowRef } from 'vue'
-import { bounds, nodeTargets, portOffsets, route, type GraphTarget } from './geometry'
+import { bounds, nodeTargets, portOffsets, route, targetGroups, type GraphTarget } from './geometry'
 import type { Diagram, Point } from './layout'
 
 interface Gesture {
@@ -17,6 +17,7 @@ export function useViewport(
   rebuild: () => void,
   pick: (source: GraphTarget, anchor: Point, target?: GraphTarget) => void,
   clearSelection: () => void,
+  canConnect: (source: GraphTarget, target: GraphTarget) => boolean,
 ) {
   const canvas = useTemplateRef<SVGSVGElement>('canvas')
   const group = ref(-1)
@@ -29,14 +30,16 @@ export function useViewport(
   let fitting = true
   let rebuilding = false
 
-  const nodes = computed(() => {
+  const visible = computed(() => {
     const part = diagram.value.groups[group.value]
     const ids = part && new Set(part)
-    return diagram.value.nodes.filter(node => !ids || ids.has(node.id)).map(node => {
-      const point = pins.value.get(node.id)
-      return point ? { ...node, ...point } : node
-    })
+    return diagram.value.nodes.filter(node => !ids || ids.has(node.id))
   })
+  const endpoints = computed(() => visible.value.flatMap(targetGroups))
+  const nodes = computed(() => visible.value.map(node => {
+    const point = pins.value.get(node.id)
+    return point ? { ...node, ...point } : node
+  }))
   const links = computed(() => {
     const byId = new Map(nodes.value.map(n => [n.id, n]))
     return diagram.value.links.filter(link => byId.has(link.from)).map(link => {
@@ -50,6 +53,12 @@ export function useViewport(
   })
   const targets = computed(() => new Map(shapes.value.flatMap(({ parts }) =>
     parts.map(part => [part.id, part] as const))))
+  const dropTargets = computed(() => {
+    const g = gesture.value
+    if (g?.mode !== 'connect') return
+    const source = g.source!
+    return new Set([...targets.value.values()].filter(part => part !== source && canConnect(source, part)))
+  })
 
   function center(point: Point) {
     const { clientWidth, clientHeight } = canvas.value!
@@ -136,7 +145,7 @@ export function useViewport(
     }
     if (g.mode === 'connect') {
       const under = hit(document.elementFromPoint(event.clientX, event.clientY))
-      target.value = under?.id !== g.source!.id ? under : undefined
+      target.value = under && dropTargets.value?.has(under) ? under : undefined
     }
   }
   function end(event: PointerEvent) {
@@ -187,7 +196,7 @@ export function useViewport(
   })
   onBeforeUnmount(() => resize.disconnect())
   return {
-    group, scale, pan, shapes, links, pointer, target, gesture, height,
+    group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets,
     fit, zoom, wheel, locate, reset, start, drag, end, cancel,
   }
 }

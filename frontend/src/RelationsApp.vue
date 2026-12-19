@@ -195,7 +195,7 @@ onUnmounted(() => {
         <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
                     :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
         <i class="divider" />
-        <ToolButton class="icon" label="新建关系" hint="选择命题或已有关系作为参数" :disabled-reason="block"
+        <ToolButton v-if="w.canCreate" class="icon" label="新建关系" hint="选择命题或已有关系作为参数" :disabled-reason="block"
                     @click="w.start('add', w.outerTypes.length && w.selected ? [w.selected] : [])"><Plus /></ToolButton>
       </div>
       <RelationTools :w="w" />
@@ -241,10 +241,11 @@ onUnmounted(() => {
       <div class="board" ref="board">
         <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows"
                        :types="w.doc.types" :selected="w.selected" :readonly="w.locked || !!w.edit"
+                       :ports="w.ports" :can-connect="w.canConnect"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
                        @select="pick" @connect="connect" @clear="clearSelection" />
-        <div class="selection row" v-if="!w.edit && !w.locked && (w.selected?.kind === 'P' || w.hint)">
-          <span role="status">{{ w.hint || '已选 ' + w.selected?.id + '，再选一个命题建立关系' }}</span>
+        <div class="selection row" v-if="!w.edit && !w.locked && w.selected?.kind === 'P'">
+          <span role="status">已选 {{ w.selected.id }}{{ w.canPickPair ? '，再选一个命题建立关系' : '' }}</span>
           <button class="push" @click="w.select(null)">取消选中<X /></button>
         </div>
         <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :board="board!" :anchor="anchor" />

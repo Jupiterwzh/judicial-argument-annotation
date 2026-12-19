@@ -156,22 +156,23 @@ it('跨类型筛选引用，不能只按首个类型擅自选定共用符号的�
   expect(w.edit?.partial).toMatchObject({ type: 'other', args: [c, match] })
 })
 
-it('联立两端后只剩唯一合法配对就直接预填，无可用配对则在画布说明', async () => {
+it('联立两端后只剩唯一合法配对就直接预填，无可用配对则忽略', async () => {
   const doc = sharedCopy()
   const other: Ref = { kind: 'R', id: 'R4' }
   doc.rows.push({ ...outer, id: other.id })
   doc.nextNumber++
-  const { w } = await setup(doc)
+  const { w, fetch } = await setup(doc)
   w.connect(joint, identity, { from: [joint, match], to: [identity, other] })
   expect(w.edit?.partial).toMatchObject({ type: 'X', args: [match, other] })
   w.cancel()
+  fetch.mockClear()
   w.connect(joint, identity, { from: [joint, match] })
   expect(w.edit).toBeUndefined()
-  expect(w.hint).toContain('没有关系类型')
+  expect(fetch).not.toHaveBeenCalled()
 })
 
 it('先选一般判断再点个别判断会按参数约束换位，切换类型保留所选对象', async () => {
-  const { w } = await setup(matchingCopy())
+  const { w } = await setup({ ...matchingCopy(), rows: [] })
   w.pick(b)
   expect(w.edit).toBeUndefined()
   w.pick(a)
@@ -180,6 +181,76 @@ it('先选一般判断再点个别判断会按参数约束换位，切换类型�
   expect(w.edit?.partial.args).toEqual([a, b])
   w.cancel()
   expect(w.selected).toBeNull()
+})
+
+it('连接点要求当前图有合法落点，允许从第二参数发起，按绑定规则排除不可引用的关系', async () => {
+  const { w } = await setup(matchingCopy())
+  const parts = [[a], [b], [joint], [match]]
+  expect(w.ports(parts)).toEqual(new Set([a.id, b.id, match.id]))
+  expect(w.ports([[a], [b], [joint]])).toEqual(new Set())
+  expect(w.canConnect([match], [a])).toBe(true)
+  w.connect(match, a)
+  expect(w.edit?.partial).toMatchObject({ type: 'object', args: [a, match] })
+  w.cancel()
+  w.select(match)
+  expect(w.outerTypes.map(type => type.code)).toEqual(['object'])
+})
+
+it('共用符号跳过同址的引用，其他引用仍能直接连线', async () => {
+  const { w } = await setup(sharedCopy())
+  expect(w.canConnect([joint], [b])).toBe(false)
+  expect(w.ports([[joint, match], [b]])).toEqual(new Set([match.id, b.id]))
+  w.connect(joint, b, { from: [joint, match] })
+  expect(w.edit?.partial.args).toEqual([match, b])
+  expect(w.endpointChoices[0]).toEqual([match])
+})
+
+it('同址的两命题仅定位，不打开编辑，不把已占用的参数对作为候选', async () => {
+  const { w, fetch } = await setup({ ...matchingCopy(), rows: [inner] })
+  w.pick(b)
+  w.pick(a)
+  expect(w.selected).toEqual(a)
+  expect(w.canPickPair).toBe(false)
+  expect(w.canCreate).toBe(false)
+  w.start('add')
+  expect(w.edit).toBeUndefined()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('指定多元类型仍可补充第三个成员，已占二元位置不请求冲突预览', async () => {
+  const doc = sharedCopy()
+  const jointType = { ...doc.types[1], max: null }
+  const { w, fetch } = await setup({ ...doc, types: [doc.types[0], jointType], rows: [inner] })
+  w.start('add', [a], undefined, 'reason')
+  expect(w.choices).not.toContainEqual(b)
+  await tick()
+  expect(w.choices).not.toContainEqual(b)
+  w.changeType('X')
+  w.pick(b)
+  expect(w.edit?.partial.args).toEqual([a, b, null])
+  expect(w.alternatives.map(t => t.code)).toEqual(['X'])
+  expect(w.choices).toEqual([c])
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith('preview'))).toBe(false)
+  w.pick(c)
+  expect(w.edit?.partial.args).toEqual([a, b, c])
+  expect(w.canAppend(w.edit!.partial)).toBe(false)
+  expect(fetch.mock.calls.at(-1)![0]).toMatch(/preview$/)
+  w.setArgs(w.withoutArgument(2)!)
+  expect(w.edit?.partial.args).toEqual([a, b, null])
+  expect(w.withoutArgument(2)).toBeUndefined()
+  expect(w.withoutArgument(0)).toEqual([b, null])
+  expect(fetch.mock.calls.at(-1)![0]).toMatch(/candidates$/)
+})
+
+it('修改时保留原关系自身的位置，排除与其他关系同址的替换项', async () => {
+  const doc = sharedCopy()
+  const { w } = await setup({ ...doc, rows: [inner, { ...outer, type: 'reason', args: [c, b] }] })
+  w.start('replace', [], inner)
+  expect(w.alternatives.map(t => t.code)).toContain('reason')
+  w.targetPosition(0)
+  expect(w.choices).toEqual([a])
+  w.pick(c)
+  expect(w.edit?.partial.args).toEqual([a, b])
 })
 
 it('推断外层目标位置，排除混合成员与含一般判断的组合，替换时拒绝重复项', async () => {
@@ -193,7 +264,8 @@ it('推断外层目标位置，排除混合成员与含一般判断的组合，�
   expect(w.alternatives.map(t => t.code)).toEqual(['object'])
   w.targetPosition(0)
   w.pick(target)
-  expect(w.hint).toContain('不能填入')
+  expect(w.choices).not.toContainEqual(target)
+  expect(w.edit?.partial.args).toEqual([a, target])
   expect(w.position).toBe(0)
   w.pick(b)
   expect(w.edit?.partial.args).toEqual([b, target])
@@ -214,12 +286,12 @@ it('已选关系可从指定外层类型直接填入目标，候选和选取保�
 })
 
 it('按规范调整参数数量，保留空位并按位置查询，嵌套显示依照引用层级', async () => {
-  const { w, fetch } = await setup()
+  const { w, fetch } = await setup({ ...copy, items: sharedCopy().items, rows: [] })
   expect(expression(outer, copy.rows)).toBe('Y(X(P1,P2),P2)')
   w.start('add')
   w.setArgs([a, b, null])
   expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body))).toMatchObject({
-    position: 2, partial: { id: 'R3', type: 'X', args: [a, b, null] }, rows: copy.rows,
+    position: 2, partial: { id: 'R3', type: 'X', args: [a, b, null] }, rows: [],
   })
   expect(w.write('submit')).toBe(false)
   w.changeType('Y')

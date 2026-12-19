@@ -44,6 +44,10 @@ function pick(item?: Item) {
   if (item?.number) w.pick({ kind: 'P', id: item.id })
 }
 
+function selectable(item?: Item) {
+  return item?.number && (!candidates.value || candidates.value.has(item.id))
+}
+
 watch([() => w.selected, source], () => {
   const match = root.value?.querySelector('.selected') ?? root.value?.querySelector('.related')
   match?.scrollIntoView({ block: 'nearest' })
@@ -63,14 +67,14 @@ watch([() => w.selected, source], () => {
       <div id="source" class="source-text"><span v-for="{ start, text, item } in segments" :key="start"
         :data-id="item?.id" :style="item && styles.get(item.label)"
         :data-number="item?.number ? item.id : item?.label"
-        :role="item?.number ? 'button' : undefined" :tabindex="item?.number ? 0 : undefined"
+        :role="selectable(item) ? 'button' : undefined" :tabindex="selectable(item) ? 0 : undefined"
         :aria-label="item?.number ? item.id + ' ' + text : undefined"
         :title="item && title(item)" :class="item && classes(item.id)"
         @click="pick(item)" @keydown.enter.prevent="pick(item)" @keydown.space.prevent="pick(item)">{{ text }}</span></div>
     </div>
     <div v-else class="entries">
       <article v-for="p in w.propositions" :key="p.id" :class="classes(p.id)" :style="styles.get(p.label)">
-        <button class="entry" :data-id="p.id" @click="pick(p)">
+        <button class="entry" :data-id="p.id" :disabled="!selectable(p)" @click="pick(p)">
           <span class="row">
             <b class="badge">{{ p.id }}</b>
             <span class="tag" v-for="code in p.labels" :key="code">{{ names.get(code) }}</span>
@@ -93,6 +97,7 @@ watch([() => w.selected, source], () => {
 .role { font-size: 12px; color: var(--teal); font-weight: 600 }
 .source-text { padding: 14px 20px; font-size: 18px }
 #source span[data-id]:not([role]) { cursor: text }
+#source span.unavailable:not(.related,.selected):hover { box-shadow: none; border-color: transparent }
 #source span:is(.selected,.related) { box-shadow: 0 0 0 2px var(--teal); box-decoration-break: clone }
 article.related { border-color: var(--teal); background: #f8fcfb }
 .unavailable:not(.related,.selected) { opacity: .54 }

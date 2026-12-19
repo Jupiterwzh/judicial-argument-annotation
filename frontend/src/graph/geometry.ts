@@ -16,10 +16,14 @@ export interface GraphTarget {
 }
 
 // 一个命题编号对应一个热区。共用 ⊕ 的关系没有独立位置，须保留全部候选。
-export function nodeTargets(node: GraphNode, port: Point): GraphTarget[] {
-  const groups = node.shape === 'box'
+export function targetGroups(node: GraphNode) {
+  return node.shape === 'box'
     ? node.refs.filter(item => item.kind === 'P').map(item => [item])
     : [node.refs]
+}
+
+export function nodeTargets(node: GraphNode, port: Point): GraphTarget[] {
+  const groups = targetGroups(node)
   const width = node.width / groups.length
   return groups.map((refs, i) => ({
     node, id: refs[0].id, refs, width, x: (i + 0.5) * width - node.width / 2,

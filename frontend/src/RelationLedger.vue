@@ -23,7 +23,8 @@ watch(() => w.selected, () => {
       <article v-for="row in w.table.rows" :key="row.id"
                :class="{ selected: w.active?.id === row.id, related: w.related.has(row.id),
                          unavailable: candidates && !candidates.has(row.id) }">
-        <ToolButton class="entry" :data-id="row.id" @click="w.pick({ kind: 'R', id: row.id })">
+        <ToolButton class="entry" :data-id="row.id" :disabled="candidates && !candidates.has(row.id)"
+                    @click="w.pick({ kind: 'R', id: row.id })">
           <span class="row"><b class="badge">{{ row.id }}</b>{{ types.get(row.type)?.name }}</span>
           <span class="formula">{{ expression(row) }}</span>
           <span v-if="w.active?.id === row.id && row.args.some(arg => arg.kind === 'R')" class="formula expanded">

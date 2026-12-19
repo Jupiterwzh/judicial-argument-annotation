@@ -16,6 +16,8 @@ const props = defineProps<{
   types: RelationType[]
   selected: Ref | null
   readonly: boolean
+  ports: (groups: Ref[][]) => Set<string>
+  canConnect: (from: Ref[], to: Ref[]) => boolean
   arguments?: (Ref | null)[]
   candidates?: Ref[]
   unordered?: boolean
@@ -39,9 +41,13 @@ const choices = shallowRef<{ refs: Ref[], anchor: Point }>()
 const menu = useTemplateRef<HTMLElement>('menu')
 const ready = computed(() => !error.value && progress.value === 100)
 const {
-  group, scale, pan, shapes, links, pointer, target, gesture, height,
+  group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
-} = useViewport(diagram, pins, rebuild, pick, () => emit('clear'))
+} = useViewport(diagram, pins, rebuild, pick, () => emit('clear'), (a, b) => props.canConnect(a.refs, b.refs))
+const ports = computed(() => {
+  if (props.readonly || !ready.value) return new Set<string>()
+  return props.ports(endpoints.value)
+})
 const origin = computed(() => {
   const source = gesture.value?.source
   if (source && gesture.value?.mode === 'connect') {
@@ -81,12 +87,16 @@ const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
   return { id, detail: row && reading(row, props.rows, props.types) }
 }))
 const related = computed(() => {
+  if (dropTargets.value) return new Set<string>()
   const roots = inspecting.value?.refs ?? props.arguments ?? [props.selected]
   const ids = new Set(roots.map(item => item?.id))
   const direct = props.rows.filter(row => row.args.some(arg => ids.has(arg.id)))
   return descendants(props.rows, [...roots, ...direct.map((row): Ref => ({ kind: 'R', id: row.id }))])
 })
 const available = computed(() => new Set(props.candidates?.map(arg => arg.id)))
+function selectable(part: GraphTarget) {
+  return !props.candidates || part.refs.some(r => available.value.has(r.id))
+}
 const marks = computed(() => {
   const labels = new Map<string, string>()
   props.arguments?.forEach((item, index) => {
@@ -118,7 +128,6 @@ function pick(source: GraphTarget, anchor: Point, other?: GraphTarget) {
     const to = other.refs.length > 1 ? other.refs : undefined
     return emit('connect', source.refs[0], other.refs[0], anchor, from || to ? { from, to } : undefined)
   }
-  if (source.refs.length === 1) return emit('select', source.refs[0], anchor)
   const refs = props.candidates ? source.refs.filter(r => available.value.has(r.id)) : source.refs
   if (refs.length === 1) return emit('select', refs[0], anchor)
   if (!refs.length) return
@@ -169,13 +178,13 @@ watch([ready, () => props.readonly], () => {
       <ToolButton class="icon" label="论证图操作提示" explain-on-click>
         <CircleQuestionMark />
         <template #hint>
-          <div v-if="!readonly && !candidates">拖动连接点连线</div>
-          <div v-if="!readonly && !candidates">同框时，从对应编号下方拖到目标编号</div>
+          <div v-if="ports.size">拖动连接点连线</div>
+          <div v-if="ports.size">同框时，从对应编号下方拖到目标编号</div>
           <div>拖节点移动</div>
           <div>拖空白平移</div>
         </template>
       </ToolButton>
-      <span v-if="candidates" class="available">{{ candidates.length ? '点击高亮对象填入参数' : '当前没有可用对象' }}</span>
+      <span v-if="candidates?.length" class="available">点击高亮对象填入参数</span>
       <div class="row zoom push">
         <ToolButton class="icon" label="缩小论证图" hint="也可以在图上滚动鼠标滚轮" @click="zoom(0.8)"><Minus /></ToolButton>
         <span>{{ Math.round(scale * 100) }}%</span>
@@ -211,8 +220,9 @@ watch([ready, () => props.readonly], () => {
                   :width="node.width" :height="node.height" rx="5" />
             <g v-for="(part, index) in parts" :key="part.id" :data-ref="part.id" :transform="`translate(${part.x} 0)`"
                :class="{ active: part.refs.some(r => r.id === selected?.id), target: target?.id === part.id,
-                         marked: marks.has(part.id), candidate: part.refs.some(r => available.has(r.id)) }"
-               role="button" :tabindex="ready ? 0 : -1" :aria-label="part.refs.map(describe).join('，')"
+                         marked: marks.has(part.id), candidate: dropTargets?.has(part) || candidates && selectable(part) }"
+               :role="selectable(part) ? 'button' : undefined" :tabindex="ready && selectable(part) ? 0 : -1"
+               :aria-label="part.refs.map(describe).join('，')"
                :aria-describedby="inspecting?.id === part.id ? tooltip : undefined"
                @keydown.enter.prevent="ready && activate(part, $event)" @keydown.space.prevent="ready && activate(part, $event)"
                @pointermove="hovered = part" @pointerleave="hovered = undefined"
@@ -230,7 +240,7 @@ watch([ready, () => props.readonly], () => {
                 <circle :r="node.width / 2" :class="node.shape" />
                 <path v-if="node.shape === 'plus'" class="cross" d="M-6 0 H6 M0 -6 V6" />
               </template>
-              <g v-if="!readonly" data-port :transform="`translate(${part.port.x} ${part.port.y})`">
+              <g v-if="part.refs.some(r => ports.has(r.id))" data-port :transform="`translate(${part.port.x} ${part.port.y})`">
                 <circle class="hit" r="10" />
                 <circle r="9" />
                 <path d="M-3 3 L3 -3 H-3 M3 -3 V3" />
@@ -301,18 +311,18 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .related { stroke: var(--teal); color: var(--teal) }
 .candidate { stroke: var(--teal); color: var(--teal); stroke-width: 2; cursor: pointer }
 .candidate > .face, .candidate > circle.hit { fill: #c9f1e9 }
-[data-ref]:hover, [data-ref]:focus-visible, .active, .target, .marked {
+svg:not(.connecting) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .target, .marked {
   color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
 }
-[data-ref]:is(:hover, :focus-visible, .active, .target) > .face { fill: var(--soft) }
-[data-ref]:is(:hover, :focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
+[data-ref]:is([role]:hover, :focus-visible, .active, .target) > .face { fill: var(--soft) }
+[data-ref]:is([role]:hover, :focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
 [data-ref].marked > .face, [data-ref].marked > circle.hit { fill: var(--tint); stroke: var(--tag) }
 .frame, .slash { pointer-events: none }
 .slash { fill: #52697d }
 .merged [data-ref] { color: var(--ink) }
 .merged .face { stroke-width: 1.6 }
-.merged [data-ref]:not(:hover, :focus-visible, .active, .target, .marked, .candidate) .face { stroke: none }
-.merged [data-ref]:is(:hover, :focus-visible, .active, .candidate) { color: var(--teal) }
+.merged [data-ref]:not([role]:hover, :focus-visible, .active, .target, .marked, .candidate) .face { stroke: none }
+.merged [data-ref]:is([role]:hover, :focus-visible, .active, .candidate) { color: var(--teal) }
 .merged [data-ref].active:not(.marked) > .face { fill: var(--teal) }
 .merged [data-ref].active:not(.marked) > text:not(.slash) { fill: white }
 .merged [data-ref].marked { color: var(--tag) }

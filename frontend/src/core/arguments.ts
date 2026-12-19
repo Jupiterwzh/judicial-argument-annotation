@@ -26,11 +26,17 @@ export function descendants(rows: Row[], roots: Args) {
   return ids
 }
 
-// 本地只推断可用位置。重复、同址冲突及上层关系的有效性仍由预览判定。
 export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]) {
   const categories = new Map(labels.map(l => [l.code, l.individual]))
   const individual = new Map(propositions.map(p => [p.id, categories.get(p.label)]))
   const byId = new Map(rows.map(row => [row.id, row]))
+  // 已校验的表中没有结构相同的两条关系，直接引用的编号即可识别同址。
+  const site = (args: Ref[]) => args.map(arg => arg.id).sort().join(',')
+  const sites = new Map(rows.map(row => [site(row.args), row.id]))
+  function occupied(args: Ref[], id?: string) {
+    const owner = sites.get(site(args))
+    return owner !== undefined && owner !== id
+  }
   const parents = new Map<string, Ref[]>()
   for (const row of rows) {
     for (const arg of row.args) {
@@ -46,12 +52,12 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
   function accepts(type: RelationType, arg: Ref, i: number) {
     const slot = slotAt(type, i)
     const matches = (p: Ref) => p.kind === 'P' && (slot.individual === null || individual.get(p.id) === slot.individual)
-    if (arg.kind === 'P') return slot.proposition && matches(arg)
+    if (arg.kind === 'P') return individual.has(arg.id) && slot.proposition && matches(arg)
     const inner = byId.get(arg.id)
     return inner && slot.relations.includes(inner.type) && (slot.individual === null || inner.args.every(matches))
   }
 
-  function arrange(type: RelationType, input: Args) {
+  function placeArgs(type: RelationType, input: Args) {
     const args = input.slice()
     const filled = args.filter((a): a is Ref => !!a)
     if (filled.length > (type.max ?? Infinity) || new Set(filled.map(a => a.id)).size !== filled.length) return
@@ -77,6 +83,65 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
       return false
     }
     if (filled.every(item => place(item, new Set()))) return next
+  }
+
+  const pools = new Map<RelationType['slots'][number], Ref[]>()
+  function pool(type: RelationType, i: number) {
+    const slot = slotAt(type, i)
+    if (!pools.has(slot)) pools.set(slot, objects.filter(item => accepts(type, item, i)))
+    return pools.get(slot)!
+  }
+
+  function arrange(type: RelationType, input: Args, id?: string, extend = false) {
+    const args = placeArgs(type, input)
+    if (!args) return
+    const filled = args.filter((item): item is Ref => !!item)
+    if (filled.length === args.length) {
+      if (!occupied(filled, id)) return args
+      // 显式添加成员时，已占用的集合仍可能是更大组合的真子集。
+      if (!extend || args.length >= (type.max ?? Infinity)) return
+      args.push(null)
+    }
+    const excluded = blocked(id)
+    const used = new Set(filled.map(item => item.id))
+    const complete = (position: number, start: number): boolean => {
+      while (position < args.length && args[position]) position++
+      if (position >= args.length) {
+        if (!occupied(filled, id)) return true
+        if (position >= (type.max ?? Infinity)) return false
+      }
+      const options = pool(type, position)
+      for (let i = start; i < options.length; i++) {
+        const item = options[i]
+        if (excluded.has(item.id) || used.has(item.id) ||
+            type.homogeneous && filled.length && filled[0].kind !== item.kind) continue
+        used.add(item.id)
+        filled.push(item)
+        if (complete(position + 1, type.ordered ? 0 : i + 1)) return true
+        filled.pop()
+        used.delete(item.id)
+      }
+      return false
+    }
+    if (complete(0, 0)) return args
+  }
+
+  // 按槽位缩小查找范围，只为当前图中有另一个可用落点的对象显示连接点。
+  function ports(types: RelationType[], groups: Ref[][]) {
+    const area = new Map(groups.flatMap(group => group.map(item => [item.id, group] as const)))
+    const result = new Set<string>()
+    for (const type of types) {
+      const slots = Array.from({ length: type.min }, (_, i) => pool(type, i).filter(item => area.has(item.id)))
+      for (const [i, sources] of slots.entries()) {
+        for (const source of sources) {
+          if (result.has(source.id)) continue
+          const usable = slots.some((targets, j) => i !== j &&
+            targets.some(target => area.get(source.id) !== area.get(target.id) && arrange(type, [source, target])))
+          if (usable) result.add(source.id)
+        }
+      }
+    }
+    return result
   }
 
   // 先在所有可用类型中配对，再按第一个可行方向排布。共用图元的首项不代表用户选择。
@@ -105,13 +170,20 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     return { args, groups: order.map(i => ends[i]?.group ?? []), types: [...applicable] }
   }
 
-  function available(id: string) {
-    if (!byId.has(id)) return objects
-    const blocked = new Set([id])
-    for (const child of blocked) {
-      for (const parent of parents.get(child) ?? []) blocked.add(parent.id)
+  let previousId: string | undefined
+  let excluded = new Set<string>()
+  function blocked(id?: string) {
+    if (id === previousId) return excluded
+    previousId = id
+    excluded = new Set(id && byId.has(id) ? [id] : [])
+    for (const child of excluded) {
+      for (const parent of parents.get(child) ?? []) excluded.add(parent.id)
     }
-    return objects.filter(item => !blocked.has(item.id))
+    return excluded
   }
-  return { available, arrange, connection }
+  function available(id: string) {
+    const skip = blocked(id)
+    return objects.filter(item => !skip.has(item.id))
+  }
+  return { available, arrange, connection, ports, occupied }
 }
