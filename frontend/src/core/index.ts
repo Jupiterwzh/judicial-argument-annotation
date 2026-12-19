@@ -144,16 +144,6 @@ export function useWorkbench() {
     return replace([id], segment(old.start, at, old.labels, id), segment(at, old.end, old.labels))
   }
 
-  function merge(id: string, nextId: string) {
-    const a = find(id)
-    const b = find(nextId)
-    if (!editable.value || !a || !b) return false
-    const [left, right] = a.start < b.start ? [a, b] : [b, a]
-    if (left.end !== right.start) return reject('只能合并首尾相接的片段')
-    const codes = left.labels.at(-1) === right.labels.at(-1) ? left.labels : []
-    return replace([id, nextId], segment(left.start, right.end, codes, id))
-  }
-
   async function run(task: Operation, execute: () => Promise<void>) {
     if (busy.value) return false
     operation.value = task
@@ -225,7 +215,7 @@ export function useWorkbench() {
     documents, doc, labels, range, items, selectedId, canUndo, canRedo, dirty, busy, submitted,
     conflict, status, issues, error, serverIssues, init, open, reload, select, undo, redo,
     add: (start: number, end: number) => draw(start, end),
-    redraw, setLabel, remove, setRange, split, merge,
+    redraw, setLabel, remove, setRange, split,
     save: () => write('draft'), submit: () => write('submit'), withdraw: () => write('withdraw'),
   })
 }
