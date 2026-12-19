@@ -6,6 +6,7 @@ import ToolButton from '../ToolButton.vue'
 import type { Segment } from '../core/api'
 import { expression, type Ref, type RelationType, type Row } from '../core/relations'
 import { descendants } from '../core/arguments'
+import { portOffsets } from './geometry'
 import type { GraphNode, Point } from './layout'
 import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
@@ -36,6 +37,14 @@ const {
   group, scale, pan, nodes, links, pointer, target, gesture, height,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
 } = useViewport(diagram, pins, rebuild, pick)
+const ports = computed(() => portOffsets(nodes.value, links.value))
+const origin = computed(() => {
+  const node = gesture.value?.node
+  if (node && gesture.value?.mode === 'connect') {
+    const offset = ports.value.get(node.id)!
+    return { x: node.x + offset.x, y: node.y + offset.y }
+  }
+})
 
 const descriptions = computed(() => {
   const items = new Map(props.propositions.map(p => [p.id, [p.labels.join(' · '), p.text].join('　')]))
@@ -147,8 +156,8 @@ watch([ready, () => props.readonly], () => {
           <polyline v-for="(link, i) in links" :key="i" :points="link.points"
                     :class="{ active: related.has(link.row) }"
                     :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
-          <line v-if="gesture?.mode === 'connect' && pointer" :x1="gesture.node!.x + gesture.node!.width / 2 + 10"
-                :y1="gesture.node!.y" :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
+          <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
+                :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="node in nodes" :key="node.id" :data-node="node.id"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
              :class="{ active: node.refs.some(r => r.id === selected?.id), target: target?.id === node.id,
@@ -167,7 +176,7 @@ watch([ready, () => props.readonly], () => {
               <circle :r="node.width / 2" :class="node.shape" />
               <path v-if="node.shape === 'plus'" class="cross" d="M-6 0 H6 M0 -6 V6" />
             </template>
-            <g v-if="!readonly" data-port :transform="`translate(${node.width / 2 + 10} 0)`">
+            <g v-if="!readonly" data-port :transform="`translate(${ports.get(node.id)!.x} ${ports.get(node.id)!.y})`">
               <circle class="hit" r="10" />
               <circle r="9" />
               <path d="M-3 3 L3 -3 H-3 M3 -3 V3" />
@@ -248,6 +257,9 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 [data-port] { fill: var(--teal); stroke: white; stroke-width: 1.6 }
 [data-port] path { fill: none; stroke-linecap: round; stroke-linejoin: round }
 [data-port]:hover { fill: var(--ink) }
+@media (hover: hover) and (pointer: fine) {
+  [data-node]:not(:hover, :focus-visible, .active, .marked) [data-port] { opacity: 0 }
+}
 line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none }
 .graph-preview {
   position: absolute;

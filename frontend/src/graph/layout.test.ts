@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { layout, type GraphInput } from './layout'
+import { portOffsets } from './geometry'
 import type { Row } from '../core/relations'
 
 const types: GraphInput['types'] = [
@@ -20,6 +21,19 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('支持符号的连接点避开反对箭头，孤立节点从右侧发起连线', () => {
+    const { nodes, links } = layout(input(13, 'J P4 P5', 'M R1 P2', 'S R2 P6', 'A P11 R3'))
+    const ports = portOffsets(nodes, links)
+    expect(ports.get('P1')).toEqual({ x: 40, y: 0 })
+    const support = nodes.find(n => n.id === 'R3')!
+    const attack = links.find(l => l.to === 'R3' && l.arrow)!
+    const end = attack.bends.at(-1) ?? nodes.find(n => n.id === attack.from)!
+    const dx = end.x - support.x, dy = end.y - support.y
+    const { x, y } = ports.get('R3')!
+    const distance = dx * x + dy * y > 0 ? Math.abs(dx * y - dy * x) / Math.hypot(dx, dy) : Math.hypot(x, y)
+    expect(distance).toBeGreaterThan(14)
+  })
+
   it('逐次建立、修改和移除嵌套关系时，保留独立图及其折线并避免遮挡节点', () => {
     const chain = ['J P4 P5', 'M R2 P2', 'S R3 P6', 'A P11 R4']
     const example = (...edits: string[]) => input(13, 'S P8 P9', ...edits)

@@ -1,4 +1,4 @@
-import type { GraphNode, Point } from './layout'
+import type { GraphNode, Link, Point } from './layout'
 
 export function bounds(nodes: GraphNode[], bends: Point[]) {
   const left = Math.min(...nodes.map(n => n.x - n.width / 2), ...bends.map(p => p.x))
@@ -20,4 +20,37 @@ export function route(from: GraphNode, to: GraphNode, bends: Point[]) {
   const start = boundary(from, bends[0] ?? to)
   const end = boundary(to, bends.at(-1) ?? from)
   return [start, ...bends, end].map(p => p.x + ',' + p.y).join(' ')
+}
+
+// 连接点优先靠右。与箭头争用同一段边界时，沿图元外围找出留白最足的位置。
+export function portOffsets(nodes: GraphNode[], links: Link[]) {
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const rays = new Map(nodes.map(n => [n.id, [] as Point[]]))
+  for (const link of links) {
+    rays.get(link.from)!.push(link.bends[0] ?? byId.get(link.to)!)
+    rays.get(link.to)!.push(link.bends.at(-1) ?? byId.get(link.from)!)
+  }
+  function offset(node: GraphNode) {
+    const points = rays.get(node.id)!
+    const radius = node.width / 2 + 10
+    let best = { x: radius, y: 0 }
+    if (!points.length) return best
+    let clearance = -1
+    for (const step of node.shape === 'box' ? [0, 4] : [0, 1, -1, 2, -2, 3, -3, 4]) {
+      const angle = step * Math.PI / 4
+      const x = radius * Math.cos(angle), y = radius * Math.sin(angle)
+      let distance = radius
+      for (const point of points) {
+        const dx = point.x - node.x, dy = point.y - node.y
+        if (dx * x + dy * y > 0) distance = Math.min(distance, Math.abs(dx * y - dy * x) / Math.hypot(dx, dy))
+      }
+      if (distance > clearance) {
+        best = { x, y }
+        clearance = distance
+      }
+      if (distance >= 15) break
+    }
+    return best
+  }
+  return new Map(nodes.map(n => [n.id, offset(n)]))
 }
