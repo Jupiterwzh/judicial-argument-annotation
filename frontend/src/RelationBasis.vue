@@ -50,7 +50,13 @@ function selectable(item?: Item) {
 
 watch([() => w.selected, source], () => {
   const match = root.value?.querySelector('.selected') ?? root.value?.querySelector('.related')
-  match?.scrollIntoView({ block: 'nearest' })
+  const pane = match?.closest<HTMLElement>('.entries, .paper-scroll')
+  if (!match || !pane) return
+  // 窄屏下外层也可滚动，定位命题时须让论证图留在原位。
+  const item = match.getBoundingClientRect()
+  const view = pane.getBoundingClientRect()
+  if (item.top < view.top) pane.scrollTop += item.top - view.top
+  else if (item.bottom > view.bottom) pane.scrollTop += Math.min(item.top - view.top, item.bottom - view.bottom)
 }, { flush: 'post' })
 </script>
 
