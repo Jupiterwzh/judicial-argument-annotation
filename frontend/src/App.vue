@@ -18,6 +18,7 @@ const current = computed(() => w.documents.findIndex(d => d.id === w.doc?.id))
 const modal = ref<'guide' | 'submit' | 'withdraw' | 'documents' | 'reload' | 'check'>()
 const ratio = ref(62)
 const workspace = ref<HTMLElement>()
+const documentKey = 'annotation.currentDocument'
 const status = computed(() => w.submitted && !w.busy && !w.error ? '已提交' : ({
   idle: '', loading: '加载中', saving: '保存中', saved: '已保存', failed: '操作失败',
   submitting: '提交中', withdrawing: '撤回中', dirty: '未保存',
@@ -44,7 +45,24 @@ function drag(event: PointerEvent) {
 
 async function open(id: string) {
   modal.value = undefined
-  if (await w.open(id)) select(null)
+  if (!await w.open(id)) return
+  select(null)
+  try {
+    sessionStorage.setItem(documentKey, id)
+  } catch {
+    // 浏览器禁用会话存储时仍允许切换文书。
+  }
+}
+
+async function init() {
+  if (!await w.init()) return
+  let id: string | null
+  try {
+    id = sessionStorage.getItem(documentKey)
+  } catch {
+    return
+  }
+  if (id && id !== w.doc?.id && w.documents.some(doc => doc.id === id)) await w.open(id)
 }
 
 async function confirm() {
@@ -81,7 +99,7 @@ function unload(event: BeforeUnloadEvent) {
 onMounted(() => {
   window.addEventListener('keydown', shortcut)
   window.addEventListener('beforeunload', unload)
-  w.init()
+  init()
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', shortcut)
@@ -143,7 +161,7 @@ onUnmounted(() => {
   </template>
   <div v-else class="empty">
     <strong>{{ w.error || (w.busy ? '正在加载文书…' : '暂无分配的文书') }}</strong>
-    <button v-if="!w.busy" class="outline" @click="w.init">重新加载</button>
+    <button v-if="!w.busy" class="outline" @click="init">重新加载</button>
   </div>
 
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
