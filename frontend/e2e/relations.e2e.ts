@@ -71,6 +71,25 @@ const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
 
 test.use({ viewport: { width: 1366, height: 768 } })
 
+test('论证图操作提示按需展开，点击固定后可用 Esc 关闭', async ({ page, workbench }) => {
+  const help = workbench.button('论证图操作提示')
+  const tip = page.getByRole('tooltip').filter({ hasText: '论证图操作提示' })
+  await expect(help).toBeVisible()
+  await expect(page.getByText('拖节点移动')).toBeHidden()
+  await help.hover()
+  await expect(tip).toContainText('拖动连接点连线')
+  await expect(tip).toContainText('拖节点移动')
+  await expect(tip).toContainText('拖空白平移')
+  const group = page.getByRole('combobox', { name: '切换论证图' })
+  await group.hover()
+  await expect(tip).toBeHidden()
+  await help.click()
+  await group.hover()
+  await expect(tip).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(tip).toBeHidden()
+})
+
 test('从工具栏、列表、图上连线和嵌套操作新建时，浮窗可移动，选参不挤压画布', async ({ page, workbench }) => {
   const { button, editor, entry, command, connect, create } = workbench
   const canvas = page.locator('svg[aria-label="论证图画布"]')
