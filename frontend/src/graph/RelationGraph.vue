@@ -322,11 +322,9 @@ svg:not(.connecting) [data-ref][role]:hover, [data-ref]:focus-visible, .active, 
 .frame, .slash { pointer-events: none }
 .slash { fill: #52697d }
 .merged [data-ref] { color: var(--ink) }
-.merged .face { stroke-width: 1.6 }
+.merged [data-ref]:not(.active) > .face { stroke-width: 1.6 }
 .merged [data-ref]:not([role]:hover, :focus-visible, .active, .target, .marked, .candidate) .face { stroke: none }
 .merged [data-ref]:is([role]:hover, :focus-visible, .active, .candidate) { color: var(--teal) }
-.merged [data-ref].active:not(.marked) > .face { fill: var(--teal) }
-.merged [data-ref].active:not(.marked) > text:not(.slash) { fill: white }
 .merged [data-ref].marked { color: var(--tag) }
 .role { pointer-events: none; fill: var(--tag); stroke: none }
 .role text { fill: white; font-size: 12px }
