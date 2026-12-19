@@ -9,11 +9,12 @@ function controls(page: Page) {
   const command = (name: string) => page.locator('.commands').getByRole('button', { name, exact: true })
   const deletion = page.getByRole('dialog', { name: '确认删除关系' })
   const node = (id: string) => page.locator(`[data-node][data-refs~="${id}"]`)
+  const part = (id: string) => page.locator(`[data-ref="${id}"]`)
   const entry = (id: string) => page.locator(`.entry[data-id="${id}"]`)
   const source = (id: string) => page.locator(`#source [data-id="${id}"]`)
   async function connect(from: string, to: string) {
-    await node(from).hover()
-    await node(from).locator('[data-port]').dragTo(node(to))
+    await part(from).hover()
+    await part(from).locator('[data-port]').dragTo(part(to))
   }
   async function create(id: string, formula: string) {
     await expect(editor).toContainText(formula)
@@ -25,7 +26,7 @@ function controls(page: Page) {
     await expect(editor).toHaveCount(0)
     await expect(node(id)).toBeVisible()
   }
-  return { button, editor, ledger, command, deletion, node, entry, source, connect, create }
+  return { button, editor, ledger, command, deletion, node, part, entry, source, connect, create }
 }
 
 const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
@@ -223,6 +224,66 @@ test('悬停查看原文，拖动主体移动、空白平移、连接点连线�
   await expect(entry('R1')).toContainText('J(P4,P5)')
 })
 
+test('同一合框按原文命题悬停、点选和双向连线，新建浮窗允许改选命题', async ({ page, workbench }) => {
+  const { button, editor, entry, node, part, connect, create } = workbench
+  await connect('P2', 'P13')
+  await button('同一').click()
+  await create('R1', 'I(P2,P13)')
+  await expect(node('R1')).toHaveAttribute('data-refs', /P2 P13/)
+  async function dragToMember(id: string) {
+    await part(id).hover()
+    await expect(page.locator('.graph-preview b')).toHaveText(id)
+    await connect('P3', id)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(editor.locator('header strong')).toHaveText(`S(P3,${id})`)
+    await expect(button('选用 ' + id)).toHaveAttribute('aria-pressed', 'true')
+    await expect(button('选用 R1')).toHaveCount(0)
+  }
+  await dragToMember('P2')
+  await button('取消').click()
+  await dragToMember('P13')
+  await button('选用 P2').click()
+  await create('R2', 'S(P3,P2)')
+  await expect(entry('R2')).toContainText('S(P3,P2)')
+
+  await connect('P13', 'P3')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await create('R3', 'S(P13,P3)')
+  await part('P2').click()
+  await expect(part('P2')).toHaveClass(/active/)
+  await expect(part('P13')).not.toHaveClass(/active/)
+  await part('P6').press('Enter')
+  await expect(editor.locator('header strong')).toHaveText('S(P2,P6)')
+  await button('选用 P13').click()
+  await expect(editor.locator('header strong')).toHaveText('S(P13,P6)')
+  await button('取消').click()
+  await expect(entry('R4')).toHaveCount(0)
+})
+
+test('组合与匹配共用 ⊕ 时，在新建浮窗内明确选择要引用的关系', async ({ page, workbench }) => {
+  const { button, command, editor, entry, connect, create } = workbench
+  await connect('P4', 'P5')
+  await button('组合').click()
+  await create('R1', 'J(P4,P5)')
+  await command('用组合匹配').click()
+  await entry('P2').click()
+  await create('R2', 'M(J(P4,P5),P2)')
+
+  await connect('P6', 'R1')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(editor.locator('header strong')).toHaveText('S(…,P6)')
+  await button('取消').click()
+  await connect('R1', 'P6')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(editor.locator('header strong')).toHaveText('S(…,P6)')
+  await expect(button('确认新建')).toBeDisabled()
+  await button('选用 R1').click()
+  await expect(editor.locator('header strong')).toHaveText('S(J(P4,P5),P6)')
+  await button('选用 R2').click()
+  await create('R3', 'S(M(J(P4,P5),P2),P6)')
+  await expect(entry('R3')).toContainText('S(R2,P6)')
+})
+
 test('原文、列表和图中点选对象，定位同址冲突，窄屏继续标注', async ({ page, workbench }) => {
   const { button, editor, node, entry, source, create, command, deletion } = workbench
   await entry('P4').click()
@@ -363,8 +424,9 @@ test('嵌套组合、匹配、支持和反对，复核增员与删除影响，�
   await expect(editor).toContainText('S(J(P4,P5),P6)')
   await button('参数 1').click()
   await node('R1').click()
-  const dialog = page.getByRole('dialog', { name: '选择对象' })
-  await dialog.getByRole('button', { name: /R2/ }).click()
+  const choices = page.getByRole('group', { name: '选择关系' })
+  await expect(choices).toBeVisible()
+  await choices.getByRole('button', { name: /R2/ }).click()
   await expect(editor).toContainText('S(M(J(P4,P5),P2),P6)')
   await page.keyboard.press('Escape')
 
