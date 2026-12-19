@@ -2,12 +2,17 @@
 import { computed } from 'vue'
 import { ListPlus, Pencil, Trash2, X } from '@lucide/vue'
 import { slotAt } from './core/arguments'
-import type { RelationType } from './core/relations'
+import type { RelationType, Row } from './core/relations'
 import type { RelationWorkbench } from './core/useRelations'
 import ToolButton from './ToolButton.vue'
 
 const { w } = defineProps<{ w: RelationWorkbench }>()
-const selectedType = computed(() => w.doc!.types.find(t => t.code === w.active?.type)!)
+// 新建时选参会切换活动对象，冻结发起操作的工具栏以免折行变化挤动画布。
+const selection = computed<{ row: Row, types: RelationType[] } | undefined>(previous => {
+  if (w.edit?.action === 'add') return previous
+  if (w.active && !w.edit) return { row: w.active, types: w.outerTypes }
+})
+const selectedType = computed(() => w.doc!.types.find(t => t.code === selection.value?.row.type)!)
 
 function action(type: RelationType) {
   const inner = selectedType.value
@@ -23,16 +28,16 @@ function append() {
 </script>
 
 <template>
-  <div v-if="w.active" class="row editing relation-tools" role="group" aria-label="选中关系">
+  <div v-if="selection" :inert="!!w.edit" class="row editing relation-tools" role="group" aria-label="选中关系">
     <i class="divider" />
-    <b>{{ w.active.id }}</b>
+    <b>{{ selection.row.id }}</b>
     <template v-if="!w.locked">
       <ToolButton class="icon" label="修改" hint="调整类型、方向或参数" @click="w.start('replace', [], w.active)">
         <Pencil />
       </ToolButton>
-      <ToolButton v-if="w.active.args.length < (selectedType.max ?? Infinity)" class="icon" label="添加成员"
+      <ToolButton v-if="selection.row.args.length < (selectedType.max ?? Infinity)" class="icon" label="添加成员"
                   hint="向当前关系添加一个成员" @click="append"><ListPlus /></ToolButton>
-      <ToolButton v-for="t in w.outerTypes" :key="t.code" :label="action(t)" :hint="t.description"
+      <ToolButton v-for="t in selection.types" :key="t.code" :label="action(t)" :hint="t.description"
                   @click="w.start('add', [w.selected!], undefined, t.code)">
         <span class="full">{{ action(t) }}</span><span class="short">{{ t.name }}</span>
       </ToolButton>
@@ -47,6 +52,7 @@ function append() {
 
 <style scoped>
 .relation-tools { flex-wrap: wrap }
+.relation-tools[inert] { opacity: .44 }
 b { padding: 3px 7px; border-radius: 6px; font-size: 13px; color: var(--teal); background: var(--soft) }
 .short { display: none }
 @media (max-width: 1199px) {

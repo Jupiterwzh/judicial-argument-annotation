@@ -198,7 +198,7 @@ onUnmounted(() => {
         <ToolButton class="icon" label="新建关系" hint="选择命题或已有关系作为参数" :disabled-reason="block"
                     @click="w.start('add', w.outerTypes.length && w.selected ? [w.selected] : [])"><Plus /></ToolButton>
       </div>
-      <RelationTools v-if="w.active && !w.edit" :w="w" />
+      <RelationTools :w="w" />
       <span class="row status push" role="status">
         <CloudOff v-if="w.error" /><CloudCheck v-else-if="!w.dirty && !w.operation && !w.deleting" />{{ w.status }}
         <span v-if="excludedFromDraft" class="draft-note">本次草稿不含 {{ excludedFromDraft }} 未确认的改动</span>
