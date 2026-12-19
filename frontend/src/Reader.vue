@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Minus, Plus, ScanLine } from '@lucide/vue'
+import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
-import { splitPoint, useEdges } from './useEdges'
+import { inside, overlaps } from './core/annotations'
+import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 
 const { w, locked, tool } = defineProps<{ w: Workbench; locked: boolean; tool: 'split' | 'select' }>()
@@ -22,8 +23,26 @@ const editing = computed(() => !locked && !full.value && !preview.value)
 const splitting = computed(() => editing.value && tool === 'split')
 const cut = ref<ReturnType<typeof splitPoint>>()
 watch([splitting, size, () => w.items], () => { cut.value = undefined })
+const edgeTarget = computed<EdgeTarget | undefined>(() => {
+  if (locked) return
+  if (preview.value) return {
+    span: preview.value,
+    origin: 0,
+    invalid: span => w.items.some(item => !inside(item, span)),
+    commit: span => { preview.value = span },
+  }
+  if (!editing.value || splitting.value) return
+  const item = w.items.find(item => item.id === w.selectedId)
+  if (!item) return
+  return {
+    span: { start: item.start, end: item.end },
+    origin: w.range.start,
+    invalid: span => w.items.some(other => other.id !== item.id && overlaps(other, span)),
+    commit: span => w.redraw(item.id, span.start, span.end),
+  }
+})
 const { drag, handles, highlights, invalid, begin, move, release, cancel, paint } =
-  useEdges(w, source, scroll, () => editing.value && !splitting.value, value => emit('dragging', value))
+  useEdges(source, scroll, edgeTarget, value => emit('dragging', value))
 watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => preview.value ?? w.range)
@@ -61,7 +80,11 @@ async function show(all: boolean) {
 function adjust(enabled: boolean) {
   preview.value = enabled ? { ...w.range } : undefined
   emit('adjust', enabled)
-  show(enabled)
+  show(enabled).then(() => { if (enabled) jump('start') })
+}
+
+function jump(edge: 'start' | 'end') {
+  scroll.value?.querySelector('[data-edge=' + edge + ']')?.scrollIntoView({ block: 'center' })
 }
 
 function apply() {
@@ -91,7 +114,7 @@ function selection() {
   const before = document.createRange()
   before.selectNodeContents(source.value)
   before.setEnd(r.startContainer, r.startOffset)
-  const start = (full.value ? 0 : w.range.start) + Array.from(before.toString()).length
+  const start = w.range.start + Array.from(before.toString()).length
   const end = start + Array.from(r.toString()).length
   if (start < end) return { start, end }
 }
@@ -101,7 +124,7 @@ let ignoreClick = false
 
 function start(event: PointerEvent) {
   ignoreClick = false
-  if (event.button === 0 && event.isPrimary && !locked && (preview.value || (!full.value && tool === 'select'))) {
+  if (event.button === 0 && event.isPrimary && editing.value && !splitting.value) {
     drawing.value = event.pointerId
   }
 }
@@ -118,11 +141,10 @@ function finish(event: PointerEvent) {
   if (drawing.value !== event.pointerId) return
   drawing.value = undefined
   const span = selection()
-  if (!span || locked || (!preview.value && (full.value || tool !== 'select'))) return
+  if (!span || !editing.value || splitting.value) return
   window.getSelection()?.removeAllRanges()
   ignoreClick = true
-  if (preview.value) preview.value = span
-  else if (w.add(span.start, span.end)) emit('added', w.items.find(item => item.start === span.start)!.id)
+  if (w.add(span.start, span.end)) emit('added', w.items.find(item => item.start === span.start)!.id)
 }
 
 function abort(event: Event) {
@@ -176,12 +198,16 @@ onUnmounted(() => events.abort())
         <ToolButton class="icon" label="放大字号" hint="将原文字号增大一级"
                     :disabled-reason="size >= 28 ? '已是最大字号' : ''" @click="size++"><Plus /></ToolButton>
       </div>
-      <button v-if="!locked && !preview" class="outline" :disabled="!!drag" @click="adjust(true)"><ScanLine />调整范围</button>
+      <button v-if="!locked && !preview" class="outline" :disabled="!!drag" @click="adjust(true)"><ScanLine />调整裁判理由范围</button>
     </header>
-    <div v-if="preview" class="notice row">
-      <span>在全文中划选新的裁判理由，仅对本人有效。已选 {{ range.end - range.start }} 字</span>
-      <button class="push" @click="adjust(false)">取消</button>
-      <button class="primary" @click="apply">应用范围</button>
+    <div v-if="preview" class="notice">
+      <span>拖动高亮区域的起点或终点，仅调整本人的裁判理由。已选 {{ range.end - range.start }} 字</span>
+      <div class="row">
+        <button class="outline" :disabled="!!drag" @click="jump('start')"><ArrowUpToLine />定位起点</button>
+        <button class="outline" :disabled="!!drag" @click="jump('end')"><ArrowDownToLine />定位终点</button>
+        <button class="push" :disabled="!!drag" @click="adjust(false)">取消</button>
+        <button class="primary" :disabled="!!drag || locked" @click="apply">应用范围</button>
+      </div>
     </div>
     <div ref="scroll" class="paper-scroll" @scroll="cut = undefined"
          @pointerdown.capture="ignoreClick = false" @click="clearOnBlank">
@@ -213,6 +239,11 @@ onUnmounted(() => events.abort())
 
 <style scoped>
 .surface { position: relative; --edge: var(--teal) }
+.notice .row { margin-top: 6px; gap: 5px }
+.notice .row button { padding-inline: 7px; min-height: 30px }
+#source.adjusting { user-select: none; cursor: default }
+#source.adjusting .inside { background: #ceede6; border-block: 1px solid #8dc6bb; padding-block: .15em }
+.resizing #source.adjusting .inside { background: transparent; border-color: transparent }
 #source.splitting { user-select: none; cursor: not-allowed }
 #source.splitting > span[data-id], .resizing #source > span[data-id] { cursor: inherit }
 #source.splittable > span[data-id] { cursor: url('/scissors.svg') 1 15, crosshair }

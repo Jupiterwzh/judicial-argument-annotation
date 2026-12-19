@@ -1,10 +1,15 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
-import { overlaps } from './core/annotations'
-import type { Item, Span, Workbench } from './core'
+import type { Item, Span } from './core'
 
 type Edge = 'start' | 'end'
-type Drag = { pointer: number; edge: Edge; item: Item; x: number; y: number }
+type Drag = { pointer: number; edge: Edge; x: number; y: number }
 type Handle = { edge: Edge; left: number; top: number; height: number }
+export interface EdgeTarget {
+  span: Span
+  origin: number
+  invalid: (span: Span) => boolean
+  commit: (span: Span) => void
+}
 
 // DOM 以 UTF-16 码元计数，草稿以全文码点计数。
 function caretAt(source: HTMLElement, x: number, y: number, origin: number) {
@@ -63,8 +68,8 @@ function previewRects(source: HTMLElement, span: Span) {
   return [...range.getClientRects()].filter(rect => rect.width > 0)
 }
 
-export function useEdges(w: Workbench, source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLElement | undefined>,
-                         enabled: () => boolean, notify: (dragging: boolean) => void) {
+export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLElement | undefined>,
+                         active: Ref<EdgeTarget | undefined>, notify: (dragging: boolean) => void) {
   const drag = shallowRef<Drag>()
   const handles = shallowRef<Handle[]>([])
   const highlights = shallowRef<DOMRect[]>([])
@@ -75,8 +80,8 @@ export function useEdges(w: Workbench, source: Ref<HTMLElement | undefined>, scr
   // 预览层独立于原文，避免命题序号随边界移动，导致指针下的字符重新排版。
   function paint() {
     const element = source.value
-    const mark = element?.querySelector('.selected')
-    if (!enabled() || !mark || !element) {
+    const mark = element?.querySelector('.selected, .adjusting > .inside')
+    if (!active.value || !mark || !element) {
       handles.value = []
       highlights.value = []
       return
@@ -95,12 +100,11 @@ export function useEdges(w: Workbench, source: Ref<HTMLElement | undefined>, scr
   }
 
   function begin(event: PointerEvent, edge: Edge) {
-    const item = w.items.find(i => i.id === w.selectedId)
-    if (!enabled() || !item || drag.value || event.button !== 0 || !event.isPrimary) return
+    if (!active.value || drag.value || event.button !== 0 || !event.isPrimary) return
     window.getSelection()?.removeAllRanges()
     const handle = event.currentTarget as HTMLElement
     handle.setPointerCapture(event.pointerId)
-    drag.value = { pointer: event.pointerId, edge, item, x: event.clientX, y: event.clientY }
+    drag.value = { pointer: event.pointerId, edge, x: event.clientX, y: event.clientY }
     notify(true)
   }
 
@@ -113,8 +117,8 @@ export function useEdges(w: Workbench, source: Ref<HTMLElement | undefined>, scr
   }
 
   function update(x: number, y: number) {
-    if (!drag.value || !source.value || !scroll.value) return
-    const { item, edge } = drag.value
+    if (!drag.value || !source.value || !scroll.value || !active.value) return
+    const { edge } = drag.value
     const viewport = scroll.value.getBoundingClientRect()
     const dy = Math.min(0, y - viewport.top - 26) + Math.max(0, y - viewport.bottom + 26)
     if (dy && x >= viewport.left && x <= viewport.right) {
@@ -122,10 +126,10 @@ export function useEdges(w: Workbench, source: Ref<HTMLElement | undefined>, scr
       scroll.value.scrollTop += Math.max(-18, Math.min(18, dy / 3))
       if (scroll.value.scrollTop !== top) frame = requestAnimationFrame(() => update(x, y))
     }
-    const point = position(source.value, x, Math.min(viewport.bottom - 1, Math.max(viewport.top + 1, y)), w.range.start)
-    const candidate = { start: item.start, end: item.end, [edge]: point }
-    target = point !== undefined && candidate.start < candidate.end ? candidate : undefined
-    invalid.value = !target || w.items.some(i => i.id !== item.id && overlaps(i, candidate))
+    const point = position(source.value, x, Math.min(viewport.bottom - 1, Math.max(viewport.top + 1, y)), active.value.origin)
+    const candidate = point === undefined ? undefined : { ...active.value.span, [edge]: point }
+    target = candidate && candidate.start < candidate.end ? candidate : undefined
+    invalid.value = !target || active.value.invalid(target)
     paint()
   }
 
@@ -141,10 +145,9 @@ export function useEdges(w: Workbench, source: Ref<HTMLElement | undefined>, scr
 
   function release(event: PointerEvent) {
     if (drag.value?.pointer !== event.pointerId) return
-    const { item } = drag.value
     const span = target
     cancel()
-    if (span && enabled() && item.id === w.selectedId) w.redraw(item.id, span.start, span.end)
+    if (span) active.value?.commit(span)
   }
 
   function escape(event: KeyboardEvent) {
@@ -154,7 +157,7 @@ export function useEdges(w: Workbench, source: Ref<HTMLElement | undefined>, scr
   }
 
   const observer = new ResizeObserver(paint)
-  watch([enabled, () => w.selectedId, () => w.items], () => {
+  watch(active, () => {
     cancel()
     paint()
   }, { flush: 'post' })
