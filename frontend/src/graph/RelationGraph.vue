@@ -146,6 +146,7 @@ function showChoices() {
   box.querySelector('button')?.focus({ preventScroll: true })
 }
 function activate(part: GraphTarget, event: KeyboardEvent) {
+  if (gesture.value) return
   const box = (event.currentTarget as Element).getBoundingClientRect()
   pick(part, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
 }
@@ -214,13 +215,13 @@ watch([ready, () => props.readonly], () => {
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
-             :class="{ active: node.refs.some(r => r.id === selected?.id), merged: parts.length > 1,
+             :class="{ active: !dropTargets && node.refs.some(r => r.id === selected?.id), merged: parts.length > 1,
                        related: node.refs.some(r => related.has(r.id)) }">
             <rect v-if="parts.length > 1" class="frame" :x="-node.width / 2" :y="-node.height / 2"
                   :width="node.width" :height="node.height" rx="5" />
             <g v-for="(part, index) in parts" :key="part.id" :data-ref="part.id" :transform="`translate(${part.x} 0)`"
-               :class="{ active: part.refs.some(r => r.id === selected?.id), target: target?.id === part.id,
-                         marked: marks.has(part.id), candidate: dropTargets?.has(part) || candidates && selectable(part) }"
+               :class="{ active: !dropTargets && part.refs.some(r => r.id === selected?.id), target: target === part,
+                         marked: marks.has(part.id), candidate: dropTargets ? dropTargets.has(part) : candidates && selectable(part) }"
                :role="selectable(part) ? 'button' : undefined" :tabindex="ready && selectable(part) ? 0 : -1"
                :aria-label="part.refs.map(describe).join('，')"
                :aria-describedby="inspecting?.id === part.id ? tooltip : undefined"
@@ -332,7 +333,18 @@ svg:not(.connecting) [data-ref][role]:hover, [data-ref]:focus-visible, .active, 
 [data-port] { fill: var(--teal); stroke: white; stroke-width: 1.6 }
 [data-port] path { fill: none; stroke-linecap: round; stroke-linejoin: round }
 [data-port]:hover { fill: var(--ink) }
-.connecting [data-ref]:is(:not(.marked), .target) [data-port] { opacity: 0 }
+.connecting [data-link], .connecting [data-ref]:not(.candidate, .marked), .connecting .frame {
+  opacity: .32;
+  pointer-events: none;
+}
+.connecting [data-ref]:is(:not(.marked), .target) [data-port] { opacity: 0; pointer-events: none }
+.connecting [data-ref].candidate > :is(.face, circle.hit) {
+  stroke: var(--teal);
+  stroke-width: 2;
+  fill: #c9f1e9;
+}
+.connecting [data-ref].target { --tag: var(--teal) }
+.connecting [data-ref].target > :is(.face, circle.hit) { stroke-width: 3.5; fill: #8ae1d0 }
 @media (hover: hover) and (pointer: fine) {
   [data-node]:not(:hover, :focus-within, .active) [data-ref]:not(.marked) [data-port] { opacity: 0 }
 }

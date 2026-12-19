@@ -109,9 +109,17 @@ export function useViewport(
     rebuild()
   }
   function cancel() {
+    const id = gesture.value?.id
+    if (id !== undefined && canvas.value?.hasPointerCapture(id)) canvas.value.releasePointerCapture(id)
     gesture.value = undefined
     target.value = undefined
     pointer.value = undefined
+  }
+  function escape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || gesture.value?.mode !== 'connect') return
+    event.preventDefault()
+    event.stopPropagation()
+    cancel()
   }
 
   function hit(element: Element | null) {
@@ -195,8 +203,14 @@ export function useViewport(
       if (fitting) fit()
     })
     resize.observe(canvas.value!)
+    window.addEventListener('keydown', escape, true)
+    window.addEventListener('blur', cancel)
   })
-  onBeforeUnmount(() => resize.disconnect())
+  onBeforeUnmount(() => {
+    resize.disconnect()
+    window.removeEventListener('keydown', escape, true)
+    window.removeEventListener('blur', cancel)
+  })
   return {
     group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets,
     fit, zoom, wheel, locate, reset, start, drag, end, cancel,

@@ -187,6 +187,7 @@ it('连接点要求当前图有合法落点，允许从第二参数发起，按�
   const { w } = await setup(matchingCopy())
   const parts = [[a], [b], [joint], [match]]
   expect(w.ports(parts)).toEqual(new Set([a.id, b.id, match.id]))
+  expect(parts.filter(to => w.canConnect([a], to))).toEqual([[match]])
   expect(w.ports([[a], [b], [joint]])).toEqual(new Set())
   expect(w.canConnect([match], [a])).toBe(true)
   w.connect(match, a)
@@ -199,6 +200,8 @@ it('连接点要求当前图有合法落点，允许从第二参数发起，按�
 it('共用符号跳过同址的引用，其他引用仍能直接连线', async () => {
   const { w } = await setup(sharedCopy())
   expect(w.canConnect([joint], [b])).toBe(false)
+  expect(w.canConnect([b], [joint, match])).toBe(true)
+  expect(w.canConnect([joint, match], [b])).toBe(true)
   expect(w.ports([[joint, match], [b]])).toEqual(new Set([match.id, b.id]))
   w.connect(joint, b, { from: [joint, match] })
   expect(w.edit?.partial.args).toEqual([match, b])
@@ -207,6 +210,8 @@ it('共用符号跳过同址的引用，其他引用仍能直接连线', async (
 
 it('同址的两命题仅定位，不打开编辑，不把已占用的参数对作为候选', async () => {
   const { w, fetch } = await setup({ ...matchingCopy(), rows: [inner] })
+  expect(w.canConnect([a], [b])).toBe(false)
+  expect(w.canConnect([b], [a])).toBe(false)
   w.pick(b)
   w.pick(a)
   expect(w.selected).toEqual(a)
