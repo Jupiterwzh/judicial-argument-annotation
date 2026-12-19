@@ -72,8 +72,10 @@ const sections = computed(() => {
   // 预览边界可能穿过命题，命题保持完整以免序号重复或换行位置改变。
   let pos = origin.value
   for (const item of w.items) {
-    gap(pos, item.start)
-    add(item.start, item.end, true, item)
+    const moving = !preview.value && drag.value?.edge === 'start' && item.id === w.selectedId
+    const left = moving && target.value && target.value.start >= pos ? target.value.start : item.start
+    gap(pos, left)
+    add(left, item.end, true, item)
     pos = item.end
   }
   gap(pos, full.value ? chars.value.length : end)
@@ -240,7 +242,7 @@ onUnmounted(() => events.abort())
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
         <div class="surface" :class="{ resizing: drag, invalid: rejectedRange, drawing: drawing !== undefined }">
-          <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
+          <div id="source" class="source-text" ref="source" :style="{ fontSize: size + 'px' }"
                :class="{ full, adjusting: preview, splitting, splittable: cut, rejected: drawing !== undefined && invalidSelection }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
             :data-start="part.start" :data-id="part.item?.id" :style="part.item && labelStyles.get(part.item.label)"
@@ -264,6 +266,7 @@ onUnmounted(() => events.abort())
 
 <style scoped>
 .surface { position: relative; isolation: isolate; --edge: var(--teal) }
+.drag-map { position: absolute; inset: 0 0 auto; opacity: 0; user-select: none; cursor: ew-resize }
 .notice .row { margin-top: 6px; gap: 5px; flex-wrap: wrap }
 .notice .row button { padding-inline: 7px; min-height: 30px }
 #source.adjusting { user-select: none; cursor: default }

@@ -532,6 +532,43 @@ test('基于现有裁判理由调整单端，取消、确认、撤销和长文�
   await expect(page.locator('[data-edge=start]')).toBeInViewport()
 })
 
+test('缩短和扩展起点时编号跟随预览，松手前不改草稿，取消后恢复', async ({ page, sample }) => {
+  await page.goto('/')
+  await button(page, '切换文书').click()
+  await page.getByRole('dialog').getByText(sample[1].title).click()
+  await expect(page.locator('h1')).toHaveText(sample[1].title)
+  const original = '议焦点是林某是否'
+  await draw(page, original)
+  const source = page.locator('#source')
+  const mark = source.locator('[data-number=P1]')
+  const entry = page.locator('article .entry')
+  const body = await source.textContent()
+  async function preview(text: string, expectedBody = body) {
+    await expect(mark).toHaveCount(1)
+    await expect(mark).toHaveText(text)
+    expect(await source.textContent()).toBe(expectedBody)
+    await expect(entry).toContainText(original)
+    const left = await mark.evaluate(el => el.getClientRects()[0].left)
+    const frame = await page.locator('.ghost').first().boundingBox()
+    expect(Math.abs(frame!.x - left)).toBeLessThan(1)
+  }
+  const { x1, y1 } = await locateText(page, '点是林某是否')
+  await dragEdge(page, 'start', '点是林某是否')
+  await preview('点是林某是否')
+  await page.mouse.move(x1 + 1, y1)
+  await preview('点是林某是否')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(mark).toHaveText(original)
+  await page.getByRole('checkbox', { name: '显示全文' }).check()
+  await dragEdge(page, 'start', '本案争')
+  await preview('本案争' + original, sample[1].text)
+  await page.mouse.up()
+  await expect(entry).toContainText('本案争' + original)
+  await button(page, '撤销').click()
+  await expect(mark).toHaveText(original)
+})
+
 test('拖动两端跨行调整，重叠保护且撤销保留标签', async ({ page, sample }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
@@ -552,6 +589,16 @@ test('拖动两端跨行调整，重叠保护且撤销保留标签', async ({ pa
   await resize(page, 'end', extension)
   await expect(active).toHaveText(prefix + primary + extension)
   expect(await active.evaluate(el => el.getClientRects().length)).toBeGreaterThan(1)
+  const suffix = '或者不履行其他金钱债务的，'
+  const { x1, y1 } = await locateText(page, suffix)
+  await dragEdge(page, 'start', suffix)
+  await expect(active).toHaveText(suffix)
+  await expect(active).toHaveAttribute('data-number', 'P1')
+  await page.mouse.move(x1 + 1, y1)
+  await expect(active).toHaveText(suffix)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(active).toHaveText(prefix + primary + extension)
   for (const edge of ['start', 'end']) {
     expect(await active.evaluate((el, which) => {
       const rects = [...el.getClientRects()]

@@ -89,9 +89,9 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
   const highlights = shallowRef<DOMRect[]>([])
   const invalid = ref(false)
   const target = shallowRef<Span>()
+  let hitMap: HTMLElement | undefined
   let frame = 0
 
-  // 预览层独立于原文，避免命题序号随边界移动，导致指针下的字符重新排版。
   function paint() {
     const element = source.value
     if (!active.value || !element) {
@@ -123,6 +123,14 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
     window.getSelection()?.removeAllRanges()
     const handle = event.currentTarget as HTMLElement
     handle.setPointerCapture(event.pointerId)
+    // 编号随起点移动会引起换行。用拖动前的排版命中字符，避免相同指针坐标反复切换起点。
+    if (edge === 'start' && active.value.kind === 'item' && source.value) {
+      hitMap = source.value.cloneNode(true) as HTMLElement
+      hitMap.removeAttribute('id')
+      hitMap.setAttribute('aria-hidden', 'true')
+      hitMap.classList.add('drag-map')
+      source.value.after(hitMap)
+    }
     drag.value = { pointer: event.pointerId, edge, x: event.clientX, y: event.clientY }
     notify(true)
   }
@@ -145,7 +153,7 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
       scroll.value.scrollTop += Math.max(-18, Math.min(18, dy / 3))
       if (scroll.value.scrollTop !== top) frame = requestAnimationFrame(() => update(x, y))
     }
-    const point = position(source.value, x, Math.min(viewport.bottom - 1, Math.max(viewport.top + 1, y)), active.value.origin)
+    const point = position(hitMap ?? source.value, x, Math.min(viewport.bottom - 1, Math.max(viewport.top + 1, y)), active.value.origin)
     const candidate = point === undefined ? undefined : { ...active.value.span, [edge]: point }
     target.value = candidate && candidate.start < candidate.end ? candidate : undefined
     invalid.value = !target.value || active.value.invalid(target.value)
@@ -154,6 +162,8 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
   function cancel() {
     if (!drag.value) return
     cancelAnimationFrame(frame)
+    hitMap?.remove()
+    hitMap = undefined
     target.value = undefined
     drag.value = undefined
     invalid.value = false
