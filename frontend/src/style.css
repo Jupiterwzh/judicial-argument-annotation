@@ -120,6 +120,7 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 .paper h1, .source-text { font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif; color: #1b2d3b }
 .paper h1 { margin-bottom: 32px; text-align: center; font-size: clamp(22px, 1.8vw, 29px); letter-spacing: .045em; line-height: 1.5 }
 .source-text { line-height: 2.12; white-space: pre-wrap; text-align: justify; overflow-wrap: anywhere; letter-spacing: .025em; cursor: text }
+.source-text > span { -webkit-text-stroke-width: .016em }
 #source ::selection { background: #9fdad6; color: var(--ink) }
 #source.full > span:not(.inside) { color: #737b85 }
 .source-text > span[data-id] {
@@ -132,6 +133,7 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 }
 .source-text > span[data-id]::before {
   content: attr(data-number);
+  -webkit-text-stroke-width: 0;
   display: inline-block;
   font: 600 12px/19px "Segoe UI", sans-serif;
   vertical-align: .2em;
