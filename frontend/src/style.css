@@ -35,8 +35,8 @@ button {
   white-space: nowrap;
   transition: background-color .12s, color .12s;
 }
-button:disabled { opacity: .44; cursor: not-allowed }
-button:enabled:hover { background: #edf3f5; color: var(--teal) }
+button:is(:disabled, [aria-disabled=true]) { opacity: .44; cursor: not-allowed }
+button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; color: var(--teal) }
 :focus-visible { outline: 2px solid #008780; outline-offset: -2px }
 .lucide { width: 17px; height: 17px; stroke-width: 1.8; flex: none; pointer-events: none }
 .icon { width: 32px; padding: 0 }
@@ -59,7 +59,7 @@ button:enabled:hover { background: #edf3f5; color: var(--teal) }
 .editing .lucide { width: 19px; height: 19px }
 .editing .icon[aria-pressed=true] { color: var(--teal); background: var(--soft); border-color: #a2d3cb }
 .editing .icon[aria-pressed=true] .lucide { stroke-width: 2.2 }
-.remove:enabled:hover { color: #b03526; background: #fceae8 }
+.remove:enabled:not([aria-disabled=true]):hover { color: #b03526; background: #fceae8 }
 .status { gap: 6px; color: var(--gray); padding-right: 6px; font-size: 13px }
 .status .lucide { color: var(--teal); width: 19px; height: 19px }
 .alert { padding: 8px var(--pad); background: #fff0e9; color: #993421 }
@@ -94,7 +94,7 @@ button:enabled:hover { background: #edf3f5; color: var(--teal) }
 }
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, min(var(--left), 100% - 384px - var(--gap))) var(--gap) minmax(0, 1fr);
+  grid-template-columns: minmax(320px, min(var(--left), 100% - 384px - var(--gap))) var(--gap) minmax(0, 1fr);
   grid-template-rows: minmax(0,1fr);
   flex: 1;
   min-height: 0;
@@ -266,6 +266,9 @@ dialog::backdrop { background: #12273c70 }
   .annotations { grid-template-columns: minmax(0, 1fr) minmax(158px, 45%) }
 }
 @media (max-width: 360px) {
+  .mast { padding: 0 8px }
+  .mast strong { font-size: 15px; letter-spacing: .02em }
+  .mast button { padding-inline: 2px }
   .commands { padding-inline: 4px }
   .editing { gap: 4px }
   .navigation .icon { width: 19px }
@@ -283,5 +286,10 @@ dialog::backdrop { background: #12273c70 }
   .reader .tab { font-size: 13px; padding-inline: 1px }
   .zoom button { width: 21px }
   .reader .outline { padding: 0 2px }
+}
+@container (max-width: 325px) {
+  .reader .pane-head { padding: 0 4px }
+  .reader .tab { font-size: 12px }
+  .zoom button { width: 19px }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none } }

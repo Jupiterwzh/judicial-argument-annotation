@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { ChevronDown, ChevronRight, CircleCheck, ClipboardList, Tags, Trash2, X } from '@lucide/vue'
 import type { Workbench } from './core'
+import ToolButton from './ToolButton.vue'
 
 const { w, locked, disableSelection } = defineProps<{ w: Workbench; locked: boolean; disableSelection: boolean }>()
 const emit = defineEmits<{ locate: [id: string | null] }>()
@@ -87,9 +88,9 @@ function label(code: string) {
           </span>
           <span class="excerpt">{{ item.text }}</span>
         </button>
-        <button v-if="!w.submitted" class="icon remove" :disabled="locked" title="删除此片段"
-                :aria-label="'删除 ' + (item.number ? 'P' + item.number : item.text)"
-                @click="w.remove(item.id)"><Trash2 /></button>
+        <ToolButton v-if="!w.submitted" class="icon remove" :disabled-reason="locked ? '当前不可编辑' : ''"
+                    :label="'删除 ' + (item.number ? 'P' + item.number : item.label)" hint="删除这条标注，保留原文"
+                    @click="w.remove(item.id)"><Trash2 /></ToolButton>
       </article>
     </div>
 
@@ -101,7 +102,8 @@ function label(code: string) {
         <template v-if="active">
           <span class="push" v-if="active.number">P{{ active.number }}</span>
           <button v-if="active.label" @click="label('')" :disabled="locked">清除标签</button>
-          <button class="icon" aria-label="取消选中" title="取消选中 (Esc)" :disabled="disableSelection" @click="emit('locate', null)"><X /></button>
+          <ToolButton class="icon" label="取消选中" hint="取消当前选择，保留标注"
+                      :disabled-reason="disableSelection ? '请先结束当前操作' : ''" @click="emit('locate', null)"><X /></ToolButton>
         </template>
       </div>
       <div v-if="!folded" class="options">

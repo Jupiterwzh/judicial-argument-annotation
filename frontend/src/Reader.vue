@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
 import { splitPoint, useEdges } from './useEdges'
+import ToolButton from './ToolButton.vue'
 
 const { w, locked, tool } = defineProps<{ w: Workbench; locked: boolean; tool: 'split' | 'select' }>()
 const emit = defineEmits<{
@@ -162,9 +163,11 @@ onUnmounted(() => events.abort())
       <button class="tab" :aria-pressed="full" :disabled="!!preview || !!drag || splitting" @click="show(true)">文书全文</button>
       <span class="word-count">{{ full ? chars.length : range.end - range.start }} 字</span>
       <div class="zoom row push">
-        <button class="icon" title="缩小字号" :disabled="size <= 15" @click="size--"><Minus /></button>
-        <button title="还原字号" @click="size = 19">{{ size }}</button>
-        <button class="icon" title="放大字号" :disabled="size >= 28" @click="size++"><Plus /></button>
+        <ToolButton class="icon" label="缩小字号" hint="将原文字号减小一级"
+                    :disabled-reason="size <= 15 ? '已是最小字号' : ''" @click="size--"><Minus /></ToolButton>
+        <ToolButton label="还原字号" hint="恢复默认字号 19" @click="size = 19">{{ size }}</ToolButton>
+        <ToolButton class="icon" label="放大字号" hint="将原文字号增大一级"
+                    :disabled-reason="size >= 28 ? '已是最大字号' : ''" @click="size++"><Plus /></ToolButton>
       </div>
       <button v-if="!locked && !preview" class="outline" :disabled="!!drag" @click="adjust(true)"><ScanLine />调整范围</button>
     </header>

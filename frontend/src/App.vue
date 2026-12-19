@@ -7,6 +7,7 @@ import { useWorkbench } from './core'
 import Annotations from './Annotations.vue'
 import Reader from './Reader.vue'
 import Modal from './Modal.vue'
+import ToolButton from './ToolButton.vue'
 
 const toast = ref('')
 const toastTimer = ref<number>()
@@ -24,8 +25,18 @@ const adjusting = ref(false)
 const dragging = ref(false)
 const tool = ref<'select' | 'split'>('select')
 const locked = computed(() => w.busy || w.submitted || w.conflict)
-const navigatingDisabled = computed(() => w.busy || adjusting.value || dragging.value)
-const blocked = computed(() => locked.value || navigatingDisabled.value)
+const navigationBlock = computed(() => {
+  if (w.busy) return '请等待当前操作完成'
+  if (adjusting.value) return '请先应用或取消范围调整'
+  if (dragging.value) return '请先结束片段边界拖动'
+  return ''
+})
+const editBlock = computed(() => {
+  if (w.conflict) return '请先核对并加载最新版本'
+  if (w.submitted) return '已提交的标注只可查看'
+  return navigationBlock.value
+})
+const blocked = computed(() => !!editBlock.value)
 const current = computed(() => w.documents.findIndex(d => d.id === w.doc?.id))
 const modal = ref<'guide' | 'submit' | 'withdraw' | 'documents' | 'reload'>()
 const ratio = ref(62)
@@ -154,33 +165,40 @@ onUnmounted(() => {
     </div>
     <div class="commands row">
       <div class="row navigation">
-        <button class="outline" :disabled="navigatingDisabled" @click="modal = 'documents'">
+        <button class="outline" :disabled="!!navigationBlock" @click="modal = 'documents'">
           <Files />切换文书<ChevronDown />
         </button>
-        <button class="icon" title="上一篇" aria-label="上一篇" :disabled="current <= 0 || navigatingDisabled"
-                @click="open(w.documents[current-1].id)"><ChevronLeft /></button>
+        <ToolButton class="icon" label="上一篇" hint="切换到上一篇文书"
+                    :disabled-reason="navigationBlock || (current <= 0 ? '已是第一篇文书' : '')"
+                    @click="open(w.documents[current-1].id)"><ChevronLeft /></ToolButton>
         <span>{{ current + 1 }} / {{ w.documents.length }}</span>
-        <button class="icon" title="下一篇" aria-label="下一篇" :disabled="current >= w.documents.length - 1 || navigatingDisabled"
-                @click="open(w.documents[current+1].id)"><ChevronRight /></button>
+        <ToolButton class="icon" label="下一篇" hint="切换到下一篇文书"
+                    :disabled-reason="navigationBlock || (current >= w.documents.length - 1 ? '已是最后一篇文书' : '')"
+                    @click="open(w.documents[current+1].id)"><ChevronRight /></ToolButton>
       </div>
       <div class="row editing" role="group" aria-label="编辑工具">
         <i class="divider" />
-        <button class="icon" title="撤销 (Ctrl+Z)" aria-label="撤销" :disabled="!w.canUndo || blocked" @click="w.undo"><Undo2 /></button>
-        <button class="icon" title="重做 (Ctrl+Y)" aria-label="重做" :disabled="!w.canRedo || blocked" @click="w.redo"><Redo2 /></button>
+        <ToolButton class="icon" label="撤销" shortcut="Ctrl+Z" hint="撤销上一次编辑"
+                    :disabled-reason="editBlock || (!w.canUndo ? '暂无可撤销的编辑' : '')" @click="w.undo"><Undo2 /></ToolButton>
+        <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
+                    :disabled-reason="editBlock || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
         <i class="divider" />
-        <button class="icon" title="选择（点击选中，拖动划选）" aria-label="选择" :aria-pressed="tool === 'select' && !adjusting"
-                :disabled="navigatingDisabled" @click="chooseTool('select')"><MousePointer2 /></button>
-        <button class="icon" title="拆分（点击原文中的高亮片段）" aria-label="拆分" :aria-pressed="tool === 'split'"
-                :disabled="blocked" @click="chooseTool('split')"><Scissors /></button>
+        <ToolButton class="icon" label="选择" :aria-pressed="tool === 'select' && !adjusting"
+                    :hint="locked ? '点击高亮片段查看对应标注' : '拖动划选新增标注。点击高亮片段选中，拖动两端调整范围。'"
+                    :disabled-reason="navigationBlock" @click="chooseTool('select')"><MousePointer2 /></ToolButton>
+        <ToolButton class="icon" label="拆分" :aria-pressed="tool === 'split'"
+                    hint="点击高亮片段中的分隔线拆分，可连续操作。按 Esc 退出。"
+                    :disabled-reason="editBlock" @click="chooseTool('split')"><Scissors /></ToolButton>
         <i class="divider" />
-        <button class="icon remove" title="删除 (Delete)" aria-label="删除" :disabled="blocked || !w.selectedId"
-                @click="w.selectedId && w.remove(w.selectedId)"><Trash2 /></button>
+        <ToolButton class="icon remove" label="删除" shortcut="Delete" hint="删除当前选中的标注"
+                    :disabled-reason="editBlock || (!w.selectedId ? '请先选中一条标注' : '')"
+                    @click="w.selectedId && w.remove(w.selectedId)"><Trash2 /></ToolButton>
       </div>
       <span class="push row status" role="status">
         <CloudOff v-if="w.status === 'failed'"/><CloudCheck v-else-if="w.status === 'saved'"/>{{ status }}
       </span>
       <template v-if="!w.submitted">
-        <button class="outline" title="保存 (Ctrl+S)" :disabled="blocked" @click="w.save"><Save />保存</button>
+        <ToolButton class="outline" label="保存" hint="保存当前文书的草稿" shortcut="Ctrl+S" :disabled-reason="editBlock" @click="w.save"><Save />保存</ToolButton>
         <button class="primary" :disabled="blocked" @click="w.issues.length ? annotations?.nextProblem() : modal = 'submit'"><Send />提交</button>
       </template>
       <button v-else-if="w.doc.canWithdraw" class="outline" :disabled="w.busy || w.conflict" @click="modal = 'withdraw'">撤回提交</button>
@@ -200,7 +218,7 @@ onUnmounted(() => {
            @keydown.left.prevent="resize(ratio - 2)" @keydown.right.prevent="resize(ratio + 2)">
         <GripVertical />
       </div>
-      <Annotations :w="w" ref="annotations" :locked="blocked" :disable-selection="navigatingDisabled"
+      <Annotations :w="w" ref="annotations" :locked="blocked" :disable-selection="!!navigationBlock"
                    @locate="locate" />
     </main>
   </template>
