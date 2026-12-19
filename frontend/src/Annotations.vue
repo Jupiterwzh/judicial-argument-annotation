@@ -1,19 +1,33 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ChevronDown, ChevronRight, ClipboardList, ListChecks, Merge, ScanLine, Scissors, Tags, Trash2, X } from '@lucide/vue'
+import { ChevronDown, ChevronRight, CircleCheck, ClipboardList, Merge, ScanLine, Scissors, Tags, Trash2, X } from '@lucide/vue'
 import type { Item, Workbench } from './core'
 import Modal from './Modal.vue'
 
 const { w, locked } = defineProps<{ w: Workbench; locked: boolean }>()
-const emit = defineEmits<{ locate: [id: string | null]; redraw: []; check: [] }>()
+const emit = defineEmits<{ locate: [id: string | null]; redraw: [] }>()
 const active = computed(() => w.items.find(item => item.id === w.selectedId))
-const pending = computed(() => w.items.filter(item => !item.complete))
+const problems = computed(() => {
+  const ids = new Set(w.items.map(item => item.id))
+  const messages = new Map<string, string[]>()
+  const global: string[] = []
+  for (const issue of w.issues) {
+    if (issue.id && ids.has(issue.id)) {
+      const notes = messages.get(issue.id) ?? []
+      notes.push(issue.message)
+      messages.set(issue.id, notes)
+    } else global.push(issue.message)
+  }
+  const items = w.items.filter(item => messages.has(item.id))
+  return { global, messages, items, onlyLabels: items.every(item => !item.complete) }
+})
 const neighbors = computed(() => w.items.filter(item =>
   item.end === active.value?.start || item.start === active.value?.end))
 const palette = computed(() => [null, ...active.value?.labels ?? []]
   .map(parent => w.labels.filter(label => label.parent === parent)).filter(group => group.length))
 const labels = computed(() => new Map(w.labels.map(label => [label.code, label.name])))
 const list = ref<HTMLElement>()
+const validation = ref<HTMLElement>()
 const dialog = ref<'split' | 'merge'>()
 const splitAfter = ref(0)
 const folded = ref(false)
@@ -23,12 +37,14 @@ function locate() {
   nextTick(() => list.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
 }
 
-defineExpose({ locate })
-
-function nextPending() {
-  const next = pending.value.find(item => item.start > (active.value?.start ?? -1)) ?? pending.value[0]
+function nextProblem() {
+  const { items } = problems.value
+  const next = items.find(item => item.start > (active.value?.start ?? -1)) ?? items[0]
   if (next) emit('locate', next.id)
+  else validation.value?.focus()
 }
+
+defineExpose({ locate, nextProblem })
 
 function label(code: string) {
   if (active.value && w.setLabel(active.value.id, code)) locate()
@@ -44,8 +60,17 @@ function operation(item: Item) {
   <section class="annotations panel" aria-label="标注面板">
     <header class="pane-head row">
       <ClipboardList /><h2>标注列表</h2><span class="count">{{ w.items.length }}</span>
-      <button v-if="pending.length" class="pending push" @click="nextPending">待补全 {{ pending.length }}<ChevronRight /></button>
-      <button :class="{push: !pending.length}" class="subtle" @click="emit('check')"><ListChecks />检查</button>
+      <div ref="validation" class="validation push" role="status" tabindex="-1">
+        <span v-if="w.conflict">请核对版本</span>
+        <span v-else-if="w.submitted" class="ready"><CircleCheck />已提交</span>
+        <template v-else-if="w.issues.length">
+          <span v-for="(message, i) in problems.global" :key="i">{{ message }}</span>
+          <button v-if="problems.items.length" class="pending" title="定位下一处问题" @click="nextProblem">
+            {{ problems.onlyLabels ? '待补全' : '待处理' }} {{ problems.items.length }}<ChevronRight />
+          </button>
+        </template>
+        <span v-else class="ready"><CircleCheck />满足提交条件</span>
+      </div>
     </header>
 
     <div ref="list" class="entries">
@@ -68,7 +93,7 @@ function operation(item: Item) {
           <span class="row">
             <b v-if="item.number" class="badge">P{{ item.number }}</b>
             <span v-if="item.label" class="tag">{{ item.label }} {{ labels.get(item.label) }}</span>
-            <span v-if="!item.complete" class="pending">待补全</span>
+            <span v-for="(message, i) in problems.messages.get(item.id)" :key="i" class="pending">{{ message }}</span>
           </span>
           <span class="excerpt">{{ item.text }}</span>
         </button>

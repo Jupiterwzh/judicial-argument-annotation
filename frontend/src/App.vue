@@ -15,7 +15,7 @@ const redraw = ref(false)
 const locked = computed(() => w.busy || w.submitted || w.conflict)
 const blocked = computed(() => locked.value || adjusting.value || redraw.value)
 const current = computed(() => w.documents.findIndex(d => d.id === w.doc?.id))
-const modal = ref<'guide' | 'submit' | 'withdraw' | 'documents' | 'reload' | 'check'>()
+const modal = ref<'guide' | 'submit' | 'withdraw' | 'documents' | 'reload'>()
 const ratio = ref(62)
 const workspace = ref<HTMLElement>()
 const documentKey = 'annotation.currentDocument'
@@ -24,7 +24,7 @@ const status = computed(() => w.submitted && !w.busy && !w.error ? '已提交' :
   submitting: '提交中', withdrawing: '撤回中', dirty: '未保存',
 })[w.status])
 const titles = { guide: '标注指南', submit: '提交标注', withdraw: '撤回提交',
-  documents: '切换文书', reload: '加载最新版本', check: '标注检查' }
+  documents: '切换文书', reload: '加载最新版本' }
 
 function select(id: string | null, locateSource = false) {
   redraw.value = false
@@ -70,7 +70,7 @@ async function confirm() {
   modal.value = undefined
   if (action === 'reload') await w.reload()
   if (action === 'withdraw') await w.withdraw()
-  if (action === 'submit' && !await w.submit() && w.serverIssues.length) modal.value = 'check'
+  if (action === 'submit' && !await w.submit() && w.issues.length) annotations.value?.nextProblem()
 }
 
 function shortcut(e: KeyboardEvent) {
@@ -136,7 +136,7 @@ onUnmounted(() => {
       </span>
       <template v-if="!w.submitted">
         <button class="outline" title="保存草稿 (Ctrl+S)" :disabled="blocked" @click="w.save"><Save />保存草稿</button>
-        <button class="primary" :disabled="blocked" @click="modal = w.issues.length ? 'check' : 'submit'"><Send />提交标注</button>
+        <button class="primary" :disabled="blocked" @click="w.issues.length ? annotations?.nextProblem() : modal = 'submit'"><Send />提交标注</button>
       </template>
       <button v-else-if="w.doc.canWithdraw" class="outline" :disabled="w.busy || w.conflict" @click="modal = 'withdraw'">撤回提交</button>
     </div>
@@ -156,7 +156,7 @@ onUnmounted(() => {
         <GripVertical />
       </div>
       <Annotations :w="w" ref="annotations" :locked="blocked" @locate="select($event, true)"
-                   @redraw="redraw = true; reader?.startRedraw()" @check="modal = 'check'" />
+                   @redraw="redraw = true; reader?.startRedraw()" />
     </main>
   </template>
   <div v-else class="empty">
@@ -171,14 +171,6 @@ onUnmounted(() => {
         <Check v-if="doc.id === w.doc?.id" />{{ doc.title }}<span class="push">{{ doc.submitted ? '已提交' : '未提交' }}</span>
       </button>
     </template>
-    <template v-else-if="modal === 'check'">
-      <p v-if="!w.issues.length">检查通过，可以提交标注。</p>
-      <p v-else>请先处理以下 {{ w.issues.length }} 个问题。点击片段可定位到原文。</p>
-      <button v-for="(issue, i) in w.issues" :key="i" class="modal-choice"
-              @click="modal = undefined; select(issue.id ?? null, true)">
-        <b>{{ issue.message }}</b>{{ w.items.find(item => item.id === issue.id)?.text }}
-      </button>
-    </template>
     <template v-else-if="modal === 'guide'">
       <h3>划分片段</h3>
       <p>先按句号分句，再看逗号和分号。引文保持完整。性质相同、没有明显支持或反对关系的连续子句可合并。过渡语跟随后一片段。</p>
@@ -187,7 +179,7 @@ onUnmounted(() => {
       <p>个别判断针对本案，一般判断适用于同类情形。事实判断描述事实或经验，规范判断表达规则、权利义务或法律评价。</p>
       <p>个别规范判断中，仅合同条款及其规范性解释细分为 SM-C。一般规范判断须按原文明示的来源选择子类型。争议焦点与非论证成分不计入命题序号。</p>
       <h3>核对与保存</h3>
-      <p>对照全文调整个人范围，确保覆盖全部已有片段。可拖动分隔线调整区域宽度。使用 Ctrl+S 保存草稿，Ctrl+Z 撤销，Ctrl+Y 重做。逐篇提交前可点击检查定位遗漏。</p>
+      <p>对照全文调整个人范围，确保覆盖全部已有片段。可拖动分隔线调整区域宽度。使用 Ctrl+S 保存草稿，Ctrl+Z 撤销，Ctrl+Y 重做。列表上方实时显示提交条件，点击待补全数量可逐条定位。提交前请自行核对是否漏标。</p>
     </template>
     <p v-else-if="modal === 'submit'">确认提交《{{ w.doc?.title }}》的 {{ w.items.length }} 条标注？提交后内容只读，阶段结束后无法撤回。</p>
     <p v-else-if="modal === 'withdraw'">撤回后可继续编辑。修改完成后请重新提交。</p>
