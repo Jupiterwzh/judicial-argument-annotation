@@ -18,6 +18,7 @@ export interface RelationType {
   min: number
   max: number | null
   ordered: boolean
+  homogeneous?: boolean
   symbol: 'support' | 'attack' | 'joint' | 'match' | 'identity'
   slots: {
     name: string

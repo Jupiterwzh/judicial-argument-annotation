@@ -18,8 +18,8 @@ const copy: RelationCopy = {
 const empty = { rows: [], roles: {}, cascaded: ['R2'], review: [] }
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
-async function setup() {
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(copy))
+async function setup(document = copy) {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(document))
     .mockImplementation(async url => Response.json(String(url).endsWith('preview') ? empty : [a, b]))
   vi.stubGlobal('fetch', fetch)
   const w = useRelations()
@@ -28,6 +28,65 @@ async function setup() {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+function matchingCopy(): RelationCopy {
+  const slot = { name: '成员', proposition: true, individual: null, relations: [] }
+  const common = { ...copy.types[1], slots: [slot] }
+  return {
+    ...copy,
+    items: [a, b].map(({ id }, i) => ({ id, start: i, end: i + 1, text: copy.text[i], labels: [id] })),
+    labels: [a, b].map(({ id }, i) => ({ code: id, name: id, description: '', parent: null,
+      terminal: true, proposition: true, individual: !i, normative: false })),
+    types: [
+      { ...common, code: 'pair', slots: [{ ...slot, individual: true, relations: ['X'] }, { ...slot, individual: false }] },
+      { ...common, code: 'group', homogeneous: true, slots: [{ ...slot, relations: ['Y'] }] },
+      { ...common, code: 'object', slots: [slot, { ...slot, relations: ['Y'] }] },
+    ],
+  }
+}
+
+it('先选一般判断再点个别判断会按参数约束换位，切换类型保留所选对象', async () => {
+  const { w } = await setup(matchingCopy())
+  w.pick(b)
+  expect(w.edit).toBeUndefined()
+  w.pick(a)
+  expect(w.edit?.partial).toMatchObject({ type: 'pair', args: [a, b] })
+  w.changeType('group')
+  expect(w.edit?.partial.args).toEqual([a, b])
+  w.cancel()
+  expect(w.selected).toBeNull()
+})
+
+it('推断外层目标位置，排除混合成员与含一般判断的组合，替换时拒绝重复项', async () => {
+  const { w } = await setup(matchingCopy())
+  const target: Ref = { kind: 'R', id: outer.id }
+  w.select({ kind: 'R', id: inner.id })
+  expect(w.outerTypes).toEqual([])
+  w.start('add', [target])
+  w.pick(a)
+  expect(w.edit?.partial).toMatchObject({ type: 'object', args: [a, target] })
+  expect(w.alternatives.map(t => t.code)).toEqual(['object'])
+  w.targetPosition(0)
+  w.pick(target)
+  expect(w.hint).toContain('不能填入')
+  expect(w.position).toBe(0)
+  w.pick(b)
+  expect(w.edit?.partial.args).toEqual([b, target])
+  expect(w.position).toBe(-1)
+})
+
+it('已选关系可从指定外层类型直接填入目标，候选和选取保持同一位置', async () => {
+  const { w } = await setup(matchingCopy())
+  const target: Ref = { kind: 'R', id: outer.id }
+  w.start('add', [target], undefined, 'object')
+  expect(w.edit?.partial.args).toEqual([null, target])
+  expect(w.position).toBe(0)
+  await tick()
+  expect(w.choices).toEqual([a, b])
+  w.pick(a)
+  expect(w.edit?.partial.args).toEqual([a, target])
+  expect(w.related).toEqual(new Set(['P1', 'P2', 'R1', 'R2']))
+})
 
 it('按规范调整参数数量，保留空位并按位置查询，嵌套显示依照引用层级', async () => {
   const { w, fetch } = await setup()

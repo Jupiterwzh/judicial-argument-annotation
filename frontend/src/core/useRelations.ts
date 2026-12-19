@@ -1,6 +1,7 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { ApiError, type Issue, type Summary } from './api'
 import { describe } from './annotations'
+import { argumentRules, descendants, slotAt } from './arguments'
 import { relationApi, type Edit, type PartialRow, type Preview, type Ref,
   type RelationCopy, type RelationTable, type Row, type Write } from './relations'
 
@@ -22,6 +23,9 @@ export function useRelations() {
   const future = shallowRef<Snapshot[]>([])
   const selected = shallowRef<Ref | null>(null)
   const edit = shallowRef<PendingEdit>()
+  const position = ref(-1)
+  const flexible = ref(false)
+  const hint = ref('')
   const preview = shallowRef<Preview>()
   const candidates = shallowRef<Ref[][]>([])
   const checking = ref(false)
@@ -31,8 +35,26 @@ export function useRelations() {
   const error = ref('')
   const conflict = ref(false)
   const labels = computed(() => doc.value?.labels ?? [])
-  const propositions = computed(() => describe(doc.value?.items ?? [], labels.value).filter(p => p.number !== null))
+  const items = computed(() => describe(doc.value?.items ?? [], labels.value))
+  const propositions = computed(() => items.value.filter(p => p.number !== null))
+  const rules = computed(() => argumentRules(labels.value, propositions.value, table.value.rows))
   const type = computed(() => doc.value?.types.find(t => t.code === edit.value?.partial.type))
+  const applicable = (args: PartialRow['args']) => doc.value?.types.filter(t => rules.value.arrange(t, args)) ?? []
+  const alternatives = computed(() => applicable(edit.value?.partial.args ?? []))
+  const outerTypes = computed(() => selected.value ? applicable([selected.value]) : [])
+  const related = computed(() => descendants(table.value.rows, edit.value?.partial.args ?? [selected.value]))
+  const choices = computed(() => {
+    const i = position.value
+    if (i < 0 || !edit.value || !type.value || locked.value) return
+    if (!flexible.value && candidates.value[i]) return candidates.value[i]
+    const { id, args } = edit.value.partial
+    return rules.value.available(id).filter(item => {
+      const next = args.slice()
+      next[i] = item
+      if (flexible.value) return applicable(next).length > 0
+      return rules.value.arrange(type.value!, next)?.[i]?.id === item.id
+    })
+  })
   const dirty = computed(() => saved.value !== table.value)
   const locked = computed(() => !doc.value || doc.value.submitted || conflict.value ||
     (operation.value && operation.value !== 'draft') || !!uncertain.value)
@@ -65,6 +87,8 @@ export function useRelations() {
     conflict.value = false
     uncertain.value = undefined
     edit.value = undefined
+    position.value = -1
+    hint.value = ''
     selected.value = null
     past.value = []
     future.value = []
@@ -114,6 +138,7 @@ export function useRelations() {
 
   function select(target: Ref | null) {
     selected.value = target
+    hint.value = ''
   }
 
   function refresh() {
@@ -159,36 +184,80 @@ export function useRelations() {
     })
   }
 
-  function start(action: Edit['action'], args: Ref[] = [], row?: Row) {
+  function start(action: Edit['action'], args: Ref[] = [], row?: Row, code?: string) {
     if (locked.value || edit.value || (action !== 'add' && !row)) return
-    const first = doc.value!.types[0]
+    const first = doc.value!.types.find(t => t.code === (row?.type ?? code)) ?? applicable(args)[0]
+    if (!first) {
+      hint.value = '所选对象不能一起建立关系，请重新选择。'
+      return
+    }
     const partial = row ?? { id: 'R' + table.value.nextNumber, type: first.code, args }
-    edit.value = { action, partial }
-    changeType(partial.type)
+    const arranged = row?.args ?? rules.value.arrange(first, args)
+    if (!arranged) return
+    flexible.value = !row && !code && args.length < first.min
+    edit.value = { action, partial: { ...partial, args: arranged } }
+    targetPosition(arranged.indexOf(null))
+    refresh()
+  }
+
+  function targetPosition(index: number) {
+    position.value = index
+    hint.value = ''
+  }
+
+  function pick(item: Ref) {
+    const pending = edit.value
+    const previous = selected.value
+    if (!pending || locked.value) {
+      if (previous?.kind === 'P' && item.kind === 'P' && !locked.value) {
+        if (previous.id === item.id) return select(null)
+        start('add', [previous, item])
+      }
+      select(item)
+      return
+    }
+    const index = position.value
+    if (index < 0 || !type.value) return select(item)
+    if (!choices.value?.some(c => c.id === item.id)) {
+      hint.value = item.id + ' 不能填入「' + slotAt(type.value, index).name + '」，请另选高亮对象。'
+      return
+    }
+    const next = pending.partial.args.slice()
+    next[index] = item
+    const target = flexible.value ? applicable(next)[0] : type.value
+    const args = rules.value.arrange(target, next)!
+    select(item)
+    flexible.value = flexible.value && args.includes(null)
+    update(target.code, args)
   }
 
   function update(type: string, args: (Ref | null)[]) {
     if (locked.value || !edit.value) return
     edit.value = { action: edit.value.action, partial: { id: edit.value.partial.id, type, args } }
+    targetPosition(args.indexOf(null))
     refresh()
   }
 
   function changeType(code: string) {
     const next = doc.value?.types.find(t => t.code === code)
     if (!edit.value || !next) return
-    const args = edit.value.partial.args.slice(0, next.max ?? undefined)
-    while (args.length < next.min) args.push(null)
+    const args = rules.value.arrange(next, edit.value.partial.args)
+    if (!args) return
+    flexible.value = false
     update(code, args)
   }
 
   function setArgs(args: (Ref | null)[]) {
     if (!type.value || args.length < type.value.min || args.length > (type.value.max ?? Infinity)) return
+    flexible.value = false
     update(type.value.code, args)
   }
 
   function cancel() {
+    if (edit.value?.action === 'add' && selected.value?.kind === 'P') select(null)
     invalidate()
     edit.value = undefined
+    targetPosition(-1)
   }
 
   function apply() {
@@ -198,8 +267,8 @@ export function useRelations() {
     past.value = [...past.value, table.value]
     future.value = []
     table.value = { rows, roles, nextNumber: table.value.nextNumber + Number(action === 'add') }
-    select(action === 'delete' ? null : { kind: 'R', id: partial.id })
     cancel()
+    select(action === 'delete' ? null : { kind: 'R', id: partial.id })
   }
 
   function history(redo: boolean) {
@@ -265,7 +334,8 @@ export function useRelations() {
 
   return reactive({
     documents, doc, table, selected, edit, preview, candidates, checking, diagnostics, operation, uncertain, error,
-    conflict, labels, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
+    conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
+    position, targetPosition, choices, alternatives, outerTypes, related, pick, hint, flexible,
     changeType, setArgs, cancel, apply, undo: () => history(false), redo: () => history(true), write,
     retry: () => uncertain.value && !operation.value && send(uncertain.value),
   })
