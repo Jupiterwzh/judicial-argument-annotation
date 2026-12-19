@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
-import { ArrowUpRight, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide/vue'
+import { CircleQuestionMark, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide/vue'
 import Modal from '../Modal.vue'
 import ToolButton from '../ToolButton.vue'
 import type { Segment } from '../core/api'
@@ -150,11 +150,15 @@ watch([ready, () => props.readonly], () => {
         <option :value="-1">全图</option>
         <option v-for="(_, i) in diagram.groups" :key="i" :value="i">图 {{ i + 1 }}</option>
       </select>
-      <div class="modes row">
-        <span v-if="candidates" class="available">{{ candidates.length ? '点击高亮对象填入参数' : '当前没有可用对象' }}</span>
-        <span v-else-if="!readonly" class="connect-tip"><ArrowUpRight />拖动连接点连线</span>
-        <span>拖节点移动</span><span>拖空白平移</span>
-      </div>
+      <ToolButton class="icon" label="论证图操作提示" explain-on-click>
+        <CircleQuestionMark />
+        <template #hint>
+          <div v-if="!readonly && !candidates">拖动连接点连线</div>
+          <div>拖节点移动</div>
+          <div>拖空白平移</div>
+        </template>
+      </ToolButton>
+      <span v-if="candidates" class="available">{{ candidates.length ? '点击高亮对象填入参数' : '当前没有可用对象' }}</span>
       <div class="row zoom push">
         <ToolButton class="icon" label="缩小论证图" hint="也可以在图上滚动鼠标滚轮" @click="zoom(0.8)"><Minus /></ToolButton>
         <span>{{ Math.round(scale * 100) }}%</span>
@@ -247,10 +251,8 @@ select { border: 1px solid var(--line); padding: 4px 6px; border-radius: 5px; co
 .zoom span { min-width: 40px; text-align: center }
 .zoom .icon { width: 29px }
 .zoom .lucide { width: 17px }
-.modes, .legend { color: var(--gray); font-size: 13px; flex-wrap: wrap }
-.modes { margin-left: auto; gap: 3px 16px }
-.connect-tip, .available { color: var(--teal); font-weight: 600; display: inline-flex; gap: 5px; align-items: center }
-.connect-tip .lucide { color: white; background: var(--teal); border-radius: 50%; padding: 2px; stroke-width: 2.6 }
+.legend { color: var(--gray); font-size: 13px; flex-wrap: wrap }
+.available { margin-left: auto; color: var(--teal); font-size: 13px; font-weight: 600 }
 .drawing {
   position: relative;
   flex: 1;
@@ -311,19 +313,28 @@ line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-even
 .legend { justify-content: center; gap: 2px 16px; padding: 9px 8px }
 .legend span { display: flex; align-items: center; gap: 4px }
 .legend b { color: var(--ink); font-weight: 600 }
-@container (max-width: 680px) {
-  .pane-head { flex-wrap: wrap; padding-block: 7px; row-gap: 4px }
-  .modes { order: 1; width: 100% }
+@container (max-width: 580px) {
+  .pane-head { position: relative }
+  .available {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1;
+    padding: 2px 8px;
+    background: var(--soft);
+    border-radius: 0 0 5px 5px;
+    pointer-events: none;
+  }
 }
 @container (max-width: 470px) {
-  .pane-head { padding: 0 10px; gap: 6px }
+  .pane-head { padding: 0 8px; gap: 4px; flex-wrap: wrap }
+  .zoom { gap: 3px }
   .legend { gap: 2px 9px; font-size: 12px }
-  .modes { column-gap: 10px }
 }
-@container (max-width: 360px) {
+@container (max-width: 375px) {
   .pane-head > .lucide { display: none }
-  .zoom .icon { width: 23px }
-  .modes { font-size: 12px }
+  .pane-head .icon { width: 24px }
   .legend { gap: 2px 6px }
 }
 </style>
