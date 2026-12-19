@@ -11,7 +11,10 @@ type PendingWrite = { action: Write, snapshot: Snapshot, execute: () => Promise<
 export type RelationWorkbench = ReturnType<typeof useRelations>
 
 function message(error: unknown) {
-  return error instanceof ApiError ? error.message : '请求未完成，请检查连接后重试。'
+  if (error instanceof ApiError) return error.message
+  if (error instanceof Error && error.name === 'TimeoutError') return '请求超时，请稍后重试。'
+  if (error instanceof SyntaxError) return '无法解析服务器响应，请稍后重试。'
+  return '请求未完成，请检查连接后重试。'
 }
 
 export function useRelations() {
@@ -217,7 +220,11 @@ export function useRelations() {
           return
         }
         const issues = e instanceof ApiError && e.issues.length ? e.issues : [{ message: message(e) }]
-        diagnostics.value = [...diagnostics.value, ...issues]
+        const combined = diagnostics.value.slice()
+        for (const issue of issues) {
+          if (!combined.some(d => d.id === issue.id && d.message === issue.message)) combined.push(issue)
+        }
+        diagnostics.value = combined
       }
     }
 

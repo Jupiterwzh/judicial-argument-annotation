@@ -302,6 +302,63 @@ it('按规范调整参数数量，保留空位并按位置查询，嵌套显示�
   expect(w.candidates).toEqual([])
 })
 
+it('嵌套支持的两次候选查询与预览同时断网只提示一次，重新校验沿用原输入', async () => {
+  const doc = sharedCopy()
+  const { w, fetch } = await setup(doc)
+  fetch.mockClear()
+  for (let i = 0; i < 3; i++) fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  w.start('add', [joint, c], undefined, 'reason')
+  await tick()
+  const row = { id: 'R4', type: 'reason', args: [joint, c] }
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toMatchObject([
+    { partial: row, position: 0 }, { partial: row, position: 1 }, { edit: { action: 'add', row } },
+  ])
+  expect(w.diagnostics).toEqual([{ message: '请求未完成，请检查连接后重试。' }])
+  expect(w.write('submit')).toBe(false)
+  fetch.mockImplementation(async url => Response.json(String(url).endsWith('preview')
+    ? { ...empty, rows: [...doc.rows, row], cascaded: [] } : []))
+  w.refresh()
+  await tick()
+  expect(w.diagnostics).toEqual([])
+  expect(w.edit?.partial).toEqual(row)
+  w.apply()
+  expect(w.table.rows.at(-1)).toEqual(row)
+})
+
+it('候选诊断按位置和内容去重，预览成功仍禁止应用', async () => {
+  const { w, fetch } = await setup(sharedCopy())
+  for (const itemId of ['R1', 'R2']) {
+    fetch.mockResolvedValueOnce(Response.json({ issues: [
+      { itemId, message: '同址冲突' }, { itemId: 'R1', message: '重复关系' },
+    ] }, { status: 422 }))
+  }
+  w.start('add', [joint, c], undefined, 'reason')
+  await tick()
+  expect(w.diagnostics).toEqual([
+    { id: 'R1', message: '同址冲突' }, { id: 'R1', message: '重复关系' }, { id: 'R2', message: '同址冲突' },
+  ])
+  expect(w.preview).toBeDefined()
+  w.apply()
+  expect(w.dirty).toBe(false)
+})
+
+it('区分超时和无法解析的响应，重试后忽略上轮迟到的网络错误', async () => {
+  const { w, fetch } = await setup(sharedCopy())
+  let reject!: (error: Error) => void
+  fetch.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'))
+    .mockResolvedValueOnce(new Response('<html>'))
+    .mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+  w.start('add', [joint, c], undefined, 'reason')
+  await tick()
+  expect(w.diagnostics.map(d => d.message)).toEqual(['请求超时，请稍后重试。', '无法解析服务器响应，请稍后重试。'])
+  w.refresh()
+  await tick()
+  reject(new TypeError('Failed to fetch'))
+  await tick()
+  expect(w.diagnostics).toEqual([])
+  expect(w.preview).toBeDefined()
+})
+
 it('删除非选中行仅预览目标一次，无额外影响时直接生效，保留选中行并可撤销', async () => {
   const { w, fetch } = await setup()
   w.select({ kind: 'R', id: inner.id })
