@@ -5,49 +5,88 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Component
 class DemoTask implements ApplicationRunner {
     static final String ACTOR = "demo";
     static final String TASK = "civil";
+    static final String RELATIONS = "civil-relations";
 
     private final JdbcTemplate jdbc;
     private final RuleCatalog.Definition rules;
+    private final ObjectMapper mapper;
 
-    DemoTask(JdbcTemplate jdbc, RuleCatalog catalog) {
+    DemoTask(JdbcTemplate jdbc, RuleCatalog catalog, ObjectMapper mapper) {
         this.jdbc = jdbc;
         this.rules = catalog.current;
+        this.mapper = mapper;
     }
 
     @Override
     @Transactional
-    public void run(ApplicationArguments args) {
-        jdbc.update("insert into demo_task(id, guide_version, label_version) values (?, ?, ?) on conflict do nothing",
-                TASK, rules.guideVersion(), rules.labelVersion());
-        add("01", "余某与徐某劳务合同纠纷案",
-                "江苏省南京市鼓楼区人民法院\n（2023）苏 0106 民初 18909 号\n（标注规范示例，裁判理由以外的段落为模拟内容）\n\n"
-                + "原告余某请求被告徐某支付劳务报酬。双方对尚欠数额存在争议。\n\n本院认为，",
-                "依法成立的合同，自成立时生效。当事人应当按照约定全面履行自己的义务。当事人一方未支付价款、报酬、租金、利息，或者不履行其他金钱债务的，对方可以请求其支付。"
-                + "本案中，原、被告之间系劳务合同关系，原告已依约提供劳务，被告应按照原、被告之间的约定给付劳务报酬。"
-                + "根据原告提交的欠条、微信转账记录可以认定，被告尚欠原告劳务报酬 11000 元，被告应向原告支付该 11000 元。"
-                + "原告主张另有劳务报酬 600 元，但其提供的证据不足以证明其主张，对其主张被告支付该 600 元劳务报酬的请求，本院不予支持。",
-                "综上所述，依照有关规定，判决如下：\n被告向原告支付劳务报酬 11000 元，驳回原告的其他诉讼请求。");
-        add("02", "陈某与林某房屋租赁合同纠纷案（模拟）",
+    public void run(ApplicationArguments args) throws Exception {
+        for (var task : List.of(TASK, RELATIONS)) {
+            jdbc.update("insert into demo_task(id, guide_version, label_version) values (?, ?, ?) on conflict do nothing",
+                    task, rules.guideVersion(), rules.labelVersion());
+        }
+        laborCase();
+        add(TASK, "02", "陈某与林某房屋租赁合同纠纷案（模拟）",
                 "民事判决书（教学模拟）\n\n原告陈某诉请返还租赁押金。被告林某辩称需从押金中扣除维修费。\n\n本院认为，",
                 "本案争议焦点是林某是否有权扣除维修费。\n双方在租赁合同中约定，承租人交还房屋后，出租人应在七日内退还押金。"
                 + "陈某于四月二日交付钥匙，林某当日签收。双方在交接单上注明房屋设施完好。\n"
                 + "林某提交的照片拍摄于交接后一个月，无法据此认定陈某曾损坏房屋设施。因此，对林某要求扣除维修费的抗辩，本院不予采纳。林某应当全额返还押金。",
                 "综上，判决如下：\n林某返还陈某押金 3000 元。");
-        add("03", "青禾公司与云川公司买卖合同纠纷案（模拟长文）",
+        add(TASK, "03", "青禾公司与云川公司买卖合同纠纷案（模拟长文）",
                 "民事判决书（教学模拟）\n\n青禾公司请求云川公司支付分批交付的货款。云川公司认为部分货物短缺、受损，并提出抵扣请求。\n\n本院认为，",
                 deliveries(), "综上，判决如下：\n云川公司支付剩余货款，驳回青禾公司的其他诉讼请求。");
     }
 
-    private void add(String id, String title, String before, String reasons, String after) {
+    private void laborCase() throws com.fasterxml.jackson.core.JsonProcessingException {
+        String title = "余某与徐某劳务合同纠纷案";
+        String before = "江苏省南京市鼓楼区人民法院\n（2023）苏 0106 民初 18909 号\n（标注规范示例，裁判理由以外的段落为模拟内容）\n\n"
+                + "原告余某请求被告徐某支付劳务报酬。双方对尚欠数额存在争议。\n\n本院认为，";
+        String after = "综上所述，依照有关规定，判决如下：\n被告向原告支付劳务报酬 11000 元，驳回原告的其他诉讼请求。";
+        int start = before.codePointCount(0, before.length());
+        var items = new ArrayList<Elements.Item>();
+        var reasons = new StringBuilder();
+        record Fragment(String text, String label) {}
+        for (var fragment : List.of(
+                new Fragment("依法成立的合同，自成立时生效。", "GM-L"),
+                new Fragment("当事人应当按照约定全面履行自己的义务。", "GM-L"),
+                new Fragment("当事人一方未支付价款、报酬、租金、利息，或者不履行其他金钱债务的，对方可以请求其支付。", "GM-L"),
+                new Fragment("本案中，原、被告之间系劳务合同关系，", "SM"),
+                new Fragment("原告已依约提供劳务，", "SF"),
+                new Fragment("被告应按照原、被告之间的约定给付劳务报酬。", "SM"),
+                new Fragment("根据原告提交的欠条、微信转账记录可以认定，", "SF"),
+                new Fragment("被告尚欠原告劳务报酬 11000 元，", "SF"),
+                new Fragment("被告应向原告支付该 11000 元。", "SM"),
+                new Fragment("原告主张另有劳务报酬 600 元，", "SF"),
+                new Fragment("但其提供的证据不足以证明其主张，", "SF"),
+                new Fragment("对其主张被告支付该 600 元劳务报酬的请求，", "SM"),
+                new Fragment("本院不予支持。", "SM"))) {
+            int offset = start + reasons.codePointCount(0, reasons.length());
+            reasons.append(fragment.text);
+            var labels = fragment.label.equals("GM-L") ? List.of("GM", "GM-L") : List.of(fragment.label);
+            items.add(new Elements.Item("P" + (items.size() + 1), offset,
+                    start + reasons.codePointCount(0, reasons.length()), fragment.text, labels));
+        }
+        add(TASK, "01", title, before, reasons.toString(), after);
+        add(RELATIONS, "relation-01", title, before, reasons.toString(), after);
+        jdbc.update("""
+                insert into relation_basis(document_id, version, range_start, range_end, items)
+                values ('relation-01','1',?,?,?::jsonb) on conflict do nothing
+                """, start, items.getLast().end(), mapper.writeValueAsString(items));
+    }
+
+    private void add(String task, String id, String title, String before, String reasons, String after) {
         jdbc.update("""
                 insert into document(id, task_id, title, body, body_version) values (?,?,?,?,'1')
                 on conflict do nothing
-                """, id, TASK, title, before + reasons + after);
+                """, id, task, title, before + reasons + after);
         int start = before.codePointCount(0, before.length());
         for (String actor : new String[]{ACTOR, "peer"}) {
             jdbc.update("""

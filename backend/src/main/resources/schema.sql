@@ -35,3 +35,14 @@ create table if not exists receipt (
     result jsonb not null,
     primary key (actor, request_key)
 );
+
+create table if not exists relation_basis (
+    document_id text primary key references document,
+    version text not null,
+    range_start integer not null,
+    range_end integer not null,
+    items jsonb not null
+);
+
+alter table assignment add column if not exists relation_rows jsonb not null default '[]';
+alter table assignment add column if not exists next_number integer not null default 1;
