@@ -1,7 +1,7 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
-import type { DocumentCopy, Draft, Issue, Segment, Summary } from './api'
+import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
 export type { DocumentCopy, Issue, Label, Span, Segment, Summary } from './api'
 export type { Item } from './annotations'
@@ -138,12 +138,17 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     return editable.value && !!find(id) && replace([id])
   }
 
-  function setRange(start: number, end: number) {
+  function checkRange(next: Span) {
     if (!editable.value) return false
-    const next = { start, end }
     if (!inside(next, { start: 0, end: points.value.length })) return reject('请选择有效的裁判理由范围')
     const outside = items.value.filter(item => !inside(item, next))
     if (outside.length) return reject('以下片段将超出范围：' + outside.map(item => '「' + item.text + '」').join('、'))
+    return true
+  }
+
+  function setRange(start: number, end: number) {
+    const next = { start, end }
+    if (!checkRange(next)) return false
     if (start === range.value.start && end === range.value.end) return true
     return change({ range: next, items: draft.value.items })
   }
@@ -233,7 +238,7 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     documents, doc, labels, range, items, selectedId, canUndo, canRedo, dirty, busy, autosaving, submitted,
     conflict, status, issues, error, serverIssues, init, open, reload, select, undo, redo,
     add: (start: number, end: number) => draw(start, end),
-    redraw, setLabel, remove, setRange, split,
+    redraw, setLabel, remove, checkRange, setRange, split,
     autosave: async () => dirty.value && write('draft', true),
     save: () => write('draft'), submit: () => write('submit'), withdraw: () => write('withdraw'),
   })

@@ -39,7 +39,7 @@ const edgeTarget = computed<EdgeTarget | undefined>(() => {
     span: preview.value,
     origin: 0,
     invalid: excludesItem,
-    commit: span => { preview.value = span },
+    commit: span => { if (w.checkRange(span)) preview.value = span },
   }
   if (!editing.value || splitting.value) return
   const item = w.items.find(item => item.id === w.selectedId)
@@ -57,7 +57,6 @@ const { drag, target, handles, highlights, invalid, begin, move, release, cancel
 watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => preview.value ? target.value ?? preview.value : w.range)
-const rejectedRange = computed(() => invalid.value || (!!preview.value && excludesItem(range.value)))
 type Run = { start: number; active: boolean; text: string }
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
@@ -163,10 +162,9 @@ function hintRange() {
   if (parts[parts.length - 1].getBoundingClientRect().bottom <= viewport.top) direction.value = 'above'
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     rangePulses = Array.from(parts, part => {
-      const peak = part.hasAttribute('data-id')
-        ? { outline: '2px solid #269a86', outlineOffset: '2px' }
-        : { backgroundColor: '#a7e7da' }
-      return part.animate([{ offset: 0.5, ...peak }], { duration: 620, iterations: 2, easing: 'ease-in-out' })
+      const backgroundColor = part.hasAttribute('data-id')
+        ? 'color-mix(in srgb, var(--tint) 50%, #a7e7da)' : '#a7e7da'
+      return part.animate([{ offset: 0.5, backgroundColor }], { duration: 620, iterations: 2, easing: 'ease-in-out' })
     })
   }
   hintTimer = window.setTimeout(clearRangeHint, 2200)
@@ -280,7 +278,7 @@ onUnmounted(() => events.abort())
          @pointerdown.capture="ignoreClick = false" @click="clearOnBlank">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
-        <div class="surface" :class="{ resizing: drag, invalid: rejectedRange, drawing: drawing !== undefined }">
+        <div class="surface" :class="{ resizing: drag, invalid, drawing: drawing !== undefined }">
           <div id="source" class="source-text" ref="source" :style="{ fontSize: size + 'px' }"
                :class="{ full, adjusting: preview, splitting, splittable: cut, rejected: drawing !== undefined && invalidSelection }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
