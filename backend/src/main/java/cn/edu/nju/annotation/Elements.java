@@ -14,7 +14,7 @@ final class Elements {
                  Boolean individual, Boolean normative, String description) {}
     record Issue(String message, String itemId) {}
 
-    private static Label resolve(List<Label> labels, List<String> path) {
+    static Label resolve(List<Label> labels, List<String> path) {
         String parent = null;
         Label current = null;
         for (String code : path) {
