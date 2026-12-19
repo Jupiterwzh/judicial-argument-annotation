@@ -166,6 +166,10 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     } catch (e) {
       failed.value = task
       if (e instanceof ApiError) {
+        if (task === 'submitting' && e.status === 422) {
+          serverIssues.value = e.issues.length ? e.issues : [{ message: e.message }]
+          return false
+        }
         if (draft.value === snapshot) serverIssues.value = e.issues
         if (e.status === 409 || e.status === 403) conflict.value = true
         error.value = e.message
@@ -201,9 +205,7 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     const current = doc.value
     if (!current || busy.value || conflict.value) return false
     if (action === 'withdraw' ? !submitted.value || !current.canWithdraw : submitted.value) return false
-    if (action === 'submit' && validate(range.value, items.value, points.value).length) {
-      return reject('请先处理标注检查中的问题')
-    }
+    if (action === 'submit' && issues.value.length) return false
     const snapshot = draft.value
     return run(automatic ? 'autosaving' : operations[action], async () => {
       const copy = await api.write(current, action, snapshot)

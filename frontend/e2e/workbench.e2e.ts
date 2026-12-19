@@ -177,6 +177,72 @@ test('动态加载新增标签树，前端按配置处理三级路径、配色�
   await expect(third).toHaveCount(0)
 })
 
+test('提交问题仅提示一次，进出方向相反，连续触发和减少动态效果时仍可定位', async ({ page, sample }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  const submit = button(page, '提交')
+  const toast = page.locator('.toast')
+  await submit.click()
+  await expect(toast).toContainText('至少一条命题')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.validation')).toBeFocused()
+  const [entering, resting, leaving] = await toast.evaluate(element => {
+    const animations = element.getAnimations()
+    return [0, 500, 2900].map(time => {
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = time
+      }
+      return { top: element.getBoundingClientRect().top, opacity: Number(getComputedStyle(element).opacity) }
+    })
+  })
+  for (const frame of [entering, leaving]) {
+    expect(frame.top).toBeLessThan(resting.top)
+    expect(frame.opacity).toBeLessThan(resting.opacity)
+  }
+  await submit.click()
+  await expect(page.getByRole('alert')).toHaveCount(1)
+  await expect(toast).toHaveCSS('opacity', '1')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const text = '依法成立的合同，自成立时生效。'
+  await draw(page, text)
+  await page.keyboard.press('Escape')
+  await submit.click()
+  await expect(toast).toHaveText('请补全 P1 的标签后再提交')
+  await expect(toast).toHaveCSS('animation-name', 'none')
+  await expect(page.locator('#source .selected')).toHaveText(text)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('article')).toContainText('请补全标签')
+})
+
+test('提交遇到服务端校验问题可从提示定位并修改后提交', async ({ page, sample }) => {
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  const text = '依法成立的合同，自成立时生效。'
+  await draw(page, text)
+  await button(page, /个别事实判断/).click()
+  await page.keyboard.press('Escape')
+  const message = '请核对片段的标签'
+  await page.route('**/api/documents/*/submit', route => {
+    const itemId = route.request().postDataJSON().items[0].id
+    return route.fulfill({ status: 422, json: { message, issues: [{ itemId, message }] } })
+  }, { times: 1 })
+  await button(page, '提交').click()
+  await button(page, '确认提交').click()
+  await expect(page.locator('.toast')).toHaveText(message)
+  await expect(page.getByRole('alert')).toHaveCount(1)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('#source .selected')).toHaveText(text)
+  await expect(page.locator('article')).toContainText(message)
+  await button(page, /一般规范判断/).click()
+  await button(page, /法律条文/).click()
+  await button(page, '提交').click()
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await button(page, '确认提交').click()
+  await expect(page.locator('.validation')).toHaveText('已提交')
+})
+
 test('鼠标划选、标签补全、刷新恢复、提交后只读及撤回重交', async ({ page, sample }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
@@ -191,6 +257,7 @@ test('鼠标划选、标签补全、刷新恢复、提交后只读及撤回重�
   await expect(button(page, /待补全\s*1/)).toBeVisible()
   await button(page, '提交').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveText('请补全 P1 的标签后再提交')
   await expect(page.locator('#source .selected')).toHaveText(sentence)
   await button(page, /法律条文/).click()
   await expect(item).toContainText('GM-L')

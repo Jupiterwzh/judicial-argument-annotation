@@ -82,8 +82,8 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 }
 .toast .lucide { color: #ac5c05; stroke-width: 2 }
 @media (prefers-reduced-motion: no-preference) {
-  .toast { animation: toast-enter .14s ease-out, toast-exit .4s ease-in 2.6s forwards }
-  @keyframes toast-exit { to { opacity: 0 } }
+  .toast { animation: toast-enter .14s ease-out both, toast-exit .4s ease-in 2.6s forwards }
+  @keyframes toast-exit { to { opacity: 0; transform: translate(-50%, -4px) } }
   @keyframes toast-enter { from { opacity: .35; transform: translate(-50%, -4px) } }
 }
 .toast span {

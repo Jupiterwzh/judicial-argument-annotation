@@ -117,12 +117,29 @@ async function init() {
   if (id && id !== w.doc?.id && w.documents.some(doc => doc.id === id)) await w.open(id)
 }
 
+function reportSubmissionIssue() {
+  if (!w.issues.length) return false
+  annotations.value?.nextProblem()
+  const item = w.items.find(entry => entry.id === w.selectedId)
+  const issue = w.issues.find(entry => entry.id === item?.id) ?? w.issues[0]
+  if (issue.id && item?.number && !item.complete) showToast(`请补全 P${item.number} 的标签后再提交`)
+  else if (!w.items.some(entry => entry.number)) showToast('请先在裁判理由中标注至少一条命题')
+  else showToast(issue.message)
+  return true
+}
+
+function requestSubmit() {
+  if (reportSubmissionIssue()) return
+  toast.value = ''
+  modal.value = 'submit'
+}
+
 async function confirm() {
   const action = modal.value
   modal.value = undefined
   if (action === 'reload' && await w.reload() && adjusting.value) reader.value?.adjust(false)
   if (action === 'withdraw') await w.withdraw()
-  if (action === 'submit' && !await w.submit() && w.issues.length) annotations.value?.nextProblem()
+  if (action === 'submit' && !await w.submit() && !w.error) reportSubmissionIssue()
 }
 
 function shortcut(e: KeyboardEvent) {
@@ -211,7 +228,7 @@ onUnmounted(() => {
       </span>
       <template v-if="!w.submitted">
         <ToolButton class="outline" label="保存" hint="立即保存当前草稿。有改动时每 30 秒自动保存。" shortcut="Ctrl+S" :disabled-reason="writeBlock" @click="w.save"><Save />保存</ToolButton>
-        <button class="primary" :disabled="!!writeBlock" @click="w.issues.length ? annotations?.nextProblem() : modal = 'submit'"><Send />提交</button>
+        <button class="primary" :disabled="!!writeBlock" @click="requestSubmit"><Send />提交</button>
       </template>
       <button v-else-if="w.doc.canWithdraw" class="outline" :disabled="w.busy || w.conflict" @click="modal = 'withdraw'">撤回提交</button>
     </div>
