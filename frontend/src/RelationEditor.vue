@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, watch, ref } from 'vue'
-import { ArrowLeftRight, Check, Plus, X } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, watch, ref } from 'vue'
+import { ArrowLeftRight, Check, GripHorizontal, Plus, X } from '@lucide/vue'
 import { expression, reading } from './core/relations'
 import { slotAt } from './core/arguments'
 import type { RelationWorkbench } from './core/useRelations'
+import type { Point } from './graph/layout'
+import { editorPosition } from './editorPosition'
 import Modal from './Modal.vue'
 
-const { w } = defineProps<{ w: RelationWorkbench }>()
+const { w, board, anchor } = defineProps<{ w: RelationWorkbench, board: HTMLElement, anchor?: Point }>()
 const verbs = { add: '新建', replace: '修改', delete: '删除' }
+const floating = computed(() => w.edit?.action === 'add')
+const panel = ref<HTMLElement>()
 const partial = computed(() => w.edit!.partial)
 const args = computed(() => partial.value.args)
 const body = ref<HTMLElement>()
@@ -20,6 +24,49 @@ const options = computed(() => args.value.map((arg, i) => {
   const hint = row ? reading(row, w.table.rows, w.doc!.types) : text
   return { name, arg, text, hint }
 }))
+
+let observer: ResizeObserver | undefined
+let moved: Point | undefined
+let offset: Point | undefined
+
+function place() {
+  const element = panel.value
+  if (!element) return
+  const bounds = board.getBoundingClientRect()
+  element.style.maxWidth = bounds.width + 'px'
+  const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight }
+  const { x, y } = editorPosition(bounds, element.getBoundingClientRect(), viewport, anchor, moved)
+  element.style.left = x + 'px'
+  element.style.top = y + 'px'
+}
+
+function startDrag(event: PointerEvent) {
+  if (!floating.value || !event.isPrimary || event.button !== 0) return
+  const rect = panel.value!.getBoundingClientRect()
+  offset = { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  const handle = event.currentTarget as Element
+  handle.setPointerCapture(event.pointerId)
+}
+
+function drag(event: PointerEvent) {
+  if (!offset || !event.isPrimary || !(event.currentTarget as Element).hasPointerCapture(event.pointerId)) return
+  moved = { x: event.clientX - offset.x, y: event.clientY - offset.y }
+  place()
+}
+
+onMounted(() => {
+  if (!floating.value) return
+  place()
+  observer = new ResizeObserver(place)
+  observer.observe(board)
+  observer.observe(panel.value!)
+  window.addEventListener('resize', place)
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  window.removeEventListener('resize', place)
+})
 
 function remove(index: number) {
   const next = args.value.slice()
@@ -59,8 +106,11 @@ const effects = computed(() => {
       <button class="primary danger" :disabled="w.locked" @click="w.apply">确认删除</button>
     </template>
   </Modal>
-  <section v-else-if="w.edit && !w.deleting && w.type" class="relation-editor panel" aria-label="关系编辑">
-    <header class="row">
+  <section v-else-if="w.edit && !w.deleting && w.type" ref="panel" class="relation-editor panel"
+           :class="{ floating }" aria-label="关系编辑">
+    <header class="row" :title="floating ? '拖动标题栏移动浮窗' : undefined"
+            @pointerdown="startDrag" @pointermove="drag">
+      <GripHorizontal v-if="floating" />
       <h2>{{ verbs[w.edit.action] }} {{ partial.id }}</h2>
       <strong>{{ expression(partial, w.table.rows) }}</strong>
     </header>
@@ -126,6 +176,12 @@ const effects = computed(() => {
 
 <style scoped>
 .relation-editor { min-height: 0; flex: none; border-color: #84bbb4; max-height: 46%; container-type: inline-size }
+.floating {
+  position: fixed; z-index: 2; width: min(500px, 100% - 16px); max-height: min(350px, 60dvh);
+  box-shadow: 0 5px 22px #172f4430;
+}
+.floating header { cursor: grab; user-select: none; touch-action: none }
+.floating header:active { cursor: grabbing }
 header, footer { flex: none; padding: 7px 12px; gap: 8px }
 header { background: var(--soft); color: var(--teal); flex-wrap: wrap }
 h2 { font-size: 14px }

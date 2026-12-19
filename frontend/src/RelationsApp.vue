@@ -4,6 +4,7 @@ import { BookOpen, Check, ChevronDown, CloudCheck, CloudOff, Files, GripVertical
   Plus, Redo2, Save, Send, Undo2, UserRound, X } from '@lucide/vue'
 import { useRelations } from './core/useRelations'
 import type { Ref } from './core/relations'
+import type { Point } from './graph/layout'
 import RelationBasis from './RelationBasis.vue'
 import RelationLedger from './RelationLedger.vue'
 import RelationTools from './RelationTools.vue'
@@ -31,9 +32,7 @@ const panels = ref<HTMLElement>()
 const left = ref(29)
 const right = ref(20)
 const board = ref<HTMLElement>()
-type Point = { x: number, y: number }
 const anchor = ref<Point>()
-const floating = computed(() => anchor.value && w.edit?.action === 'add' && w.position < 0)
 
 function resize(side: 'left' | 'right', value: number) {
   if (side === 'left') left.value = Math.min(50, Math.max(18, Math.round(value)))
@@ -48,22 +47,15 @@ function drag(event: PointerEvent, side: 'left' | 'right') {
   resize(side, side === 'left' ? percent : 100 - percent)
 }
 
-function showAt(point: Point) {
-  const { left, top, width, height } = board.value!.getBoundingClientRect()
-  const x = point.x - left
-  const y = point.y - top
-  anchor.value = { x: x < width / 2 ? x + 12 : x - 512, y: y < height / 2 ? y + 12 : y - 202 }
-}
-
 function connect(from: Ref, to: Ref, point: Point) {
   w.start('add', [from, to])
-  if (w.edit) showAt(point)
+  if (w.edit) anchor.value = point
 }
 
 function pick(item: Ref, point: Point) {
   const editing = !!w.edit
   w.pick(item)
-  if (!editing && w.edit) showAt(point)
+  if (!editing && w.edit) anchor.value = point
 }
 
 function clearSelection() {
@@ -154,15 +146,16 @@ watch(() => w.operation, (operation, _, cleanup) => {
 })
 
 watch(() => w.edit, edit => {
-  if (!edit) excludedFromDraft.value = undefined
-  if (!edit || w.position >= 0) anchor.value = undefined
+  if (edit) return
+  excludedFromDraft.value = undefined
+  anchor.value = undefined
 })
 
 watch(() => w.edit, edit => {
   if (!edit || w.deleting) return
   const editor = panels.value?.querySelector<HTMLElement>('.relation-editor')
   if (w.position < 0) editor?.focus({ preventScroll: true })
-  if (window.innerWidth <= 760) editor?.scrollIntoView({ block: 'nearest' })
+  if (edit.action === 'replace' && window.innerWidth <= 760) editor?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
 
 onMounted(() => {
@@ -254,8 +247,7 @@ onUnmounted(() => {
           <span>{{ w.hint || '已选 ' + w.selected?.id + '，再选一个命题建立关系' }}</span>
           <button class="push" @click="w.select(null)">取消选中<X /></button>
         </div>
-        <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :class="{ floating }"
-                        :style="{ '--x': anchor?.x + 'px', '--y': anchor?.y + 'px' }" />
+        <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :board="board!" :anchor="anchor" />
       </div>
       <div role="separator" tabindex="0" aria-label="调整图与关系列表宽度" aria-orientation="vertical"
            :aria-valuenow="right" :aria-valuemin="14" :aria-valuemax="36" class="handle"
@@ -321,12 +313,12 @@ onUnmounted(() => {
 }
 .board { min-width: 0; position: relative; display: flex; flex-direction: column; gap: 8px }
 .relation-graph { flex: 1; min-height: 0 }
-.selection { padding: 1px 10px; color: var(--teal); background: var(--soft); font-size: 13px }
+.selection {
+  position: absolute; inset: auto 1px 1px; border-radius: 0 0 9px 9px;
+  padding: 1px 10px; color: var(--teal); background: var(--soft); font-size: 13px;
+}
 .source-text { font-size: 17px; padding-top: 12px }
 @media (min-width: 761px) {
-  .floating { position: absolute; z-index: 2; width: min(500px, 100%); max-height: min(65%, 350px);
-    left: clamp(0px, var(--x), 100% - 500px); top: clamp(0px, var(--y), 100% - 350px);
-    box-shadow: 0 5px 22px #172f4430 }
   .handle { display: grid }
 }
 @media (max-width: 1199px) {
@@ -338,7 +330,7 @@ onUnmounted(() => {
   .board { flex: none }
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
   .basis { order: 2; flex: none; height: 50dvh }
-  .relation-editor { position: sticky; top: 0; z-index: 2; max-height: 38dvh }
+  .relation-editor:not(.floating) { position: sticky; top: 0; z-index: 2; max-height: 38dvh }
   .case-title:not(.outline) { padding-inline: 0 }
 }
 </style>
