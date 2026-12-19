@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Minus, Plus, ScanLine, MousePointer2, LockKeyhole } from '@lucide/vue'
+import { Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
 import { splitPoint, useEdges } from './useEdges'
 
@@ -160,6 +160,7 @@ onUnmounted(() => events.abort())
     <header class="pane-head row">
       <button class="tab" :aria-pressed="!full" :disabled="!!preview || !!drag" @click="show(false)">裁判理由</button>
       <button class="tab" :aria-pressed="full" :disabled="!!preview || !!drag || splitting" @click="show(true)">文书全文</button>
+      <span class="word-count">{{ full ? chars.length : range.end - range.start }} 字</span>
       <div class="zoom row push">
         <button class="icon" title="缩小字号" :disabled="size <= 15" @click="size--"><Minus /></button>
         <button title="还原字号" @click="size = 19">{{ size }}</button>
@@ -178,7 +179,7 @@ onUnmounted(() => events.abort())
         <div class="section-title">{{ full ? '文书全文' : '裁判理由' }}</div>
         <div class="surface" :class="{ resizing: drag, invalid }">
           <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
-               :class="{ full, adjusting: preview, splitting }" @pointerleave="cut = undefined"
+               :class="{ full, adjusting: preview, splitting, splittable: cut }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
             :data-start="part.start" :data-id="part.item?.id" :data-type="part.item?.labels[0]"
             :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
@@ -189,27 +190,20 @@ onUnmounted(() => events.abort())
           <div v-for="(box, index) in highlights" :key="index" class="ghost"
                :style="{ top: box.y+'px', left: box.x+'px', width: box.width+'px', height: box.height+'px' }" />
           <div v-for="h in handles" :key="h.edge" :data-edge="h.edge" class="edge"
-               :title="h.edge === 'start' ? '拖动调整起点' : '拖动调整终点'"
                :style="{ top: h.top+'px', left: h.left+'px', '--line-height': h.height+'px' }"
                @pointerdown.stop.prevent="begin($event, h.edge)" @pointermove="move"
                @pointerup="release" @lostpointercapture="cancel" @pointercancel="cancel" />
         </div>
       </div>
     </div>
-    <footer class="pane-foot row">
-      <LockKeyhole v-if="locked" /><MousePointer2 v-else />
-      <span>{{ locked ? '只读模式' : preview ? '高亮部分为新的标注范围' : full ? '高亮部分为裁判理由，返回裁判理由可继续标注' :
-        drag ? (invalid ? '范围无效，松开将保留原片段' : '松开应用新范围，Esc 取消') :
-        splitting ? '点击高亮片段内的分隔线拆分，Esc 返回选择' : '点击选中，划选新增，拖动两端调整范围' }}</span>
-      <span class="push">{{ full ? chars.length : range.end - range.start }} 字</span>
-    </footer>
   </section>
 </template>
 
 <style scoped>
 .surface { position: relative; --edge: var(--teal) }
 #source.splitting { user-select: none; cursor: not-allowed }
-#source.splitting > span[data-id] { cursor: crosshair }
+#source.splitting > span[data-id], .resizing #source > span[data-id] { cursor: inherit }
+#source.splittable > span[data-id] { cursor: url('/scissors.svg') 1 15, crosshair }
 .cut {
   position: absolute;
   pointer-events: none;
@@ -228,6 +222,7 @@ onUnmounted(() => events.abort())
 .cut::after { top: 100%; border-bottom-color: #b13614; margin-top: -5px }
 #source > span.selected { box-shadow: 0 0 0 2px var(--edge) }
 .resizing #source { user-select: none; cursor: ew-resize }
+.resizing.invalid #source { cursor: not-allowed }
 .resizing #source > span.selected { background: none; box-shadow: none; border-color: transparent }
 .surface.invalid { --edge: #b33730 }
 .ghost {

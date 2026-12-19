@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <g id="shears" fill="none" stroke-linecap="round">
+      <path d="m3 6 17 16M3 24 20 8"/>
+      <circle cx="23" cy="6" r="4"/>
+      <circle cx="23" cy="24" r="4"/>
+    </g>
+  </defs>
+  <use href="#shears" stroke="white" stroke-width="4.8"/>
+  <use href="#shears" stroke="#142d40" stroke-width="2.4"/>
+  <circle cx="12.5" cy="15" r="1.1" fill="white"/>
+</svg>

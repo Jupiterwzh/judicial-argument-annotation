@@ -35,7 +35,7 @@ button {
   white-space: nowrap;
   transition: background-color .12s, color .12s;
 }
-button:disabled { opacity: .44; cursor: default }
+button:disabled { opacity: .44; cursor: not-allowed }
 button:enabled:hover { background: #edf3f5; color: var(--teal) }
 :focus-visible { outline: 2px solid #008780; outline-offset: -2px }
 .lucide { width: 17px; height: 17px; stroke-width: 1.8; flex: none; pointer-events: none }
@@ -151,8 +151,8 @@ button:enabled:hover { background: #edf3f5; color: var(--teal) }
   color: white;
 }
 #source > span.selected, #source > span[data-id]:hover { box-shadow: 0 0 0 1px var(--tag); border-color: var(--tag) }
-.pane-foot { padding: 11px 20px; color: var(--gray); border-top: 1px solid #e7edf1; background: #fbfcfd; font-size: 13px; gap: 6px }
-.pane-foot .push { white-space: nowrap }
+.reader { container-type: inline-size }
+.word-count { color: var(--gray); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums }
 .count, .pending, .tag, .badge { border-radius: 5px; font-size: 12px; padding: 2px 7px; display: inline-flex; align-items: center }
 .count { background: #edf2f6; font-weight: 600; color: #465c6e }
 .pending { color: #96580b; background: #fff3d9; min-height: 24px; gap: 1px }
@@ -235,7 +235,6 @@ dialog::backdrop { background: #12273c70 }
   .empty svg { display: none }
   .paper { padding: 16px }
   .section-title { margin: 4px 0 10px }
-  .pane-foot { padding: 5px 10px; font-size: 12px }
   .mast { min-height: 48px; gap: 5px }
   .mast strong { font-size: 16px }
   .mast img { width: 29px; height: 29px }
@@ -258,9 +257,7 @@ dialog::backdrop { background: #12273c70 }
   .navigation .icon { width: 25px }
   .commands .status { padding: 0 3px; font-size: 12px }
   .commands .status .lucide { display: none }
-  .zoom button { width: 22px; min-height: 28px }
-  .reader .outline { padding: 0 3px; font-size: 12px }
-  .reader .outline svg, .palette-title svg { display: none }
+  .palette-title svg { display: none }
   .palette-head .palette-title { font-size: 13px; padding: 0 }
   .notice { flex-wrap: wrap; gap: 2px; padding: 4px 8px }
   .entry { padding: 5px }
@@ -272,5 +269,19 @@ dialog::backdrop { background: #12273c70 }
   .commands { padding-inline: 4px }
   .editing { gap: 4px }
   .navigation .icon { width: 19px }
+}
+@container (max-width: 510px) {
+  .reader .pane-head { padding: 0 9px; gap: 5px }
+  .reader .tab { margin: 0; font-size: 14px }
+  .zoom button { width: 24px; min-height: 28px }
+  .reader .outline { padding: 0 5px; font-size: 12px }
+  .reader .outline svg { display: none }
+  .word-count { font-size: 12px }
+}
+@container (max-width: 375px) {
+  .reader .pane-head { padding: 0 6px; gap: 3px }
+  .reader .tab { font-size: 13px; padding-inline: 1px }
+  .zoom button { width: 21px }
+  .reader .outline { padding: 0 2px }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none } }
