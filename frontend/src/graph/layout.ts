@@ -1,4 +1,5 @@
 import dagre from '@dagrejs/dagre'
+import { arrange, incremental, type Block, type Previous } from './placement'
 import type { Ref, RelationType, Row } from '../core/relations'
 
 export interface GraphInput {
@@ -100,54 +101,26 @@ function project({ propositions, rows, types }: GraphInput) {
   return { nodes, links }
 }
 
-interface Block {
-  nodes: GraphNode[]
-  links: Link[]
-  width: number
-  height: number
-}
-
-function arrange(blocks: Block[]) {
-  const gap = 30
-  const column = 60 + gap
-  const span = (block: Block) => Math.ceil((block.width + gap) / column)
-  const area = blocks.reduce((sum, b) => sum + span(b) * column * (b.height + gap), 0)
-  const count = Math.max(Math.round(Math.sqrt(area) / column), ...blocks.map(span))
-  const heights = Array<number>(count).fill(0)
-  for (const block of blocks) {
-    const width = span(block)
-    let start = 0, y = Infinity
-    for (let i = 0; i <= count - width; i++) {
-      const top = Math.max(...heights.slice(i, i + width))
-      if (top < y) {
-        start = i
-        y = top
-      }
-    }
-    heights.fill(y + block.height + gap, start, start + width)
-    const x = start * column + (width * column - gap - block.width) / 2
-    for (const point of [...block.nodes, ...block.links.flatMap(link => link.bends)]) {
-      point.x += x
-      point.y += y
-    }
-  }
-}
-
 /** 输入须为已校验的关系表，命题与关系编号分别以 P、R 开头。进度范围为 0 至 1。 */
-export function layout(input: GraphInput, progress?: (fraction: number) => void): Diagram {
+export function layout(input: GraphInput, progress?: (fraction: number) => void, previous?: Previous): Diagram {
   const { nodes, links } = project(input)
   const graph = new dagre.graphlib.Graph({ multigraph: true })
-  graph.setGraph({ ranksep: 25, nodesep: 30 })
   for (const node of nodes.values()) graph.setNode(node.id, node)
   links.forEach((link, i) => graph.setEdge(link.from, link.to, {}, String(i)))
   const groups: string[][] = []
   const blocks: Block[] = []
   const isolated: Block[] = []
+  const stable = previous?.diagram.nodes.length ? incremental(previous) : undefined
   const parts = dagre.graphlib.alg.components(graph)
   progress?.(0.15)
   for (const ids of parts) {
     const members = ids.map(id => nodes.get(id)!)
     const [first] = members
+    const paths = ids.flatMap(id => (graph.outEdges(id) || []).map(edge => links[Number(edge.name)]))
+    if (stable?.reuse(members, paths)) {
+      groups.push(ids)
+      continue
+    }
     if (ids.length === 1) {
       first.x = first.width / 2
       first.y = first.height / 2
@@ -158,20 +131,22 @@ export function layout(input: GraphInput, progress?: (fraction: number) => void)
       }
       blocks.push(block)
     } else {
-      const subset = new Set(ids)
-      const component = graph.filterNodes(id => subset.has(id))
+      const component = new dagre.graphlib.Graph({ multigraph: true })
+      component.setGraph({ ranksep: 28, nodesep: 36 })
+      for (const node of members) component.setNode(node.id, node)
+      paths.forEach((link, i) => component.setEdge(link.from, link.to, {}, String(i)))
       dagre.layout(component)
-      const paths = component.edges().map(edge => {
-        const link = links[Number(edge.name)]
+      for (const edge of component.edges()) {
+        const link = paths[Number(edge.name)]
         link.bends = component.edge(edge).points.slice(1, -1)
-        return link
-      })
+      }
       const { width, height } = component.graph()
       blocks.push({ nodes: members, links: paths, width: width!, height: height! })
     }
     groups.push(ids)
     progress?.(0.15 + 0.8 * (blocks.length + isolated.length) / parts.length)
   }
-  arrange([...blocks, ...isolated])
+  if (stable) stable.place(blocks, isolated, nodes)
+  else arrange([...blocks, ...isolated])
   return { nodes: [...nodes.values()], links, groups }
 }

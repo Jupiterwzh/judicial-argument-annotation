@@ -20,6 +20,29 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('逐次建立、修改和移除嵌套关系时，保留独立图及其折线并避免遮挡节点', () => {
+    const chain = ['J P4 P5', 'M R2 P2', 'S R3 P6', 'A P11 R4']
+    const example = (...edits: string[]) => input(13, 'S P8 P9', ...edits)
+    const original = layout(example())
+    const reference = original.nodes.filter(n => original.groups[0].includes(n.id))
+    const pins = new Map([['P1', { x: 240.3, y: 52.7 }]])
+    let diagram = original
+    for (const edits of [chain.slice(0, 1), chain.slice(0, 2), chain.slice(0, 3), chain,
+      [...chain.slice(0, 3), 'A P10 R4'], chain.slice(0, 2), []]) {
+      diagram = layout(example(...edits), undefined, { diagram, pins })
+      for (const { id, x, y } of reference) expect(diagram.nodes.find(n => n.id === id)).toMatchObject({ x, y })
+      expect(diagram.links.slice(0, 2)).toEqual(original.links)
+      const nodes = diagram.nodes.map(n => ({ ...n, ...pins.get(n.id) }))
+      for (const a of nodes) {
+        for (const b of nodes) {
+          if (a === b) continue
+          expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 ||
+            Math.abs(a.y - b.y) >= (a.height + b.height) / 2, a.id + ' / ' + b.id).toBe(true)
+        }
+      }
+    }
+  })
+
   it('劳务合同案保留两个独立图和孤立的 P1，组合匹配共用加号，支持从一般判断引出', () => {
     const { groups, nodes, links } = layout(input(13,
       'J P4 P5', 'M R1 P2', 'S R2 P6', 'S P7 P8', 'J P8 P6', 'M R5 P3', 'S R6 P9',
