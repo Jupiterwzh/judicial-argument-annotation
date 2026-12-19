@@ -23,6 +23,7 @@ export function useRelations() {
   const future = shallowRef<Snapshot[]>([])
   const selected = shallowRef<Ref | null>(null)
   const edit = shallowRef<PendingEdit>()
+  const deleting = computed(() => edit.value?.action === 'delete')
   const position = ref(-1)
   const flexible = ref(false)
   const hint = ref('')
@@ -67,6 +68,7 @@ export function useRelations() {
   const canUndo = computed(() => !locked.value && !edit.value && !!past.value.length)
   const canRedo = computed(() => !locked.value && !edit.value && !!future.value.length)
   const status = computed(() => {
+    if (deleting.value && checking.value) return '检查删除影响中'
     if (operation.value) return { load: '加载中', draft: '保存中', submit: '提交中', withdraw: '撤回中' }[operation.value]
     if (uncertain.value) return '待核实'
     if (error.value) return '操作失败'
@@ -113,7 +115,8 @@ export function useRelations() {
     }
     if (baseline !== doc.value || conflict.value) return true
     if (e instanceof ApiError && e.status === 409) {
-      invalidate()
+      if (deleting.value) cancel()
+      else invalidate()
       conflict.value = true
       error.value = e.message
       uncertain.value = undefined
@@ -143,6 +146,7 @@ export function useRelations() {
   }
 
   function select(target: Ref | null) {
+    if (deleting.value) cancel()
     selected.value = target
     hint.value = ''
   }
@@ -166,6 +170,12 @@ export function useRelations() {
         if (token === revision) accept(result)
       } catch (e) {
         if (obsolete(e, origin, current) || token !== revision) return
+        if (action === 'delete') {
+          cancel()
+          error.value = '未能删除 ' + id + '。' + message(e)
+          if (e instanceof ApiError) diagnostics.value = e.issues
+          return
+        }
         const issues = e instanceof ApiError && e.issues.length ? e.issues : [{ message: message(e) }]
         diagnostics.value = [...diagnostics.value, ...issues]
       }
@@ -186,12 +196,20 @@ export function useRelations() {
       checks.push(run(relationApi.preview(current, rows, change), result => { preview.value = result }))
     }
     Promise.all(checks).then(() => {
-      if (token === revision) checking.value = false
+      if (token !== revision) return
+      checking.value = false
+      const result = preview.value
+      if (action === 'delete' && result && !result.cascaded.length && !result.review.length) apply()
     })
   }
 
   function start(action: Edit['action'], args: Ref[] = [], row?: Row, code?: string) {
     if (locked.value || edit.value || (action !== 'add' && !row)) return
+    if (action === 'delete') {
+      row = table.value.rows.find(item => item.id === row?.id)
+      if (operation.value || !row) return
+      error.value = ''
+    }
     const first = doc.value!.types.find(t => t.code === (row?.type ?? code)) ?? applicable(args)[0]
     if (!first) {
       hint.value = '所选对象不能一起建立关系，请重新选择。'
@@ -240,7 +258,7 @@ export function useRelations() {
   }
 
   function update(type: string, args: (Ref | null)[]) {
-    if (locked.value || !edit.value) return
+    if (locked.value || !edit.value || deleting.value) return
     edit.value = { action: edit.value.action, partial: { id: edit.value.partial.id, type, args } }
     targetPosition(args.indexOf(null))
     refresh()
@@ -262,7 +280,7 @@ export function useRelations() {
   }
 
   function cancel() {
-    if (edit.value && selected.value?.kind === 'P') {
+    if (edit.value && !deleting.value && selected.value?.kind === 'P') {
       select(edit.value.action === 'add' ? null : { kind: 'R', id: edit.value.partial.id })
     }
     invalidate()
@@ -278,7 +296,8 @@ export function useRelations() {
     future.value = []
     table.value = { rows, roles, nextNumber: table.value.nextNumber + Number(action === 'add') }
     cancel()
-    select(action === 'delete' ? null : { kind: 'R', id: partial.id })
+    if (action !== 'delete') select({ kind: 'R', id: partial.id })
+    else if (selected.value?.kind === 'R' && !rows.some(row => row.id === selected.value?.id)) select(null)
   }
 
   function history(redo: boolean) {
@@ -335,7 +354,7 @@ export function useRelations() {
 
   function write(action: Write) {
     const copy = doc.value
-    if (!copy || operation.value || uncertain.value || conflict.value) return false
+    if (!copy || operation.value || uncertain.value || conflict.value || deleting.value) return false
     if (action === 'withdraw' ? !copy.submitted || !copy.canWithdraw : copy.submitted) return false
     if (action === 'submit' && edit.value) return false
     const snapshot = table.value
@@ -343,7 +362,7 @@ export function useRelations() {
   }
 
   return reactive({
-    documents, doc, table, selected, edit, preview, candidates, checking, diagnostics, operation, uncertain, error,
+    documents, doc, table, selected, edit, deleting, preview, candidates, checking, diagnostics, operation, uncertain, error,
     conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
     position, targetPosition, choices, alternatives, outerTypes, related, pick, hint, reversible,
     changeType, setArgs, cancel, apply, undo: () => history(false), redo: () => history(true), write,

@@ -19,6 +19,7 @@ const block = computed(() => {
   if (w.uncertain) return '请核实写入结果'
   if (w.doc?.submitted) return '已提交的标注只可查看'
   if (w.locked) return '请等待当前操作完成'
+  if (w.deleting) return '正在检查删除影响，按 Esc 取消'
   if (w.edit) return '请先确认或取消正在编辑的关系'
   return ''
 })
@@ -80,13 +81,18 @@ function shortcut(e: KeyboardEvent) {
     if (w.edit) w.cancel()
     else w.select(null)
   }
-  if (e.key === 'Enter' && w.edit && !e.repeat && !e.isComposing &&
+  if (e.key === 'Enter' && w.edit && !w.deleting && !e.repeat && !e.isComposing &&
     (!(e.target instanceof Element) || !e.target.closest('button,select,[role=button]') ||
       e.target.closest('.kinds [aria-pressed=true]'))) {
     e.preventDefault()
     w.apply()
   }
-  if (e.key === 'Delete' && active.value) w.start('delete', [], active.value)
+  if (e.key === 'Delete' && active.value && !e.repeat && !e.isComposing &&
+    !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+    !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
+    e.preventDefault()
+    w.start('delete', [], active.value)
+  }
   if (!e.ctrlKey && !e.metaKey) return
   const key = e.key.toLowerCase()
   if (!['s', 'z', 'y'].includes(key)) return
@@ -103,19 +109,23 @@ function unload(e: BeforeUnloadEvent) {
   }
 }
 
-watch(() => w.dirty && !w.operation && !w.error && !modal.value && !w.locked,
+watch(() => w.dirty && !w.operation && !w.error && !modal.value && !w.locked && !w.deleting,
   (pending, _, cleanup) => {
     if (!pending) return
     const timer = window.setTimeout(() => w.write('draft'), 30_000)
     cleanup(() => window.clearTimeout(timer))
   })
 
+watch(modal, value => {
+  if (value && w.deleting) w.cancel()
+})
+
 watch(() => w.edit, edit => {
   if (!edit || w.position >= 0) anchor.value = undefined
 })
 
 watch(() => w.edit, edit => {
-  if (!edit) return
+  if (!edit || w.deleting) return
   const editor = panels.value?.querySelector<HTMLElement>('.relation-editor')
   if (w.position < 0) editor?.focus({ preventScroll: true })
   if (window.innerWidth <= 760) editor?.scrollIntoView({ block: 'nearest' })
@@ -166,7 +176,7 @@ onUnmounted(() => {
       <template v-if="!w.doc.submitted">
         <ToolButton class="outline" label="保存" shortcut="Ctrl+S"
                     hint="只保存已确认的关系。有改动时每 30 秒自动保存。"
-                    :disabled-reason="w.operation ? '请等待当前操作完成' : w.locked ? block : ''"
+                    :disabled-reason="w.operation ? '请等待当前操作完成' : w.locked || w.deleting ? block : ''"
                     @click="w.write('draft')"><Save />保存</ToolButton>
         <ToolButton class="primary" label="提交" hint="提交整份关系标注"
                     :disabled-reason="block || (w.operation ? '请等待当前操作完成' : '')"
@@ -198,7 +208,7 @@ onUnmounted(() => {
         <GripVertical />
       </div>
       <div class="board" ref="board">
-        <RelationGraph :key="w.doc.id" :propositions="w.propositions" :rows="w.table.rows"
+        <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows"
                        :types="w.doc.types" :selected="w.selected" :readonly="w.locked || !!w.edit"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
                        @select="pick" @connect="connect" />
@@ -230,7 +240,7 @@ onUnmounted(() => {
     <template v-else-if="modal === 'help'">
       <h3>从命题终版建立关系</h3>
       <p>本次演示使用独立的只读命题终版。在列表、原文或图上依次点选两个命题，也可以在图上拖出连线。核对关系类型和方向后按 Enter 确认。点击已填位置后可重新选取。合框中的命题仍按各自的编号选取。</p>
-      <p>选中一条关系后，可添加成员、引用整条关系建立外层关系，或修改、删除。核对完整表达式和受影响的关系后确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
+      <p>选中一条关系后，可添加成员、引用整条关系建立外层关系，或修改、删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
       <h3>关系类型</h3>
       <p v-for="t in w.doc?.types" :key="t.code"><strong>{{ t.code }} {{ t.name }}</strong>　{{ t.description }}</p>
       <h3>保存和提交</h3>

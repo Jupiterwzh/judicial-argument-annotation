@@ -121,6 +121,72 @@ it('按规范调整参数数量，保留空位并按位置查询，嵌套显示�
   expect(w.candidates).toEqual([])
 })
 
+it('删除非选中行仅预览目标一次，无额外影响时直接生效，保留选中行并可撤销', async () => {
+  const { w, fetch } = await setup()
+  w.select({ kind: 'R', id: inner.id })
+  fetch.mockResolvedValueOnce(Response.json({ ...empty, rows: [inner], cascaded: [] }))
+  w.start('delete', [], outer)
+  w.start('delete', [], inner)
+  expect(w.write('draft')).toBe(false)
+  expect(w.table.rows).toEqual(copy.rows)
+  await tick()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).edit).toEqual({ action: 'delete', id: outer.id })
+  expect(w.edit).toBeUndefined()
+  expect(w.selected?.id).toBe(inner.id)
+  expect(w.table.rows).toEqual([inner])
+  w.undo()
+  expect(w.table.rows).toEqual(copy.rows)
+  expect(w.canUndo).toBe(false)
+})
+
+it('仅有待复核关系时仍须确认，取消后旧预览不可应用', async () => {
+  const { w, fetch } = await setup()
+  fetch.mockResolvedValueOnce(Response.json({ ...empty, rows: [{ ...outer, args: [a, b] }],
+    cascaded: [], review: [outer.id] }))
+  w.start('delete', [], inner)
+  await tick()
+  expect(w.preview?.review).toEqual([outer.id])
+  expect(w.table.rows).toEqual(copy.rows)
+  w.cancel()
+  w.apply()
+  expect(w.table.rows).toEqual(copy.rows)
+  expect(w.dirty).toBe(false)
+})
+
+it('改选后迟到的无影响预览不再触发删除', async () => {
+  const { w, fetch } = await setup()
+  fetch.mockResolvedValueOnce(Response.json({ ...empty, rows: [inner], cascaded: [] }))
+  w.start('delete', [], outer)
+  w.pick(a)
+  await tick()
+  expect(w.selected).toEqual(a)
+  expect(w.table.rows).toEqual(copy.rows)
+  expect(w.edit).toBeUndefined()
+})
+
+it('删除预览失败时保留原图与冲突位置，关闭提示不重试删除', async () => {
+  const { w, fetch } = await setup()
+  fetch.mockResolvedValueOnce(Response.json({ message: '关系冲突', issues: [
+    { itemId: inner.id, message: '同址冲突' },
+  ] }, { status: 422 }))
+  w.start('delete', [], outer)
+  await tick()
+  expect(w.error).toContain('关系冲突')
+  expect(w.diagnostics).toEqual([{ id: inner.id, message: '同址冲突' }])
+  w.refresh()
+  expect(w.edit).toBeUndefined()
+  expect(w.table.rows).toEqual(copy.rows)
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('已提交时不请求删除预览', async () => {
+  const { w, fetch } = await setup({ ...copy, submitted: true })
+  w.start('delete', [], outer)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(w.edit).toBeUndefined()
+})
+
 it('删除预览不会改图，确认后可整体撤销和重做，编号和角色随快照恢复', async () => {
   const { w } = await setup()
   w.start('delete', [], inner)
@@ -188,7 +254,7 @@ it.each([403, 409])('迟到的 %i 响应使同一打开实例的后续预览失�
   if (status === 403) expect(w.doc).toBeUndefined()
   else {
     expect(w.table.rows).toEqual(copy.rows)
-    expect(w.edit?.partial.id).toBe(outer.id)
+    expect(w.edit).toBeUndefined()
     expect(w.conflict).toBe(true)
   }
 })

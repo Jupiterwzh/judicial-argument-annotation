@@ -4,6 +4,7 @@ import { ArrowLeftRight, Check, Plus, X } from '@lucide/vue'
 import { expression, type Ref } from './core/relations'
 import { slotAt } from './core/arguments'
 import type { RelationWorkbench } from './core/useRelations'
+import Modal from './Modal.vue'
 
 const { w } = defineProps<{ w: RelationWorkbench }>()
 const verbs = { add: '新建', replace: '修改', delete: '删除' }
@@ -45,40 +46,54 @@ const effects = computed(() => {
 </script>
 
 <template>
-  <section v-if="w.edit && w.type" class="relation-editor panel" aria-label="关系编辑">
+  <Modal v-if="w.deleting && w.preview && !w.checking" title="确认删除关系" @close="w.cancel">
+    <h3>直接删除</h3>
+    <p class="formula"><b>{{ partial.id }}</b>{{ expression(partial, w.table.rows) }}</p>
+    <template v-for="group in effects" :key="group.title">
+      <template v-if="group.items.length">
+        <h3>{{ group.title }}</h3>
+        <p v-for="row in group.items" :key="row.id" class="formula">
+          <b>{{ row.id }}</b>{{ expression(row, group.rows) }}
+        </p>
+      </template>
+    </template>
+    <template #actions>
+      <button autofocus @click="w.cancel">取消</button>
+      <button class="primary danger" :disabled="w.locked" @click="w.apply">确认删除</button>
+    </template>
+  </Modal>
+  <section v-else-if="w.edit && !w.deleting && w.type" class="relation-editor panel" aria-label="关系编辑">
     <header class="row">
       <h2>{{ verbs[w.edit.action] }} {{ partial.id }}</h2>
       <strong>{{ expression(partial, w.table.rows) }}</strong>
       <span class="pending push">未确认，不随草稿保存</span>
     </header>
     <div ref="body" class="editor-body">
-      <template v-if="w.edit.action !== 'delete'">
-        <div class="row kinds" role="group" aria-label="关系类型">
-          <button v-for="t in w.alternatives" :key="t.code" :aria-pressed="w.type.code === t.code"
-                  :disabled="w.locked" :title="t.description" @click="w.changeType(t.code)">
-            {{ t.name }}
+      <div class="row kinds" role="group" aria-label="关系类型">
+        <button v-for="t in w.alternatives" :key="t.code" :aria-pressed="w.type.code === t.code"
+                :disabled="w.locked" :title="t.description" @click="w.changeType(t.code)">
+          {{ t.name }}
+        </button>
+        <span class="meaning" :title="w.type.description">{{ w.type.description }}</span>
+        <button v-if="w.reversible" class="push"
+                :disabled="w.locked" @click="w.setArgs([...args].reverse())">
+          <ArrowLeftRight />调换方向
+        </button>
+        <button v-if="mayAdd" class="push" :disabled="w.locked || args.includes(null)"
+                @click="w.setArgs([...args, null])"><Plus />添加成员</button>
+      </div>
+      <div class="arguments">
+        <div v-for="({ name, arg, text }, i) in options" :key="i" class="argument row">
+          <button class="slot" :aria-label="'参数 ' + (i + 1)" :aria-pressed="w.position === i"
+                  :title="text || '选取' + name" :disabled="w.locked" @click="w.targetPosition(i)">
+            <span>{{ name }}</span>
+            <b>{{ arg?.id }}</b>
+            <span class="description">{{ text || '点击命题或关系' }}</span>
           </button>
-          <span class="meaning" :title="w.type.description">{{ w.type.description }}</span>
-          <button v-if="w.reversible" class="push"
-                  :disabled="w.locked" @click="w.setArgs([...args].reverse())">
-            <ArrowLeftRight />调换方向
-          </button>
-          <button v-if="mayAdd" class="push" :disabled="w.locked || args.includes(null)"
-                  @click="w.setArgs([...args, null])"><Plus />添加成员</button>
+          <button v-if="arg || args.length > w.type.min" class="icon" :aria-label="'移除参数 ' + (i + 1)"
+                  :disabled="w.locked" @click="remove(i)"><X /></button>
         </div>
-        <div class="arguments">
-          <div v-for="({ name, arg, text }, i) in options" :key="i" class="argument row">
-            <button class="slot" :aria-label="'参数 ' + (i + 1)" :aria-pressed="w.position === i"
-                    :title="text || '选取' + name" :disabled="w.locked" @click="w.targetPosition(i)">
-              <span>{{ name }}</span>
-              <b>{{ arg?.id }}</b>
-              <span class="description">{{ text || '点击命题或关系' }}</span>
-            </button>
-            <button v-if="arg || args.length > w.type.min" class="icon" :aria-label="'移除参数 ' + (i + 1)"
-                    :disabled="w.locked" @click="remove(i)"><X /></button>
-          </div>
-        </div>
-      </template>
+      </div>
       <div aria-live="polite">
         <p v-if="w.hint" class="problem">{{ w.hint }}</p>
         <template v-if="w.diagnostics.length">
@@ -107,7 +122,7 @@ const effects = computed(() => {
       <p v-else-if="w.position >= 0">请选取{{ options[w.position].name }}</p>
       <p v-else-if="w.preview && !w.preview.cascaded.length && !w.preview.review.length">不影响其他关系</p>
       <button class="push" title="Esc" @click="w.cancel">取消</button>
-      <button class="primary" title="Enter" :class="{ danger: w.edit.action === 'delete' }"
+      <button class="primary" title="Enter"
               :disabled="w.locked || w.checking || !w.preview || !!w.diagnostics.length"
               @click="w.apply"><Check />确认{{ verbs[w.edit.action] }}</button>
     </footer>
@@ -141,6 +156,8 @@ footer .primary { min-height: 32px }
 .problem button { display: inline-flex; text-decoration: underline }
 .impact { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px }
 .impact button { text-align: left; overflow-wrap: anywhere; white-space: normal; padding: 0 4px; min-height: 26px }
+.formula { display: flex; align-items: baseline; gap: 10px; overflow-wrap: anywhere; font: 15px/1.55 Consolas, monospace }
+.formula b { flex: none; color: var(--ink) }
 .danger { background: #a33222; border-color: #a33222 }
 .danger:enabled:hover { background: #892719 }
 @container (max-width: 475px) {
