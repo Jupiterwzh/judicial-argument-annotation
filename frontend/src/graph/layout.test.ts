@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest'
+import { layout, type GraphInput } from './layout'
+import type { Row } from '../core/relations'
+
+const types: GraphInput['types'] = [
+  { code: 'S', symbol: 'support' },
+  { code: 'A', symbol: 'attack' },
+  { code: 'M', symbol: 'match' },
+  { code: 'J', symbol: 'joint' },
+  { code: 'I', symbol: 'identity' },
+]
+
+function input(count: number, ...expressions: string[]): GraphInput {
+  const propositions = Array.from({ length: count }, (_, i) => 'P' + (i + 1))
+  const rows = expressions.map((line, i): Row => {
+    const [type, ...args] = line.split(' ')
+    return { type, id: 'R' + (i + 1), args: args.map(id => ({ kind: id.startsWith('P') ? 'P' : 'R', id })) }
+  })
+  return { propositions, rows, types }
+}
+
+describe('论证图', () => {
+  it('劳务合同案保留两个独立图和孤立的 P1，组合匹配共用加号，支持从一般判断引出', () => {
+    const { groups, nodes, links } = layout(input(13,
+      'J P4 P5', 'M R1 P2', 'S R2 P6', 'S P7 P8', 'J P8 P6', 'M R5 P3', 'S R6 P9',
+      'S P10 P12', 'A P11 P10', 'S P11 P13'))
+    expect(groups).toHaveLength(2)
+    expect(groups[0]).toEqual(expect.arrayContaining(['P2', 'P9']))
+    expect(groups[1]).toEqual(expect.arrayContaining(['P10', 'P13']))
+    expect(groups.flat()).not.toContain('P1')
+    expect(nodes).toHaveLength(21)
+    expect(nodes.find(n => n.id === 'P1')?.label).toBe('P1')
+    expect(nodes.find(n => n.id === 'R1')?.refs.map(ref => ref.id)).toEqual(['R1', 'R2'])
+    expect(links).toHaveLength(18)
+    expect(links.map(l => l.from + (l.arrow ? '→' : '—') + l.to)).toEqual([
+      'P4—R1', 'P5—R1', 'R1→P2', 'P2—R3', 'R3→P6', 'P7—R4', 'R4→P8', 'P8—R5', 'P6—R5',
+      'R5→P3', 'P3—R7', 'R7→P9', 'P10—R8', 'R8→P12', 'P11—R9', 'R9→P10', 'P11—R10', 'R10→P13',
+    ])
+    for (const a of nodes) {
+      for (const b of nodes) {
+        if (a === b) continue
+        expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 ||
+          Math.abs(a.y - b.y) >= (a.height + b.height) / 2).toBe(true)
+      }
+    }
+  })
+
+  it('同一关系传递合框，反对指向支持的实心圆，表顺序不影响引用', () => {
+    const { nodes, links } = layout(input(5, 'A P5 R2', 'S P1 P2', 'I P5 P4', 'I P3 P4'))
+    expect(nodes).toHaveLength(5)
+    const box = nodes.find(n => n.id === 'P3')!
+    expect(box.label).toBe('P3/P4/P5')
+    expect(box.refs.map(ref => ref.id)).toEqual(['P3', 'P4', 'P5', 'R3', 'R4'])
+    expect(nodes.find(n => n.id === 'R1')?.shape).toBe('hollow')
+    expect(nodes.find(n => n.id === 'R2')?.shape).toBe('solid')
+    expect(links[0]).toMatchObject({ from: 'P3', to: 'R1' })
+    expect(links[1]).toMatchObject({ from: 'R1', to: 'R2', arrow: true })
+  })
+
+  it('多个匹配组合时增加独立加号，保留内层匹配的箭头', () => {
+    const { nodes, links } = layout(input(5, 'M P1 P2', 'M P3 P4', 'J R1 R2', 'S R3 P5'))
+    expect(nodes.filter(n => n.shape === 'plus').map(n => n.id)).toEqual(['R1', 'R2', 'R3'])
+    expect(links.filter(l => l.arrow).map(l => l.to)).toEqual(['P2', 'P4', 'P5'])
+    expect(links.filter(l => l.to === 'R3').map(l => l.from)).toEqual(['R1', 'R2'])
+    expect(links.find(l => l.to === 'R4')?.from).toBe('R3')
+  })
+
+  it('仅有同一关系也算独立图，按传入的图示定义解释新增类型', () => {
+    const data = input(3, 'EQ P1 P2')
+    data.types = [{ code: 'EQ', symbol: 'identity' }]
+    expect(layout(data).groups).toEqual([['P1']])
+    expect(layout(input(3)).groups).toEqual([])
+    expect(() => layout(input(2, 'EQ P1 P2'))).toThrow('缺少 EQ 的图示定义')
+  })
+})
