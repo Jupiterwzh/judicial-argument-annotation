@@ -5,6 +5,7 @@ import type { Item, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
 import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
+import { useLabelStyles } from './labelStyle'
 
 const { w, locked, tool } = defineProps<{ w: Workbench; locked: boolean; tool: 'split' | 'select' }>()
 const emit = defineEmits<{
@@ -15,6 +16,7 @@ const emit = defineEmits<{
   toast: [message: string]
 }>()
 const source = ref<HTMLElement>()
+const labelStyles = useLabelStyles(w)
 const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
@@ -241,7 +243,7 @@ onUnmounted(() => events.abort())
           <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
                :class="{ full, adjusting: preview, splitting, splittable: cut, rejected: drawing !== undefined && invalidSelection }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
-            :data-start="part.start" :data-id="part.item?.id" :data-type="part.item?.labels[0]"
+            :data-start="part.start" :data-id="part.item?.id" :style="part.item && labelStyles.get(part.item.label)"
             :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
             :class="{ inside: part.active, selected: !preview && part.item?.id === w.selectedId }"
             @pointermove="aim($event, part.item)" @click="click($event, part.item)">{{ part.text }}</span></div>

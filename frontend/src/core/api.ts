@@ -17,6 +17,7 @@ export interface Draft {
 export interface Label {
   code: string
   name: string
+  description: string
   parent: string | null
   terminal: boolean
   proposition: boolean

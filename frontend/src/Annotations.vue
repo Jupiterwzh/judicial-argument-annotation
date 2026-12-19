@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { ChevronDown, ChevronRight, CircleCheck, ClipboardList, Tags, Trash2, X } from '@lucide/vue'
 import type { Workbench } from './core'
 import ToolButton from './ToolButton.vue'
+import { useLabelStyles } from './labelStyle'
 
 const { w, locked, disableSelection } = defineProps<{ w: Workbench; locked: boolean; disableSelection: boolean }>()
 const emit = defineEmits<{ locate: [id: string | null] }>()
@@ -21,7 +22,8 @@ const problems = computed(() => {
   const items = w.items.filter(item => messages.has(item.id))
   return { global, messages, items, onlyLabels: items.every(item => !item.complete) }
 })
-const palette = computed(() => [null, ...active.value?.labels ?? []]
+const labelStyles = useLabelStyles(w)
+const palette = computed(() => [null, ...active.value?.labels ?? w.labels.map(label => label.code)]
   .map(parent => w.labels.filter(label => label.parent === parent)).filter(group => group.length))
 const labels = computed(() => new Map(w.labels.map(label => [label.code, label.name])))
 const list = ref<HTMLElement>()
@@ -78,7 +80,7 @@ function label(code: string) {
         <strong>还没有标注</strong>
         <span>在裁判理由中划选文字，再为片段选择标签</span>
       </div>
-      <article v-for="item in w.items" :key="item.id" :data-id="item.id" :data-type="item.labels[0]"
+      <article v-for="item in w.items" :key="item.id" :data-id="item.id" :style="labelStyles.get(item.label)"
                :class="{ selected: item === active }">
         <button class="entry" :aria-pressed="item === active" :disabled="disableSelection" @click="emit('locate', item.id)">
           <span class="row">
@@ -110,14 +112,15 @@ function label(code: string) {
         <template v-for="(group, index) in palette" :key="index">
           <div class="level" v-if="index">
             {{ labels.get(group[0].parent!) }}的子类型
-            <span v-if="!active?.labels[index]">{{ w.labels.find(l => l.code === group[0].parent)?.terminal ? '（可选）' : '（必选）' }}</span>
+            <span v-if="active && !active.labels[index]">{{ w.labels.find(l => l.code === group[0].parent)?.terminal ? '（可选）' : '（必选）' }}</span>
           </div>
           <div class="choices">
-            <button v-for="entry in group" :key="entry.code" :data-type="index ? active?.labels[0] : entry.code"
-                    :disabled="!active || locked" :aria-pressed="active?.labels.includes(entry.code) ?? false"
-                    @click="label(entry.code)">
+            <ToolButton v-for="entry in group" :key="entry.code" :style="labelStyles.get(entry.code)"
+                        :label="entry.code + ' ' + entry.name" :hint="entry.description"
+                        :explain-on-click="!active" :disabled="locked && !!active"
+                        :aria-pressed="active?.labels.includes(entry.code)" @click="label(entry.code)">
               <b>{{ entry.code }}</b>{{ entry.name }}
-            </button>
+            </ToolButton>
           </div>
         </template>
       </div>

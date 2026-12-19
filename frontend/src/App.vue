@@ -40,7 +40,7 @@ const editBlock = computed(() => {
 const writeBlock = computed(() => editBlock.value || navigationBlock.value)
 const blocked = computed(() => !!editBlock.value)
 const current = computed(() => w.documents.findIndex(d => d.id === w.doc?.id))
-const modal = ref<'guide' | 'submit' | 'withdraw' | 'documents' | 'reload'>()
+const modal = ref<'help' | 'submit' | 'withdraw' | 'documents' | 'reload'>()
 const ratio = ref(62)
 const workspace = ref<HTMLElement>()
 const documentKey = 'annotation.currentDocument'
@@ -49,11 +49,11 @@ const status = computed(() => w.submitted && !w.busy && !w.error ? '已提交' :
   autosaving: '自动保存中', autosaved: '已自动保存', autosaveFailed: '自动保存失败',
   submitting: '提交中', withdrawing: '撤回中', dirty: '未保存',
 })[w.status])
-const titles = { guide: '标注指南', submit: '提交标注', withdraw: '撤回提交',
+const titles = { help: '命题标注工作台使用帮助', submit: '提交标注', withdraw: '撤回提交',
   documents: '切换文书', reload: '加载最新版本' }
 
 // 从首次未保存的改动开始计时，连续编辑不会重新计时。
-watch(() => w.dirty && !w.busy && !w.submitted && !w.conflict && (!modal.value || modal.value === 'guide'),
+watch(() => w.dirty && !w.busy && !w.submitted && !w.conflict && (!modal.value || modal.value === 'help'),
   (pending, _, onCleanup) => {
     if (!pending) return
     const timer = window.setTimeout(() => w.autosave(), 30_000)
@@ -167,7 +167,7 @@ onUnmounted(() => {
   <header class="mast row">
     <img src="/mark.svg" alt="" width="34" height="34">
     <strong>法律论证标注</strong><i class="divider" /><span class="stage">命题标注</span>
-    <button class="push" @click="modal = 'guide'"><BookOpen />标注指南</button>
+    <button class="push" @click="modal = 'help'"><BookOpen />帮助</button>
     <i class="divider" /><span class="user row"><UserRound />演示标注者</span>
   </header>
   <template v-if="w.doc">
@@ -246,17 +246,19 @@ onUnmounted(() => {
         <Check v-if="doc.id === w.doc?.id" />{{ doc.title }}<span class="push">{{ doc.submitted ? '已提交' : '未提交' }}</span>
       </button>
     </template>
-    <template v-else-if="modal === 'guide'">
-      <h3>划分片段</h3>
-      <p>先按句号分句，再看逗号和分号。引文保持完整。性质相同、没有明显支持或反对关系的连续子句可合并。过渡语跟随后一片段。</p>
-      <p>在选择模式下，拖动划选文字可新增标注。点击原文高亮或列表条目选中片段，拖动两端调整范围，按 Delete 删除，按 Esc 取消选中。</p>
-      <p>点击工具栏的剪刀，再点击高亮片段内的分界处，即可拆成两段并保留标签。可连续拆分，按 Esc 返回选择模式。需要合为一段时，可删除原片段后重新划选。</p>
-      <h3>判断性质</h3>
-      <p>个别判断针对本案，一般判断适用于同类情形。事实判断描述事实或经验，规范判断表达规则、权利义务或法律评价。</p>
-      <p>个别规范判断中，仅合同条款及其规范性解释细分为 SM-C。一般规范判断须按原文明示的来源选择子类型。争议焦点与非论证成分不计入命题序号。</p>
-      <h3>核对与保存</h3>
-      <p>调整裁判理由范围时，可在全文中分别拖动起点和终点。应用前请确认范围覆盖所有已有片段。拖动工作区分隔线可调整阅读宽度。</p>
-      <p>有改动时每 30 秒自动保存草稿。可用 Ctrl+S 立即保存，Ctrl+Z 撤销，Ctrl+Y 重做。点击列表上方的待补全数量可逐条定位。提交前请自行核对是否漏标。</p>
+    <template v-else-if="modal === 'help'">
+      <h3>划选和定位</h3>
+      <p>在裁判理由中拖动鼠标，松开后新增一条标注。勾选“显示全文”可查看上下文，灰色文字不在可标注范围内。划选越界或与已有片段重叠时，选区会变红。</p>
+      <p>点击高亮片段或列表条目可在两侧定位。点击空白处或按 Esc 取消选中。</p>
+      <h3>查看和选择标签</h3>
+      <p>悬停在标签上或用 Tab 聚焦可查看说明。未选中片段时，点击标签也能查看说明，按 Esc 关闭。</p>
+      <p>选中片段后，点击标签即可标注。若出现必选子类型，请继续选择。改选上一级会清除原有的下级选择。</p>
+      <h3>修改片段和范围</h3>
+      <p>拖动选中片段的左边缘或右边缘修改起止位置。点击剪刀后，在片段内的字符之间点击，可连续拆分并保留标签。按 Esc 退出拆分模式。</p>
+      <p>按 Delete 删除选中的片段。用 Ctrl+Z 撤销，Ctrl+Y 重做。</p>
+      <p>点击“调整裁判理由范围”，拖动起点或终点。范围必须覆盖所有标注。“还原”恢复进入调整时的范围，“应用范围”确认改动。</p>
+      <h3>保存和提交</h3>
+      <p>有改动时每 30 秒自动保存草稿，也可按 Ctrl+S 立即保存。点击列表上方的待补全数量逐条核对。确认没有漏标后提交，提交后只读，允许撤回时可撤回再修改。</p>
     </template>
     <p v-else-if="modal === 'submit'">确认提交《{{ w.doc?.title }}》的 {{ w.items.length }} 条标注？提交后内容只读，阶段结束后无法撤回。</p>
     <p v-else-if="modal === 'withdraw'">撤回后可继续编辑。修改完成后请重新提交。</p>

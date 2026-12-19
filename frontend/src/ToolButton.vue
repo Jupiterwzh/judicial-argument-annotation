@@ -9,6 +9,7 @@ const props = defineProps<{
   label: string
   hint: string
   shortcut?: string
+  explainOnClick?: boolean
   disabledReason?: string
 }>()
 const emit = defineEmits<{ click: [] }>()
@@ -18,8 +19,10 @@ const tip = ref<HTMLElement>()
 const visible = ref(false)
 let timer: number | undefined
 let events: AbortController | undefined
+let pinned = false
 
 function hide() {
+  pinned = false
   window.clearTimeout(timer)
   visible.value = false
   events?.abort()
@@ -43,7 +46,18 @@ function show(delay: number) {
   dismissTip = hide
   events = new AbortController()
   const options = { signal: events.signal, capture: true }
-  window.addEventListener('scroll', hide, options)
+  window.addEventListener('scroll', () => {
+    // 聚焦或悬停触发的自动滚动可能在提示开始计时后才送达。
+    const anchor = button.value
+    if (anchor?.matches(':hover, :focus-visible')) {
+      const rect = anchor.getBoundingClientRect()
+      if (anchor.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
+        position()
+        return
+      }
+    }
+    hide()
+  }, options)
   window.addEventListener('resize', hide, options)
   window.addEventListener('blur', hide, options)
   window.addEventListener('pointerdown', hide, options)
@@ -63,6 +77,11 @@ function hover(event: PointerEvent) {
 
 function activate() {
   hide()
+  if (props.explainOnClick) {
+    show(0)
+    pinned = true
+    return
+  }
   if (!props.disabledReason) emit('click')
 }
 
@@ -73,7 +92,7 @@ onBeforeUnmount(hide)
 <template>
   <button ref="button" type="button" :aria-label="label" :aria-disabled="!!disabledReason"
           :aria-describedby="visible ? id : undefined"
-          @pointerenter="hover" @pointerleave="hide"
+          @pointerenter="hover" @pointerleave="!pinned && hide()"
           @focus="button?.matches(':focus-visible') && show(0)" @blur="hide" @click="activate">
     <slot />
     <Teleport v-if="visible" to="body">

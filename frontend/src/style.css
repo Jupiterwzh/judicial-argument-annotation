@@ -183,12 +183,6 @@ article .pending { white-space: normal }
 .choices button[aria-pressed=true] { background: var(--tint); border-color: var(--tag); color: var(--tag) }
 .choices button[aria-pressed=true] b { color: white; background: var(--tag) }
 .choices b { color: var(--tag); background: var(--tint); font-size: 12px; line-height: 24px; min-width: 39px; border-radius: 4px }
-[data-type=SF] { --tag: #2064b6; --tint: #e0eefe }
-[data-type=GF] { --tag: #05765e; --tint: #d9f3eb }
-[data-type=SM] { --tag: #7650ae; --tint: #efe8ff }
-[data-type=GM] { --tag: #aa4f1c; --tint: #ffe8d9 }
-[data-type=IS] { --tag: #a94270; --tint: #fce4ef }
-[data-type=Non] { --tag: #576879; --tint: #e9eef3 }
 dialog { width: min(540px,94vw); border: 0; padding: 0; border-radius: 12px; color: inherit; box-shadow: 0 20px 70px #0d263338 }
 dialog::backdrop { background: #12273c70 }
 .modal { display: flex; flex-direction: column; max-height: 86dvh }

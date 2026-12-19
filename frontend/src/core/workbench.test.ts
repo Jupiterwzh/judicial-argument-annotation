@@ -3,7 +3,7 @@ import { useWorkbench } from './index'
 import type { DocumentCopy, Label } from './index'
 
 function label(code: string, parent: string | null = null, terminal = true, proposition = true): Label {
-  return { code, name: code, parent, terminal, proposition, individual: null, normative: null }
+  return { code, name: code, description: code, parent, terminal, proposition, individual: null, normative: null }
 }
 
 const copy: DocumentCopy = {

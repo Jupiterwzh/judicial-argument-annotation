@@ -104,6 +104,79 @@ async function save(page: Page) {
   return (await response).status()
 }
 
+test('帮助独立于标签规范，速览支持悬停、点击和键盘，选中后正常标注', async ({ page, sample }) => {
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  await button(page, '帮助').click()
+  const help = page.getByRole('dialog', { name: '命题标注工作台使用帮助' })
+  await expect(help).toContainText('Ctrl+S')
+  await expect(help).not.toContainText('SM-C')
+  await page.keyboard.press('Escape')
+  const tip = page.getByRole('tooltip')
+  const labels = sample[0].labels
+  const options = page.locator('.choices button')
+  await expect(options).toHaveCount(labels.length)
+  await button(page, '标签速览').focus()
+  await page.keyboard.press('Tab')
+  await expect(tip).toContainText(labels.find(label => !label.parent)!.description)
+  await page.keyboard.press('Escape')
+  for (const entry of labels) {
+    const choice = button(page, entry.code + ' ' + entry.name)
+    await choice.hover()
+    await expect(tip).toContainText(entry.description)
+    await expect(tip).toBeInViewport({ ratio: 1 })
+  }
+  const child = button(page, 'GM-L 法律条文')
+  await child.click()
+  await page.mouse.move(10, 100)
+  await expect(tip).toContainText('司法解释')
+  await page.keyboard.press('Escape')
+  await expect(tip).toHaveCount(0)
+  await expect(page.locator('article')).toHaveCount(0)
+  await expect(button(page, '撤销')).toBeDisabled()
+  await draw(page, '依法成立的合同，自成立时生效。')
+  await button(page, /一般规范判断/).click()
+  await child.hover()
+  await expect(tip).toContainText('司法解释')
+  await child.click()
+  await expect(tip).toHaveCount(0)
+  await expect(page.locator('article')).toContainText('GM-L')
+  const color = await child.evaluate(el => getComputedStyle(el).getPropertyValue('--tag'))
+  for (const selector of ['article', '#source [data-id]']) {
+    expect(await page.locator(selector).evaluate(el => getComputedStyle(el).getPropertyValue('--tag'))).toBe(color)
+  }
+  expect(await save(page)).toBe(200)
+})
+
+test('动态加载新增标签树，前端按配置处理三级路径、配色和编号', async ({ page, sample }) => {
+  const root = { code: 'T', name: '新增类型', description: '测试用新类型', terminal: false, parent: null,
+    proposition: true, individual: true, normative: false }
+  const child = { ...root, code: 'T2', name: '子级', parent: 'T' }
+  const leaf = { ...child, code: 'T3', name: '末级', parent: 'T2', terminal: true, description: '测试用末级说明' }
+  const extra = { ...root, code: 'NT', name: '附注', terminal: true, proposition: false, individual: null, normative: null }
+  await page.route('**/api/documents/' + sample[0].id, route =>
+    route.fulfill({ json: { ...sample[0], labels: [leaf, child, root, extra] } }))
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  await draw(page, '依法成立的合同，自成立时生效。')
+  await button(page, 'T 新增类型').click()
+  await button(page, 'T2 子级').click()
+  await expect(page.locator('article')).toContainText('请补全标签')
+  const third = button(page, 'T3 末级')
+  await third.hover()
+  await expect(page.getByRole('tooltip')).toContainText(leaf.description)
+  await third.click()
+  await expect(page.locator('.validation')).toHaveText('满足提交条件')
+  const mark = page.locator('#source [data-id]')
+  await expect(mark).toHaveAttribute('data-number', 'P1')
+  const color = () => mark.evaluate(el => getComputedStyle(el).getPropertyValue('--tag'))
+  const first = await color()
+  await button(page, 'NT 附注').click()
+  await expect(mark).toHaveAttribute('data-number', 'NT')
+  expect(await color()).not.toBe(first)
+  await expect(third).toHaveCount(0)
+})
+
 test('鼠标划选、标签补全、刷新恢复、提交后只读及撤回重交', async ({ page, sample }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
