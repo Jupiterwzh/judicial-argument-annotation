@@ -61,6 +61,119 @@ function matchingCopy(): RelationCopy {
   }
 }
 
+const joint: Ref = { kind: 'R', id: inner.id }
+const match: Ref = { kind: 'R', id: outer.id }
+const identity: Ref = { kind: 'R', id: 'R3' }
+const c: Ref = { kind: 'P', id: 'P3' }
+
+function sharedCopy(): RelationCopy {
+  const doc = matchingCopy()
+  const type = doc.types[1]
+  const slot = { ...type.slots[0], relations: [] }
+  doc.items.push({ id: c.id, start: 2, end: 3, text: '丙', labels: [a.id] })
+  doc.rows = [...doc.rows, { id: identity.id, type: 'same', args: [a, b] }]
+  return {
+    ...doc, text: '甲乙丙', range: { start: 0, end: 3 }, nextNumber: 4,
+    types: [
+      { ...type, symbol: 'support', code: 'reason', homogeneous: false, ordered: true,
+        slots: [{ ...slot, relations: ['X', 'Y'] }, slot] },
+      { ...type, symbol: 'joint', code: 'X', ordered: false },
+      { ...type, symbol: 'identity', code: 'same', ordered: false, slots: [slot] },
+      { ...doc.types[0], code: 'Y', symbol: 'match' },
+    ],
+  }
+}
+
+it('按落点引用合框中的命题，调向后仍可在原槽位切换并使旧预览失效', async () => {
+  const { w, fetch } = await setup(sharedCopy())
+  w.connect(c, b, { to: [a, b, identity] })
+  expect(w.edit?.partial.args).toEqual([c, b])
+  expect(w.endpointChoices).toEqual([[], [a, b]])
+  w.setArgs([b, c])
+  await tick()
+  expect(w.preview).toBeDefined()
+  w.chooseEndpoint(0, a)
+  expect(w.preview).toBeUndefined()
+  expect(w.edit?.partial.args).toEqual([a, c])
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body)).edit.row.args).toEqual([a, c])
+  w.cancel()
+  w.start('add', [a, c])
+  expect(w.endpointChoices).toEqual([])
+})
+
+it('仅在绑定版本有相应参数位置时允许从合框切换到同一关系', async () => {
+  const doc = sharedCopy()
+  doc.types[0].slots[0].relations.push('same')
+  const { w } = await setup(doc)
+  w.connect(c, a, { to: [a, b, identity] })
+  expect(w.endpointChoices[1]).toEqual([a, b, identity])
+  w.chooseEndpoint(1, identity)
+  expect(w.edit?.partial.args).toEqual([identity, c])
+})
+
+it('连续点选命题也可切换经多条同一关系合框的原文', async () => {
+  const doc = sharedCopy()
+  const d: Ref = { kind: 'P', id: 'P4' }
+  doc.items.push({ ...doc.items[0], id: d.id, start: 3, end: 4 })
+  doc.rows.push({ id: 'R4', type: 'same', args: [d, b] })
+  doc.nextNumber++
+  const { w } = await setup(doc)
+  w.pick(c)
+  w.pick(d)
+  expect(w.edit?.partial.args).toEqual([c, d])
+  expect(w.endpointChoices[1]).toEqual([a, b, d])
+})
+
+it('共用符号存在多个可行引用时保留空位，明确选取后才请求完整预览', async () => {
+  const { w, fetch } = await setup(sharedCopy())
+  w.connect(c, joint, { to: [joint, match] })
+  await tick()
+  expect(w.edit?.partial.args).toEqual([null, c])
+  expect(w.choices).toEqual([joint, match])
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith('preview'))).toBe(false)
+  w.apply()
+  expect(w.dirty).toBe(false)
+  w.targetPosition(1)
+  w.pick(a)
+  expect(w.edit?.partial.args).toEqual([null, a])
+  expect(w.choices).toEqual([joint, match])
+  w.chooseEndpoint(0, match)
+  expect(w.edit?.partial.args).toEqual([match, a])
+  await tick()
+  expect(w.preview).toBeDefined()
+})
+
+it('跨类型筛选引用，不能只按首个类型擅自选定共用符号的对象', async () => {
+  const doc = sharedCopy()
+  const support = doc.types[0]
+  support.slots[0].relations = ['X']
+  doc.types.push({ ...support, code: 'other', slots: [support.slots[1], { ...support.slots[0], relations: ['Y'] }] })
+  const { w } = await setup(doc)
+  w.connect(joint, c, { from: [joint, match] })
+  expect(w.alternatives.map(t => t.code)).toEqual(['reason', 'other'])
+  expect(w.edit?.partial.args).toEqual([null, c])
+  w.pick(match)
+  expect(w.edit?.partial).toMatchObject({ type: 'other', args: [c, match] })
+  w.cancel()
+  w.connect(joint, c, { from: [joint, match] })
+  w.changeType('other')
+  expect(w.edit?.partial).toMatchObject({ type: 'other', args: [c, match] })
+})
+
+it('联立两端后只剩唯一合法配对就直接预填，无可用配对则在画布说明', async () => {
+  const doc = sharedCopy()
+  const other: Ref = { kind: 'R', id: 'R4' }
+  doc.rows.push({ ...outer, id: other.id })
+  doc.nextNumber++
+  const { w } = await setup(doc)
+  w.connect(joint, identity, { from: [joint, match], to: [identity, other] })
+  expect(w.edit?.partial).toMatchObject({ type: 'X', args: [match, other] })
+  w.cancel()
+  w.connect(joint, identity, { from: [joint, match] })
+  expect(w.edit).toBeUndefined()
+  expect(w.hint).toContain('没有关系类型')
+})
+
 it('先选一般判断再点个别判断会按参数约束换位，切换类型保留所选对象', async () => {
   const { w } = await setup(matchingCopy())
   w.pick(b)

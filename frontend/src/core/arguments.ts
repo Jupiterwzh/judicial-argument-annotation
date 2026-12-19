@@ -4,6 +4,11 @@ import type { PartialRow, Ref, RelationType, Row } from './relations'
 
 type Args = PartialRow['args']
 
+export interface EndpointOptions {
+  from?: Ref[]
+  to?: Ref[]
+}
+
 export function slotAt(type: RelationType, position: number) {
   return type.slots[Math.min(position, type.slots.length - 1)]
 }
@@ -29,7 +34,6 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
   const parents = new Map<string, Ref[]>()
   for (const row of rows) {
     for (const arg of row.args) {
-      if (arg.kind !== 'R') continue
       if (!parents.has(arg.id)) parents.set(arg.id, [])
       parents.get(arg.id)!.push({ kind: 'R', id: row.id })
     }
@@ -74,6 +78,49 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     }
     if (filled.every(item => place(item, new Set()))) return next
   }
+
+  // 先在所有可用类型中配对，再按第一个可行方向排布。共用图元的首项不代表用户选择。
+  function connection(types: RelationType[], input: Args, groups: Ref[][]) {
+    const ends = groups.map((group, i) => ({ group, options: input[i] ? [input[i]] : group }))
+      .filter(end => end.options.length)
+    if (ends.length !== 2) return
+    const [from, to] = ends
+    const usable = [new Set<Ref>(), new Set<Ref>()]
+    const applicable = new Set<RelationType>()
+    let order: number[] | undefined
+    for (const type of types) {
+      for (const a of from.options) {
+        for (const b of to.options) {
+          const args = arrange(type, [a, b])
+          if (!args) continue
+          order ??= args.map(arg => arg === a ? 0 : arg === b ? 1 : -1)
+          applicable.add(type)
+          usable[0].add(a)
+          usable[1].add(b)
+        }
+      }
+    }
+    if (!order) return
+    const args = order.map(i => usable[i]?.size === 1 ? [...usable[i]][0] : null)
+    return { args, groups: order.map(i => ends[i]?.group ?? []), types: [...applicable] }
+  }
+
+  function sameBox(item: Ref, types: RelationType[]) {
+    if (item.kind !== 'P' || !parents.has(item.id)) return [item]
+    const identities = new Set(types.filter(t => t.symbol === 'identity').map(t => t.code))
+    const ids = new Set([item.id])
+    const shared = new Map<string, Ref>()
+    for (const id of ids) {
+      for (const ref of parents.get(id) ?? []) {
+        const row = byId.get(ref.id)!
+        if (shared.has(ref.id) || !identities.has(row.type)) continue
+        shared.set(ref.id, ref)
+        for (const arg of row.args) ids.add(arg.id)
+      }
+    }
+    return shared.size ? [...objects.filter(p => ids.has(p.id)), ...shared.values()] : [item]
+  }
+
   function available(id: string) {
     if (!byId.has(id)) return objects
     const blocked = new Set([id])
@@ -82,5 +129,5 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     }
     return objects.filter(item => !blocked.has(item.id))
   }
-  return { available, arrange }
+  return { available, arrange, connection, sameBox }
 }

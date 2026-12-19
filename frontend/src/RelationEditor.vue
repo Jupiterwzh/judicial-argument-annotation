@@ -22,7 +22,14 @@ const options = computed(() => args.value.map((arg, i) => {
   const row = arg?.kind === 'R' && w.table.rows.find(r => r.id === arg.id)
   const text = row ? expression(row, w.table.rows) : w.propositions.find(p => p.id === arg?.id)?.text
   const hint = row ? reading(row, w.table.rows, w.doc!.types) : text
-  return { name, arg, text, hint }
+  const choices = w.endpointChoices[i]?.map(item => {
+    const relation = item.kind === 'R' && w.table.rows.find(r => r.id === item.id)
+    return {
+      item, formula: relation && expression(relation),
+      title: relation ? reading(relation, w.table.rows, w.doc!.types) : w.propositions.find(p => p.id === item.id)?.text,
+    }
+  }) ?? []
+  return { name, arg, text, hint, choices }
 }))
 
 let observer: ResizeObserver | undefined
@@ -129,15 +136,25 @@ const effects = computed(() => {
                 @click="w.setArgs([...args, null])"><Plus />添加成员</button>
       </div>
       <div class="arguments">
-        <div v-for="({ name, arg, text, hint }, i) in options" :key="i" class="argument row">
-          <button class="slot" :aria-label="'参数 ' + (i + 1)" :aria-pressed="w.position === i"
-                  :title="hint || '选取' + name" :disabled="w.locked" @click="w.targetPosition(i)">
-            <span>{{ name }}</span>
-            <b>{{ arg?.id }}</b>
-            <span class="description">{{ text || '点击命题或关系' }}</span>
-          </button>
-          <button v-if="arg || args.length > w.type.min" class="icon" :aria-label="'移除参数 ' + (i + 1)"
-                  :disabled="w.locked" @click="remove(i)"><X /></button>
+        <div v-for="({ name, arg, text, hint, choices }, i) in options" :key="i">
+          <div class="argument row">
+            <button class="slot" :aria-label="'参数 ' + (i + 1)" :aria-pressed="w.position === i"
+                    :title="hint || '选取' + name" :disabled="w.locked" @click="w.targetPosition(i)">
+              <span>{{ name }}</span>
+              <b>{{ arg?.id }}</b>
+              <span class="description">{{ text || (choices.length ? '请选择要引用的关系' : '点击命题或关系') }}</span>
+            </button>
+            <button v-if="arg || args.length > w.type.min" class="icon" :aria-label="'移除参数 ' + (i + 1)"
+                    :disabled="w.locked" @click="remove(i)"><X /></button>
+          </div>
+          <div v-if="choices.length > 1" class="endpoints row" role="group" :aria-label="name + '可选对象'">
+            <span v-if="arg">{{ arg.kind === 'P' ? '同框' : '共用符号' }}</span>
+            <button v-for="{ item, formula, title } in choices" :key="item.id" :title="title"
+                    :aria-label="'选用 ' + item.id" :aria-pressed="arg?.id === item.id"
+                    :disabled="w.locked" @click="w.chooseEndpoint(i, item)">
+              {{ item.id }}<span v-if="formula && !arg">{{ formula }}</span>
+            </button>
+          </div>
         </div>
       </div>
       <div aria-live="polite">
@@ -199,6 +216,10 @@ header strong { overflow-wrap: anywhere; font: 600 15px/1.45 Consolas, monospace
 .slot b { color: var(--teal) }
 .slot[aria-pressed=true] { background: var(--soft); border-color: var(--teal) }
 .description { min-width: 0; text-overflow: ellipsis; overflow: hidden }
+.endpoints { flex-wrap: wrap; gap: 4px; color: var(--gray); font-size: 13px; margin-top: 4px }
+.endpoints button { min-height: 26px; max-width: 100%; padding-inline: 7px; color: var(--teal); border-color: var(--line) }
+.endpoints button[aria-pressed=true] { background: var(--soft); border-color: var(--teal); font-weight: 600 }
+.endpoints button span { font-family: Consolas, monospace; white-space: normal; overflow-wrap: anywhere }
 .icon { position: absolute; right: 1px; color: var(--gray); width: 25px }
 .icon svg { width: 15px }
 footer { font-size: 13px; color: var(--gray); gap: 4px }

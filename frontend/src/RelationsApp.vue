@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BookOpen, Check, ChevronDown, CloudCheck, CloudOff, Files, GripVertical,
   Plus, Redo2, Save, Send, Undo2, UserRound, X } from '@lucide/vue'
 import { useRelations } from './core/useRelations'
+import type { EndpointOptions } from './core/arguments'
 import type { Ref } from './core/relations'
 import type { Point } from './graph/layout'
 import RelationBasis from './RelationBasis.vue'
@@ -47,8 +48,8 @@ function drag(event: PointerEvent, side: 'left' | 'right') {
   resize(side, side === 'left' ? percent : 100 - percent)
 }
 
-function connect(from: Ref, to: Ref, point: Point) {
-  w.start('add', [from, to])
+function connect(from: Ref, to: Ref, point: Point, options?: EndpointOptions) {
+  w.connect(from, to, options)
   if (w.edit) anchor.value = point
 }
 
@@ -244,7 +245,7 @@ onUnmounted(() => {
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
                        @select="pick" @connect="connect" @clear="clearSelection" />
         <div class="selection row" v-if="!w.edit && !w.locked && (w.selected?.kind === 'P' || w.hint)">
-          <span>{{ w.hint || '已选 ' + w.selected?.id + '，再选一个命题建立关系' }}</span>
+          <span role="status">{{ w.hint || '已选 ' + w.selected?.id + '，再选一个命题建立关系' }}</span>
           <button class="push" @click="w.select(null)">取消选中<X /></button>
         </div>
         <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :board="board!" :anchor="anchor" />
@@ -276,7 +277,8 @@ onUnmounted(() => {
     </template>
     <template v-else-if="modal === 'help'">
       <h3>从命题终版建立关系</h3>
-      <p>本次演示使用独立的只读命题终版。在列表、原文或图上依次点选两个命题，也可以在图上拖出连线。核对关系类型和方向后按 Enter 确认。点击已填位置后可重新选取。合框中的命题仍按各自的编号选取。</p>
+      <p>本次演示使用独立的只读命题终版。在列表、原文或图上依次点选两个命题，也可以在图上拖出连线。核对关系类型和方向后按 Enter 确认。点击已填位置后可重新选取。</p>
+      <p>合框时从具体命题编号拖出，或拖到相应编号。可在新建浮窗中切换同框命题。一个符号代表多条可引用的关系时，在浮窗中选定要引用的关系。</p>
       <p>选中一条关系后，可在顶部工具栏添加成员、引用整条关系建立外层关系，或修改、删除。按 Delete 或点击关系列表的垃圾桶也可删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
       <h3>关系类型</h3>
       <p v-for="t in w.doc?.types" :key="t.code"><strong>{{ t.code }} {{ t.name }}</strong>　{{ t.description }}</p>
