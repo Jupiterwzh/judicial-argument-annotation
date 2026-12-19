@@ -156,7 +156,6 @@ watch(() => w.edit, edit => {
   if (!edit || w.deleting) return
   const editor = panels.value?.querySelector<HTMLElement>('.relation-editor')
   if (w.position < 0) editor?.focus({ preventScroll: true })
-  if (edit.action === 'replace' && window.innerWidth <= 760) editor?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
 
 onMounted(() => {
@@ -332,7 +331,6 @@ onUnmounted(() => {
   .board { flex: none }
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
   .basis { order: 2; flex: none; height: 50dvh }
-  .relation-editor:not(.floating) { position: sticky; top: 0; z-index: 2; max-height: 38dvh }
   .case-title:not(.outline) { padding-inline: 0 }
 }
 </style>

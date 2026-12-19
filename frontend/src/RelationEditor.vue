@@ -10,7 +10,6 @@ import Modal from './Modal.vue'
 
 const { w, board, anchor } = defineProps<{ w: RelationWorkbench, board: HTMLElement, anchor?: Point }>()
 const verbs = { add: '新建', replace: '修改', delete: '删除' }
-const floating = computed(() => w.edit?.action === 'add')
 const panel = ref<HTMLElement>()
 const partial = computed(() => w.edit!.partial)
 const args = computed(() => partial.value.args)
@@ -48,7 +47,7 @@ function place() {
 }
 
 function startDrag(event: PointerEvent) {
-  if (!floating.value || !event.isPrimary || event.button !== 0) return
+  if (!event.isPrimary || event.button !== 0) return
   const rect = panel.value!.getBoundingClientRect()
   offset = { x: event.clientX - rect.left, y: event.clientY - rect.top }
   const handle = event.currentTarget as Element
@@ -62,11 +61,11 @@ function drag(event: PointerEvent) {
 }
 
 onMounted(() => {
-  if (!floating.value) return
+  if (!panel.value) return
   place()
   observer = new ResizeObserver(place)
   observer.observe(board)
-  observer.observe(panel.value!)
+  observer.observe(panel.value)
   window.addEventListener('resize', place)
 })
 
@@ -113,11 +112,10 @@ const effects = computed(() => {
       <button class="primary danger" :disabled="w.locked" @click="w.apply">确认删除</button>
     </template>
   </Modal>
-  <section v-else-if="w.edit && !w.deleting && w.type" ref="panel" class="relation-editor panel"
-           :class="{ floating }" aria-label="关系编辑">
-    <header class="row" :title="floating ? '拖动标题栏移动浮窗' : undefined"
+  <section v-else-if="w.edit && !w.deleting && w.type" ref="panel" class="relation-editor panel floating" aria-label="关系编辑">
+    <header class="row" title="拖动标题栏移动浮窗"
             @pointerdown="startDrag" @pointermove="drag">
-      <GripHorizontal v-if="floating" />
+      <GripHorizontal />
       <h2>{{ verbs[w.edit.action] }} {{ partial.id }}</h2>
       <strong>{{ expression(partial, w.table.rows) }}</strong>
     </header>
@@ -192,7 +190,7 @@ const effects = computed(() => {
 </template>
 
 <style scoped>
-.relation-editor { min-height: 0; flex: none; border-color: #84bbb4; max-height: 46%; container-type: inline-size }
+.relation-editor { min-height: 0; flex: none; border-color: #84bbb4; container-type: inline-size }
 .floating {
   position: fixed; z-index: 2; width: min(500px, 100% - 16px); max-height: min(350px, 60dvh);
   box-shadow: 0 5px 22px #172f4430;

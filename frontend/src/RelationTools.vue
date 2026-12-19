@@ -7,9 +7,9 @@ import type { RelationWorkbench } from './core/useRelations'
 import ToolButton from './ToolButton.vue'
 
 const { w } = defineProps<{ w: RelationWorkbench }>()
-// 新建时选参会切换活动对象，冻结发起操作的工具栏以免折行变化挤动画布。
+// 编辑时选参会切换活动对象，冻结发起操作的工具栏以免折行变化挤动画布。
 const selection = computed<{ row: Row, types: RelationType[] } | undefined>(previous => {
-  if (w.edit?.action === 'add') return previous
+  if (w.edit && !w.deleting) return previous
   if (w.active && !w.edit) return { row: w.active, types: w.outerTypes }
 })
 const selectedType = computed(() => w.doc!.types.find(t => t.code === selection.value?.row.type)!)
