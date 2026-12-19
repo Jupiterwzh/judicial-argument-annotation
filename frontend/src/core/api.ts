@@ -50,11 +50,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, method = 'GET', body?: string, key = ''): Promise<T> {
-  const response = await fetch('/api/documents' + path, {
+export async function request<T>(path: string, method = 'GET', body?: string, key = '', signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, {
     method,
+    signal,
     cache: 'no-store',
-    headers: body ? { 'Content-Type': 'application/json', 'Idempotency-Key': key } : {},
+    headers: body ? { 'Content-Type': 'application/json', ...(key && { 'Idempotency-Key': key }) } : {},
     body,
   })
   if (!response.ok) {
@@ -70,12 +71,12 @@ export function createApi() {
   // 响应丢失时，同一版本的同一写入必须沿用原请求标识。
   const pending = new Map<string, string>()
   return {
-    list: () => request<Summary[]>(''),
-    load: (id: string) => request<DocumentCopy>('/' + encodeURIComponent(id)),
+    list: () => request<Summary[]>('/api/documents'),
+    load: (id: string) => request<DocumentCopy>('/api/documents/' + encodeURIComponent(id)),
     async write(doc: DocumentCopy, action: 'draft' | 'submit' | 'withdraw', draft: Draft) {
       const { version, binding } = doc
       const payload = action === 'withdraw' ? { version, binding } : { version, binding, ...draft }
-      const path = `/${encodeURIComponent(doc.id)}/${action}`
+      const path = `/api/documents/${encodeURIComponent(doc.id)}/${action}`
       const body = JSON.stringify(payload)
       const key = pending.get(path + body) ?? crypto.randomUUID()
       pending.set(path + body, key)
