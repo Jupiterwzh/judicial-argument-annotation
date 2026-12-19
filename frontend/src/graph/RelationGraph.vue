@@ -323,7 +323,7 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 [data-port]:hover { fill: var(--ink) }
 .connecting [data-ref]:is(:not(.marked), .target) [data-port] { opacity: 0 }
 @media (hover: hover) and (pointer: fine) {
-  [data-node]:not(.merged, :hover, :focus-within, .active) [data-ref]:not(.marked) [data-port] { opacity: 0 }
+  [data-node]:not(:hover, :focus-within, .active) [data-ref]:not(.marked) [data-port] { opacity: 0 }
 }
 line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none }
 .graph-preview {

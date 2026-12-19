@@ -266,6 +266,11 @@ test('同一合框按原文命题悬停、点选和双向连线，新建浮窗�
   await part('P13').click()
   await canvas.click(corner)
   await expectPorts('0')
+  await part('P2').press('Tab')
+  await expect(part('P13')).toBeFocused()
+  await expectPorts('1')
+  await page.keyboard.press('Tab')
+  await expectPorts('0')
   await connect('P2', 'P3')
   await expect(editor.locator('header strong')).toHaveText('S(P2,P3)')
   await button('取消').click()
@@ -299,6 +304,21 @@ test('同一合框按原文命题悬停、点选和双向连线，新建浮窗�
   await expect(editor.locator('header strong')).toHaveText('S(P13,P6)')
   await button('取消').click()
   await expect(entry('R4')).toHaveCount(0)
+})
+
+test.describe('触屏', () => {
+  test.use({ hasTouch: true })
+
+  test('同一合框取消选中后仍可直接发现各命题的连接点', async ({ page, workbench }) => {
+    const { button, part, connect, create } = workbench
+    await connect('P2', 'P13')
+    await button('同一').tap()
+    await create('R1', 'I(P2,P13)')
+    await page.locator('svg[aria-label="论证图画布"]').tap({ position: { x: 3, y: 3 } })
+    for (const id of ['P2', 'P13']) {
+      await expect(part(id).locator('[data-port]')).toHaveCSS('opacity', '1')
+    }
+  })
 })
 
 test('组合与匹配共用 ⊕ 时，在新建浮窗内明确选择要引用的关系', async ({ page, workbench }) => {
