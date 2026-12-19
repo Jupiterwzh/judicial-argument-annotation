@@ -253,6 +253,7 @@ watch([ready, () => props.readonly], () => {
           </g>
         </g>
       </svg>
+      <slot />
       <div v-if="preview" :id="tooltip" class="graph-preview" :class="{ above: inspecting?.above }" role="tooltip">
         <p v-for="{ id, detail } in preview" :key="id">
           <b>{{ id }}</b>{{ descriptions.get(id) }}

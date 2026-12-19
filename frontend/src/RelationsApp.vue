@@ -243,11 +243,12 @@ onUnmounted(() => {
                        :types="w.doc.types" :selected="w.selected" :readonly="w.locked || !!w.edit"
                        :ports="w.ports" :can-connect="w.canConnect"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
-                       @select="pick" @connect="connect" @clear="clearSelection" />
-        <div class="selection row" v-if="!w.edit && !w.locked && w.selected?.kind === 'P'">
-          <span role="status">已选 {{ w.selected.id }}{{ w.canPickPair ? '，再选一个命题建立关系' : '' }}</span>
-          <button class="push" @click="w.select(null)">取消选中<X /></button>
-        </div>
+                       @select="pick" @connect="connect" @clear="clearSelection">
+          <div class="selection row" v-if="!w.edit && !w.locked && w.selected?.kind === 'P'">
+            <span role="status">已选 {{ w.selected.id }}{{ w.canPickPair ? '，再选一个命题建立关系' : '' }}</span>
+            <button class="push" @click="w.select(null)">取消选中<X /></button>
+          </div>
+        </RelationGraph>
         <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :board="board!" :anchor="anchor" />
       </div>
       <div role="separator" tabindex="0" aria-label="调整图与关系列表宽度" aria-orientation="vertical"
@@ -316,8 +317,14 @@ onUnmounted(() => {
 .board { min-width: 0; position: relative; display: flex; flex-direction: column; gap: 8px }
 .relation-graph { flex: 1; min-height: 0 }
 .selection {
-  position: absolute; inset: auto 1px 1px; border-radius: 0 0 9px 9px;
-  padding: 1px 10px; color: var(--teal); background: var(--soft); font-size: 13px;
+  position: absolute; inset: 0 0 auto; pointer-events: none;
+  padding: 0 10px; color: var(--teal); background: var(--soft); font-size: 13px;
+}
+.selection button { pointer-events: auto; min-height: 28px }
+.selection + :deep(.graph-preview.above) { top: 38px }
+@container (max-width: 350px) {
+  .selection { padding: 0 4px; gap: 4px; font-size: 12px }
+  .selection button { padding: 0 3px }
 }
 .source-text { font-size: 17px; padding-top: 12px }
 @media (min-width: 761px) {

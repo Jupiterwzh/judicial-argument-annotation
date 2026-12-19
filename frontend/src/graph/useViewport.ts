@@ -60,17 +60,19 @@ export function useViewport(
     return new Set([...targets.value.values()].filter(part => part !== source && canConnect(source, part)))
   })
 
-  function center(point: Point) {
-    const { clientWidth, clientHeight } = canvas.value!
-    pan.value = { x: clientWidth / 2 - point.x * scale.value, y: clientHeight / 2 - point.y * scale.value }
-  }
   function fit() {
     fitting = true
     const svg = canvas.value
     if (!svg?.clientWidth || !svg.clientHeight || !nodes.value.length) return
     const box = bounds(nodes.value, links.value.flatMap(link => link.bends))
-    scale.value = Math.min(1.35, svg.clientWidth / (box.width + 48), svg.clientHeight / (box.height + 48))
-    center(box)
+    // 选中栏浮在画布顶部，选中与取消时保持视图不动。
+    const top = Math.min(32, svg.clientHeight / 2)
+    const k = Math.min(1.35, svg.clientWidth / (box.width + 48), (svg.clientHeight - top) / (box.height + 24))
+    scale.value = k
+    pan.value = {
+      x: svg.clientWidth / 2 - box.x * k,
+      y: Math.max(svg.clientHeight / 2, top + box.height * k / 2) - box.y * k,
+    }
   }
   function zoom(factor: number, x = canvas.value!.clientWidth / 2, y = canvas.value!.clientHeight / 2) {
     if (gesture.value) return
