@@ -27,18 +27,23 @@ function invalidItem(span: Span, id?: string) {
 const splitting = computed(() => editing.value && tool === 'split')
 const cut = ref<ReturnType<typeof splitPoint>>()
 watch([splitting, size, () => w.items], () => { cut.value = undefined })
+function excludesItem(span: Span) {
+  return w.items.some(item => !inside(item, span))
+}
 const edgeTarget = computed<EdgeTarget | undefined>(() => {
   if (locked) return
   if (preview.value) return {
+    kind: 'range',
     span: preview.value,
     origin: 0,
-    invalid: span => w.items.some(item => !inside(item, span)),
+    invalid: excludesItem,
     commit: span => { preview.value = span },
   }
   if (!editing.value || splitting.value) return
   const item = w.items.find(item => item.id === w.selectedId)
   if (!item) return
   return {
+    kind: 'item',
     span: { start: item.start, end: item.end },
     origin: origin.value,
     invalid: span => invalidItem(span, item.id),
@@ -50,23 +55,26 @@ const { drag, target, handles, highlights, invalid, begin, move, release, cancel
 watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => preview.value ? target.value ?? preview.value : w.range)
+const rejectedRange = computed(() => invalid.value || (!!preview.value && excludesItem(range.value)))
 const sections = computed(() => {
   const parts: (Span & { text: string; active?: boolean; item?: Item })[] = []
   function add(start: number, end: number, active = true, item?: Item) {
     if (start < end) parts.push({ start, end, active, item, text: chars.value.slice(start, end).join('') })
   }
   const { start, end } = range.value
-  if (full.value) add(0, start, false)
-  let pos = start
-  if (!preview.value) {
-    for (const item of w.items) {
-      add(pos, item.start)
-      add(item.start, item.end, true, item)
-      pos = item.end
-    }
+  function gap(from: number, to: number) {
+    add(from, Math.min(to, start), false)
+    add(Math.max(from, start), Math.min(to, end))
+    add(Math.max(from, end), to, false)
   }
-  add(pos, end)
-  if (full.value) add(end, chars.value.length, false)
+  // 预览边界可能穿过命题，命题保持完整以免序号重复或换行位置改变。
+  let pos = origin.value
+  for (const item of w.items) {
+    gap(pos, item.start)
+    add(item.start, item.end, true, item)
+    pos = item.end
+  }
+  gap(pos, full.value ? chars.value.length : end)
   return parts
 })
 
@@ -229,17 +237,17 @@ onUnmounted(() => events.abort())
          @pointerdown.capture="ignoreClick = false" @click="clearOnBlank">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
-        <div class="surface" :class="{ resizing: drag, invalid: invalid && !preview, drawing: drawing !== undefined }">
+        <div class="surface" :class="{ resizing: drag, invalid: rejectedRange, drawing: drawing !== undefined }">
           <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
                :class="{ full, adjusting: preview, splitting, splittable: cut, rejected: drawing !== undefined && invalidSelection }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
             :data-start="part.start" :data-id="part.item?.id" :data-type="part.item?.labels[0]"
             :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
-            :class="{ inside: part.active, selected: part.item?.id === w.selectedId }"
+            :class="{ inside: part.active, selected: !preview && part.item?.id === w.selectedId }"
             @pointermove="aim($event, part.item)" @click="click($event, part.item)">{{ part.text }}</span></div>
           <div v-if="cut" class="cut" :data-split-at="cut.at"
                :style="{ left: cut.left+'px', top: cut.top+'px', height: cut.height+'px' }" />
-          <div v-for="(box, index) in highlights" :key="index" class="ghost"
+          <div v-for="(box, index) in highlights" :key="index" :class="preview ? 'range-box' : 'ghost'"
                :style="{ top: box.y+'px', left: box.x+'px', width: box.width+'px', height: box.height+'px' }" />
           <div v-for="h in handles" :key="h.edge" :data-edge="h.edge" class="edge"
                :style="{ top: h.top+'px', left: h.left+'px', height: h.height+'px' }"
@@ -253,10 +261,11 @@ onUnmounted(() => events.abort())
 </template>
 
 <style scoped>
-.surface { position: relative; --edge: var(--teal) }
+.surface { position: relative; isolation: isolate; --edge: var(--teal) }
 .notice .row { margin-top: 6px; gap: 5px; flex-wrap: wrap }
 .notice .row button { padding-inline: 7px; min-height: 30px }
 #source.adjusting { user-select: none; cursor: default }
+#source.adjusting > span[data-id] { cursor: inherit }
 #source.rejected ::selection { background: #ffc6c2; color: #8b1f19 }
 #source.splitting { user-select: none; cursor: not-allowed }
 #source.splitting > span[data-id], .resizing #source > span[data-id] { cursor: inherit }
@@ -282,13 +291,14 @@ onUnmounted(() => events.abort())
 .resizing.invalid #source { cursor: not-allowed }
 .resizing #source > span.selected { background: none; box-shadow: none; border-color: transparent }
 .surface.invalid { --edge: #b33730 }
-.ghost {
+.ghost, .range-box {
   position: absolute;
   pointer-events: none;
   background: color-mix(in srgb, var(--edge) 14%, transparent);
   box-shadow: 0 0 0 2px var(--edge);
   border-radius: 2px;
 }
+.range-box { z-index: -1 }
 .edge {
   position: absolute;
   width: 7px;

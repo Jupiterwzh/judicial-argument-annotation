@@ -5,6 +5,7 @@ type Edge = 'start' | 'end'
 type Drag = { pointer: number; edge: Edge; x: number; y: number }
 type Handle = { edge: Edge; left: number; top: number; height: number }
 export interface EdgeTarget {
+  kind: 'item' | 'range'
   span: Span
   origin: number
   invalid: (span: Span) => boolean
@@ -59,13 +60,26 @@ function previewRects(source: HTMLElement, span: Span) {
     const text = element.firstChild!
     const points = Array.from(text.textContent!)
     if (start + points.length <= span.start) continue
-    if (span.start >= start) range.setStart(text, points.slice(0, span.start - start).join('').length)
+    if (span.start === start) range.setStartBefore(element)
+    else if (span.start > start) range.setStart(text, points.slice(0, span.start - start).join('').length)
     if (span.end <= start + points.length) {
-      range.setEnd(text, points.slice(0, span.end - start).join('').length)
+      if (span.end === start + points.length) range.setEndAfter(element)
+      else range.setEnd(text, points.slice(0, span.end - start).join('').length)
       break
     }
   }
-  return [...range.getClientRects()].filter(rect => rect.width > 0)
+  // 同一行可同时包含序号、片段及其文本节点，不能在每个矩形上重复画框。
+  const lines: DOMRect[] = []
+  for (const rect of range.getClientRects()) {
+    if (!rect.width) continue
+    const last = lines.at(-1)
+    if (last && rect.top < last.bottom && rect.bottom > last.top) {
+      last.width = Math.max(last.right, rect.right) - last.left
+    } else if (!last || rect.top >= last.bottom) {
+      lines.push(rect)
+    }
+  }
+  return lines
 }
 
 export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLElement | undefined>,
@@ -80,19 +94,24 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
   // 预览层独立于原文，避免命题序号随边界移动，导致指针下的字符重新排版。
   function paint() {
     const element = source.value
-    const mark = element?.querySelector('.selected, .adjusting > .inside')
-    if (!active.value || !mark || !element) {
+    if (!active.value || !element) {
       handles.value = []
       highlights.value = []
       return
     }
     const box = element.getBoundingClientRect()
-    const rects = target.value && mark.classList.contains('selected') ? previewRects(element, target.value) : []
-    highlights.value = rects.map(r => new DOMRect(r.left - box.left, r.top - box.top, r.width, r.height))
-    const lines = rects.length ? rects : [...mark.getClientRects()]
-    if (!lines.length) return
+    const adjusting = active.value.kind === 'range'
+    const span = target.value ?? (adjusting ? active.value.span : undefined)
+    const rects = span ? previewRects(element, span) : []
+    const padding = adjusting ? 4 : 0
+    highlights.value = rects.map(r => new DOMRect(r.left - box.left, r.top - box.top - padding, r.width, r.height + 2 * padding))
+    const lines = span ? rects : element.querySelector('.selected')?.getClientRects()
+    if (!lines?.length) {
+      handles.value = []
+      return
+    }
     const first = lines[0]
-    const last = lines.at(-1)!
+    const last = lines[lines.length - 1]
     handles.value = [
       { edge: 'start', left: first.left - box.left, top: first.top - box.top, height: first.height },
       { edge: 'end', left: last.right - box.left, top: last.top - box.top, height: last.height },
