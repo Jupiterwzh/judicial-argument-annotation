@@ -78,7 +78,6 @@ function locate(id: string | null) {
 
 function chooseTool(value: 'select' | 'split') {
   tool.value = value
-  reader.value?.show(false)
 }
 
 function adjust(enabled: boolean) {

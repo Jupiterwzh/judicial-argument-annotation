@@ -83,12 +83,16 @@ async function draw(page: Page, text: string, last = false) {
   await page.mouse.up()
 }
 
-async function resize(page: Page, edge: 'start' | 'end', text: string) {
+async function dragEdge(page: Page, edge: 'start' | 'end', text: string) {
   const { x1, y1, x2, y2 } = await locateText(page, text)
   const handle = page.locator(`[data-edge="${edge}"]`)
   await handle.hover()
   await page.mouse.down()
   await page.mouse.move(edge === 'start' ? x1 : x2, edge === 'start' ? y1 : y2, { steps: 12 })
+}
+
+async function resize(page: Page, edge: 'start' | 'end', text: string) {
+  await dragEdge(page, edge, text)
   await page.mouse.up()
 }
 
@@ -314,6 +318,54 @@ test('无需预选即可连续在原文拆分，支持撤销和两处删除入�
   await expect(button(page, '删除')).toBeDisabled()
 })
 
+test('全文可划选和定位，越界与重叠实时变红且不改动命题', async ({ page, sample }) => {
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  await expect(page.locator('.section-title')).toHaveCount(0)
+  const full = page.getByRole('checkbox', { name: '显示全文' })
+  await full.check()
+  const toast = page.locator('.toast')
+  const marked = page.locator('#source [data-id]')
+  await draw(page, '本院认为，')
+  await expect(toast).toHaveText('请在裁判理由范围内划选')
+  const outside = await locateText(page, '本院认为，')
+  const inside = await locateText(page, '依法成立的合同，')
+  await page.mouse.move(outside.x1, outside.y1)
+  await page.mouse.down()
+  await page.mouse.move(inside.x2, inside.y2, { steps: 8 })
+  const rejected = page.locator('#source.rejected')
+  await expect(rejected).toHaveCount(1)
+  expect(await rejected.evaluate(el => getComputedStyle(el.firstElementChild!, '::selection').backgroundColor))
+    .toBe('rgb(255, 198, 194)')
+  await page.mouse.up()
+  await expect(toast).toHaveText('请在裁判理由范围内划选')
+  await expect(marked).toHaveCount(0)
+  const first = '依法成立的合同，自成立时生效。'
+  await draw(page, first)
+  await expect(marked).toHaveText(first)
+  await button(page, /一般规范判断/).click()
+  await button(page, /法律条文/).click()
+  await page.locator('article .entry').click()
+  await expect(full).toBeChecked()
+  await dragEdge(page, 'start', '本院认为，')
+  await expect(page.locator('.surface.invalid .ghost').first()).toBeVisible()
+  await page.mouse.up()
+  await expect(marked).toHaveText(first)
+  const overlap = await locateText(page, '成立的合同')
+  await page.mouse.move(overlap.x1, overlap.y1)
+  await page.mouse.down()
+  await page.mouse.move(overlap.x2, overlap.y2, { steps: 8 })
+  await expect(rejected).toHaveCount(1)
+  await page.mouse.up()
+  await expect(toast).toHaveText('命题重叠')
+  await expect(marked).toHaveText(first)
+  await resize(page, 'end', '当事人应当按照')
+  await expect(marked).toHaveText(first + '当事人应当按照')
+  expect(await save(page)).toBe(200)
+  await page.reload()
+  await expect(marked).toHaveText(first + '当事人应当按照')
+})
+
 test('全文只灰显范围外文字，拖动实时更新边界，支持还原并保持显示偏好', async ({ page, sample }) => {
   await page.goto('/')
   const full = page.getByRole('checkbox', { name: '显示全文' })
@@ -421,7 +473,7 @@ test('拖动两端跨行调整，重叠保护且撤销保留标签', async ({ pa
     }, edge)).toBe(true)
   }
   await resize(page, 'end', '对方可以')
-  await expect(page.locator('.toast')).toContainText(neighbor)
+  await expect(page.locator('.toast')).toHaveText('命题重叠')
   await expect(active).toHaveText(prefix + primary + extension)
   await button(page, '撤销').click()
   await expect(active).toHaveText(prefix + primary)
@@ -474,6 +526,9 @@ test('选择与相邻划选共存，重复或重叠仅显示临时提示', async
   await expect(page.getByRole('alert')).toHaveCount(1)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(marks).toHaveText([first, second])
+  await expect(toast).toHaveCSS('opacity', '1')
+  await expect.poll(() => toast.evaluate(el => Number(getComputedStyle(el).opacity)),
+    { intervals: [100] }).toBeLessThan(0.9)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await marks.last().click()
   await expect(page.locator('article .entry').last()).toHaveAttribute('aria-pressed', 'true')

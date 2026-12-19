@@ -111,10 +111,10 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     if (!inside({ start, end }, range.value)) return reject('请在裁判理由范围内划选')
     const conflicts = items.value.filter(item => item.id !== old?.id && overlaps(item, { start, end }))
     if (conflicts.length === 1 && conflicts[0].start === start && conflicts[0].end === end) {
-      return reject('「' + conflicts[0].text + '」已标注，请勿重复划选')
+      return reject('请勿重复划选')
     }
     if (conflicts.length) {
-      return reject('划选范围与以下片段重叠：' + conflicts.map(item => '「' + item.text + '」').join('、'))
+      return reject('命题重叠')
     }
     if (old && old.start === start && old.end === end) return true
     return replace(old ? [old.id] : [], segment(start, end, old?.labels ?? [], old?.id))

@@ -82,7 +82,8 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 }
 .toast .lucide { color: #ac5c05; stroke-width: 2 }
 @media (prefers-reduced-motion: no-preference) {
-  .toast { animation: toast-enter .14s ease-out }
+  .toast { animation: toast-enter .14s ease-out, toast-exit .4s ease-in 2.6s forwards }
+  @keyframes toast-exit { to { opacity: 0 } }
   @keyframes toast-enter { from { opacity: .35; transform: translate(-50%, -4px) } }
 }
 .toast span {
@@ -117,9 +118,7 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 .paper-scroll, .entries { flex: 1; overscroll-behavior: contain }
 .paper { max-width: 1020px; margin: auto; padding: clamp(26px, 4.6vh, 66px) clamp(24px, 4vw, 82px) 80px }
 .paper h1, #source { font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif; color: #1b2d3b }
-.paper h1 { text-align: center; font-size: clamp(22px, 1.8vw, 29px); letter-spacing: .045em; line-height: 1.5 }
-.section-title { display: flex; gap: 12px; justify-content: center; align-items: center; color: var(--gray); letter-spacing: .14em; margin: 13px 0 26px; font-size: 13px; user-select: none }
-.section-title::before, .section-title::after { content: ''; width: 36px; height: 1px; background: #c9d4da }
+.paper h1 { margin-bottom: 32px; text-align: center; font-size: clamp(22px, 1.8vw, 29px); letter-spacing: .045em; line-height: 1.5 }
 #source { line-height: 2.12; white-space: pre-wrap; text-align: justify; overflow-wrap: anywhere; letter-spacing: .025em; cursor: text }
 #source ::selection { background: #9fdad6; color: var(--ink) }
 #source.full > span:not(.inside) { color: #737b85 }
@@ -225,7 +224,7 @@ dialog::backdrop { background: #12273c70 }
   .entries:last-child { grid-column: 1 / -1 }
   .empty svg { display: none }
   .paper { padding: 16px }
-  .section-title { margin: 4px 0 10px }
+  .paper h1 { margin-bottom: 14px }
   .mast { min-height: 48px; gap: 5px }
   .mast strong { font-size: 16px }
   .mast img { width: 29px; height: 29px }

@@ -19,7 +19,11 @@ const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
 const size = ref(19)
-const editing = computed(() => !locked && !full.value && !preview.value)
+const editing = computed(() => !locked && !preview.value)
+const origin = computed(() => full.value ? 0 : w.range.start)
+function invalidItem(span: Span, id?: string) {
+  return !inside(span, w.range) || w.items.some(item => item.id !== id && overlaps(item, span))
+}
 const splitting = computed(() => editing.value && tool === 'split')
 const cut = ref<ReturnType<typeof splitPoint>>()
 watch([splitting, size, () => w.items], () => { cut.value = undefined })
@@ -36,8 +40,8 @@ const edgeTarget = computed<EdgeTarget | undefined>(() => {
   if (!item) return
   return {
     span: { start: item.start, end: item.end },
-    origin: w.range.start,
-    invalid: span => w.items.some(other => other.id !== item.id && overlaps(other, span)),
+    origin: origin.value,
+    invalid: span => invalidItem(span, item.id),
     commit: span => w.redraw(item.id, span.start, span.end),
   }
 })
@@ -96,7 +100,6 @@ function apply() {
 
 function locate() {
   if (preview.value) adjust(false)
-  else show(false)
   nextTick(() => source.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
 }
 
@@ -105,7 +108,7 @@ watch(() => w.doc?.id, () => {
   full.value = false
   if (scroll.value) scroll.value.scrollTop = 0
 })
-defineExpose({ locate, adjust, show })
+defineExpose({ locate, adjust })
 
 // 序号用伪元素渲染，Range 的字符串仅包含原文，换行也按正文码点计数。
 function selection() {
@@ -116,18 +119,25 @@ function selection() {
   const before = document.createRange()
   before.selectNodeContents(source.value)
   before.setEnd(r.startContainer, r.startOffset)
-  const start = w.range.start + Array.from(before.toString()).length
+  const start = origin.value + Array.from(before.toString()).length
   const end = start + Array.from(r.toString()).length
   if (start < end) return { start, end }
 }
 
 const drawing = ref<number>()
+const invalidSelection = ref(false)
+function checkSelection() {
+  if (drawing.value === undefined) return
+  const span = selection()
+  invalidSelection.value = !!span && invalidItem(span)
+}
 let ignoreClick = false
 
 function start(event: PointerEvent) {
   ignoreClick = false
   if (event.button === 0 && event.isPrimary && editing.value && !splitting.value) {
     drawing.value = event.pointerId
+    invalidSelection.value = false
   }
 }
 
@@ -159,7 +169,7 @@ function abort(event: Event) {
 
 function aim(event: MouseEvent, item?: Item) {
   cut.value = splitting.value && item && source.value
-    ? splitPoint(source.value, item, event.clientX, event.clientY, w.range.start)
+    ? splitPoint(source.value, item, event.clientX, event.clientY, origin.value)
     : undefined
 }
 
@@ -181,6 +191,7 @@ const events = new AbortController()
 onMounted(() => {
   const options = { signal: events.signal }
   document.addEventListener('pointerup', finish, options)
+  document.addEventListener('selectionchange', checkSelection, options)
   document.addEventListener('pointercancel', abort, options)
   window.addEventListener('blur', abort, options)
   window.addEventListener('keydown', abort, options)
@@ -192,7 +203,7 @@ onUnmounted(() => events.abort())
   <section class="reader panel" aria-label="文书阅读">
     <header class="pane-head row">
       <label class="full-toggle row">
-        <input type="checkbox" :checked="full" :disabled="!!preview || !!drag || splitting" @change="show(!full)">
+        <input type="checkbox" :checked="full" :disabled="!!preview || !!drag" @change="show(!full)">
         显示全文
       </label>
       <div class="zoom row push">
@@ -218,10 +229,9 @@ onUnmounted(() => events.abort())
          @pointerdown.capture="ignoreClick = false" @click="clearOnBlank">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
-        <div class="section-title">{{ full ? '文书全文' : '裁判理由' }}</div>
         <div class="surface" :class="{ resizing: drag, invalid: invalid && !preview, drawing: drawing !== undefined }">
           <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
-               :class="{ full, adjusting: preview, splitting, splittable: cut }" @pointerleave="cut = undefined"
+               :class="{ full, adjusting: preview, splitting, splittable: cut, rejected: drawing !== undefined && invalidSelection }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
             :data-start="part.start" :data-id="part.item?.id" :data-type="part.item?.labels[0]"
             :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
@@ -247,6 +257,7 @@ onUnmounted(() => events.abort())
 .notice .row { margin-top: 6px; gap: 5px; flex-wrap: wrap }
 .notice .row button { padding-inline: 7px; min-height: 30px }
 #source.adjusting { user-select: none; cursor: default }
+#source.rejected ::selection { background: #ffc6c2; color: #8b1f19 }
 #source.splitting { user-select: none; cursor: not-allowed }
 #source.splitting > span[data-id], .resizing #source > span[data-id] { cursor: inherit }
 #source.splittable > span[data-id] { cursor: url('/scissors.svg') 1 15, crosshair }
