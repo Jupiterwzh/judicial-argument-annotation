@@ -163,9 +163,10 @@ onUnmounted(() => {
         <ToolButton v-if="w.documents.length > 1" label="切换文书" class="outline" hint="切换前自动保存草稿"
                     :disabled-reason="w.edit ? '请先确认或取消正在编辑的关系' : w.operation || w.uncertain || w.conflict ? '请先处理当前操作' : ''"
                     @click="modal = 'documents'"><Files />切换文书<ChevronDown /></ToolButton>
-        <button class="case-title" :title="w.doc.title" @click="modal = 'source'">
+        <ToolButton class="case-title" :class="{ outline: w.documents.length === 1 }"
+                    :label="w.doc.title" hint="查看裁判理由" @click="modal = 'source'">
           <BookOpen /><span>{{ w.doc.title }}</span>
-        </button>
+        </ToolButton>
       </div>
       <div class="row editing" role="group" aria-label="编辑工具">
         <i class="divider" />
@@ -174,8 +175,8 @@ onUnmounted(() => {
         <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
                     :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
         <i class="divider" />
-        <ToolButton label="新建关系" hint="选择命题或已有关系作为参数" :disabled-reason="block"
-                    @click="w.start('add', w.outerTypes.length && w.selected ? [w.selected] : [])"><Plus />新建关系</ToolButton>
+        <ToolButton class="icon" label="新建关系" hint="选择命题或已有关系作为参数" :disabled-reason="block"
+                    @click="w.start('add', w.outerTypes.length && w.selected ? [w.selected] : [])"><Plus /></ToolButton>
       </div>
       <RelationTools v-if="w.active && !w.edit" :w="w" />
       <span class="row status push" role="status">
@@ -276,7 +277,7 @@ onUnmounted(() => {
 .navigation, .case-title { min-width: 0 }
 .commands { flex: none }
 .editing, .status { flex: none; white-space: nowrap }
-.case-title span { overflow: hidden; text-overflow: ellipsis; font-weight: 600 }
+.case-title span { overflow: hidden; text-overflow: ellipsis }
 .relation-panels {
   flex: 1; min-height: 0; display: grid; margin: var(--gap) var(--pad);
   --side-space: calc(100% - 2 * var(--gap) - 360px);
@@ -298,7 +299,6 @@ onUnmounted(() => {
 @media (max-width: 1199px) {
   .commands:has(.relation-tools) { flex-wrap: wrap; padding-block: 6px; row-gap: 5px }
   .relation-tools { order: 2; width: 100%; justify-content: center }
-  .navigation { flex: 1 }
 }
 @media (max-width: 760px) {
   .relation-panels { display: flex; flex-direction: column; overflow: auto; margin: 8px; gap: 8px }
@@ -306,6 +306,6 @@ onUnmounted(() => {
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
   .basis { order: 2; flex: none; height: 50dvh }
   .relation-editor { position: sticky; top: 0; z-index: 2; max-height: 38dvh }
-  .case-title { padding-inline: 0 }
+  .case-title:not(.outline) { padding-inline: 0 }
 }
 </style>

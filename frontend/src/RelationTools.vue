@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Pencil, Plus, Trash2, X } from '@lucide/vue'
+import { ListPlus, Pencil, Trash2, X } from '@lucide/vue'
 import { slotAt } from './core/arguments'
 import type { RelationType } from './core/relations'
 import type { RelationWorkbench } from './core/useRelations'
@@ -23,16 +23,20 @@ function append() {
 </script>
 
 <template>
-  <div v-if="w.active" class="row relation-tools" role="group" aria-label="选中关系">
+  <div v-if="w.active" class="row editing relation-tools" role="group" aria-label="选中关系">
+    <i class="divider" />
     <b>{{ w.active.id }}</b>
     <template v-if="!w.locked">
-      <ToolButton label="修改" hint="调整类型、方向或参数" @click="w.start('replace', [], w.active)">
-        <Pencil />修改
+      <ToolButton class="icon" label="修改" hint="调整类型、方向或参数" @click="w.start('replace', [], w.active)">
+        <Pencil />
       </ToolButton>
-      <ToolButton v-if="w.active.args.length < (selectedType.max ?? Infinity)" label="添加成员"
-                  hint="向当前关系添加一个成员" @click="append"><Plus />添加成员</ToolButton>
+      <ToolButton v-if="w.active.args.length < (selectedType.max ?? Infinity)" class="icon" label="添加成员"
+                  hint="向当前关系添加一个成员" @click="append"><ListPlus /></ToolButton>
       <ToolButton v-for="t in w.outerTypes" :key="t.code" :label="action(t)" :hint="t.description"
-                  @click="w.start('add', [w.selected!], undefined, t.code)">{{ action(t) }}</ToolButton>
+                  @click="w.start('add', [w.selected!], undefined, t.code)">
+        <span class="full">{{ action(t) }}</span><span class="short">{{ t.name }}</span>
+      </ToolButton>
+      <i class="divider" />
       <ToolButton class="icon remove" label="删除" shortcut="Delete" hint="删除选中关系，影响其他关系时需确认"
                   :disabled-reason="w.operation ? '请等待当前操作完成' : ''"
                   @click="w.start('delete', [], w.active)"><Trash2 /></ToolButton>
@@ -42,16 +46,16 @@ function append() {
 </template>
 
 <style scoped>
-.relation-tools { flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 7px; color: var(--teal); background: var(--soft) }
-b { padding-inline: 7px; font-size: 13px }
-button { padding-inline: 7px }
-button:enabled:not([aria-disabled=true], .remove):hover { background: white }
-.remove { color: #983624 }
-@media (max-width: 1050px) {
-  .relation-tools { font-size: 13px; gap: 1px }
-  button { padding-inline: 5px }
+.relation-tools { flex-wrap: wrap }
+b { padding: 3px 7px; border-radius: 6px; font-size: 13px; color: var(--teal); background: var(--soft) }
+.short { display: none }
+@media (max-width: 1199px) {
+  .divider:first-child { display: none }
 }
-@media (max-width: 440px) {
-  button:not(.icon) :deep(svg) { display: none }
+@media (max-width: 480px) {
+  .relation-tools { gap: 3px }
+  .full { display: none }
+  .short { display: inline }
+  button:not(.icon) { padding-inline: 5px }
 }
 </style>
