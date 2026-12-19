@@ -22,6 +22,7 @@ export function useRelations() {
   const past = shallowRef<Snapshot[]>([])
   const future = shallowRef<Snapshot[]>([])
   const selected = shallowRef<Ref | null>(null)
+  const active = computed(() => table.value.rows.find(row => row.id === selected.value?.id))
   const edit = shallowRef<PendingEdit>()
   const deleting = computed(() => edit.value?.action === 'delete')
   const position = ref(-1)
@@ -362,7 +363,7 @@ export function useRelations() {
   }
 
   return reactive({
-    documents, doc, table, selected, edit, deleting, preview, candidates, checking, diagnostics, operation, uncertain, error,
+    documents, doc, table, selected, active, edit, deleting, preview, candidates, checking, diagnostics, operation, uncertain, error,
     conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
     position, targetPosition, choices, alternatives, outerTypes, related, pick, hint, reversible,
     changeType, setArgs, cancel, apply, undo: () => history(false), redo: () => history(true), write,

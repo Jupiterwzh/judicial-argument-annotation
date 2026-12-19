@@ -6,6 +6,7 @@ import { useRelations } from './core/useRelations'
 import type { Ref } from './core/relations'
 import RelationBasis from './RelationBasis.vue'
 import RelationLedger from './RelationLedger.vue'
+import RelationTools from './RelationTools.vue'
 import Modal from './Modal.vue'
 import RelationEditor from './RelationEditor.vue'
 import RelationGraph from './graph/RelationGraph.vue'
@@ -13,7 +14,6 @@ import StageNav from './StageNav.vue'
 import ToolButton from './ToolButton.vue'
 
 const w = useRelations()
-const active = computed(() => w.table.rows.find(row => row.id === w.selected?.id))
 const block = computed(() => {
   if (w.conflict) return '请核对最新版本'
   if (w.uncertain) return '请核实写入结果'
@@ -27,20 +27,23 @@ const titles = { help: '关系标注工作台使用帮助', submit: '提交标�
   documents: '切换文书', reload: '加载最新版本', source: '裁判理由' }
 const modal = ref<keyof typeof titles>()
 const panels = ref<HTMLElement>()
-const width = ref(35)
+const left = ref(29)
+const right = ref(20)
 const board = ref<HTMLElement>()
 type Point = { x: number, y: number }
 const anchor = ref<Point>()
 const floating = computed(() => anchor.value && w.edit?.action === 'add' && w.position < 0)
 
-function resize(value: number) {
-  width.value = Math.min(56, Math.max(24, Math.round(value)))
+function resize(side: 'left' | 'right', value: number) {
+  if (side === 'left') left.value = Math.min(50, Math.max(18, Math.round(value)))
+  else right.value = Math.min(36, Math.max(14, Math.round(value)))
 }
 
-function drag(event: PointerEvent) {
+function drag(event: PointerEvent, side: 'left' | 'right') {
   if (!(event.currentTarget as Element).hasPointerCapture(event.pointerId)) return
   const box = panels.value!.getBoundingClientRect()
-  resize((event.clientX - box.left) * 100 / box.width)
+  const offset = side === 'left' ? event.clientX - box.left : box.right - event.clientX
+  resize(side, offset * 100 / box.width)
 }
 
 function showAt(point: Point) {
@@ -76,6 +79,10 @@ function confirm() {
 }
 
 function shortcut(e: KeyboardEvent) {
+  if (e.repeat && e.key === 'Enter' && e.target instanceof Element && e.target.closest('.remove,.danger')) {
+    e.preventDefault()
+    return
+  }
   if (modal.value || document.querySelector('dialog[open]') || e.defaultPrevented) return
   if (e.key === 'Escape') {
     if (w.edit) w.cancel()
@@ -87,11 +94,11 @@ function shortcut(e: KeyboardEvent) {
     e.preventDefault()
     w.apply()
   }
-  if (e.key === 'Delete' && active.value && !e.repeat && !e.isComposing &&
+  if (e.key === 'Delete' && w.active && !e.repeat && !e.isComposing &&
     !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
     !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
     e.preventDefault()
-    w.start('delete', [], active.value)
+    w.start('delete', [], w.active)
   }
   if (!e.ctrlKey && !e.metaKey) return
   const key = e.key.toLowerCase()
@@ -170,8 +177,9 @@ onUnmounted(() => {
         <ToolButton label="新建关系" hint="选择命题或已有关系作为参数" :disabled-reason="block"
                     @click="w.start('add', w.outerTypes.length && w.selected ? [w.selected] : [])"><Plus />新建关系</ToolButton>
       </div>
+      <RelationTools v-if="w.active && !w.edit" :w="w" />
       <span class="row status push" role="status">
-        <CloudOff v-if="w.error" /><CloudCheck v-else-if="!w.dirty && !w.operation" />{{ w.status }}
+        <CloudOff v-if="w.error" /><CloudCheck v-else-if="!w.dirty && !w.operation && !w.deleting" />{{ w.status }}
       </span>
       <template v-if="!w.doc.submitted">
         <ToolButton class="outline" label="保存" shortcut="Ctrl+S"
@@ -198,13 +206,13 @@ onUnmounted(() => {
       <button v-else-if="w.uncertain" :disabled="!!w.operation" class="outline push" @click="w.retry">重试并核实</button>
       <button v-else class="icon push" aria-label="关闭提示" @click="w.error = ''; w.refresh()"><X /></button>
     </div>
-    <main ref="panels" class="relation-panels" :style="{ '--left': width + '%' }">
+    <main ref="panels" class="relation-panels" :style="{ '--left': left + '%', '--right': right + '%' }">
       <RelationBasis :key="w.doc.id" :w="w" />
       <div role="separator" tabindex="0" aria-label="调整命题与图宽度" aria-orientation="vertical"
-           :aria-valuenow="width" :aria-valuemin="24" :aria-valuemax="56" class="handle"
+           :aria-valuenow="left" :aria-valuemin="18" :aria-valuemax="50" class="handle"
            @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
-           @pointermove="drag" @dblclick="width = 35"
-           @keydown.left.prevent="resize(width - 2)" @keydown.right.prevent="resize(width + 2)">
+           @pointermove="drag($event, 'left')" @dblclick="left = 29"
+           @keydown.left.prevent="resize('left', left - 2)" @keydown.right.prevent="resize('left', left + 2)">
         <GripVertical />
       </div>
       <div class="board" ref="board">
@@ -218,8 +226,15 @@ onUnmounted(() => {
         </div>
         <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :class="{ floating }"
                         :style="{ '--x': anchor?.x + 'px', '--y': anchor?.y + 'px' }" />
-        <RelationLedger :key="'ledger-' + w.doc.id" :w="w" />
       </div>
+      <div role="separator" tabindex="0" aria-label="调整图与关系列表宽度" aria-orientation="vertical"
+           :aria-valuenow="right" :aria-valuemin="14" :aria-valuemax="36" class="handle"
+           @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
+           @pointermove="drag($event, 'right')" @dblclick="right = 20"
+           @keydown.left.prevent="resize('right', right + 2)" @keydown.right.prevent="resize('right', right - 2)">
+        <GripVertical />
+      </div>
+      <RelationLedger :key="'ledger-' + w.doc.id" :w="w" />
     </main>
   </template>
   <div v-else class="empty">
@@ -240,7 +255,7 @@ onUnmounted(() => {
     <template v-else-if="modal === 'help'">
       <h3>从命题终版建立关系</h3>
       <p>本次演示使用独立的只读命题终版。在列表、原文或图上依次点选两个命题，也可以在图上拖出连线。核对关系类型和方向后按 Enter 确认。点击已填位置后可重新选取。合框中的命题仍按各自的编号选取。</p>
-      <p>选中一条关系后，可添加成员、引用整条关系建立外层关系，或修改、删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
+      <p>选中一条关系后，可在顶部工具栏添加成员、引用整条关系建立外层关系，或修改、删除。按 Delete 或点击关系列表的垃圾桶也可删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
       <h3>关系类型</h3>
       <p v-for="t in w.doc?.types" :key="t.code"><strong>{{ t.code }} {{ t.name }}</strong>　{{ t.description }}</p>
       <h3>保存和提交</h3>
@@ -259,10 +274,15 @@ onUnmounted(() => {
 
 <style scoped>
 .navigation, .case-title { min-width: 0 }
+.commands { flex: none }
+.editing, .status { flex: none; white-space: nowrap }
 .case-title span { overflow: hidden; text-overflow: ellipsis; font-weight: 600 }
 .relation-panels {
   flex: 1; min-height: 0; display: grid; margin: var(--gap) var(--pad);
-  grid-template-columns: minmax(270px, min(var(--left), 100% - 450px - var(--gap))) var(--gap) minmax(0, 1fr);
+  --side-space: calc(100% - 2 * var(--gap) - 360px);
+  --ledger-size: clamp(166px, var(--right), var(--side-space) - 246px);
+  grid-template-columns: clamp(246px, var(--left), var(--side-space) - var(--ledger-size))
+    var(--gap) minmax(0, 1fr) var(--gap) var(--ledger-size);
   grid-template-rows: minmax(0, 1fr);
 }
 .board { min-width: 0; position: relative; display: flex; flex-direction: column; gap: 8px }
@@ -273,8 +293,12 @@ onUnmounted(() => {
   .floating { position: absolute; z-index: 2; width: min(500px, 100%); max-height: min(65%, 350px);
     left: clamp(0px, var(--x), 100% - 500px); top: clamp(0px, var(--y), 100% - 350px);
     box-shadow: 0 5px 22px #172f4430 }
-  .board:has(.relation-editor:not(.floating)) .ledger { max-height: max(96px, 22%) }
   .handle { display: grid }
+}
+@media (max-width: 1199px) {
+  .commands:has(.relation-tools) { flex-wrap: wrap; padding-block: 6px; row-gap: 5px }
+  .relation-tools { order: 2; width: 100%; justify-content: center }
+  .navigation { flex: 1 }
 }
 @media (max-width: 760px) {
   .relation-panels { display: flex; flex-direction: column; overflow: auto; margin: 8px; gap: 8px }
@@ -282,7 +306,6 @@ onUnmounted(() => {
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
   .basis { order: 2; flex: none; height: 50dvh }
   .relation-editor { position: sticky; top: 0; z-index: 2; max-height: 38dvh }
-  .navigation { flex: 1 }
   .case-title { padding-inline: 0 }
 }
 </style>
