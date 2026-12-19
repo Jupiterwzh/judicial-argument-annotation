@@ -21,7 +21,11 @@ const props = defineProps<{
   candidates?: Ref[]
   unordered?: boolean
 }>()
-const emit = defineEmits<{ select: [item: Ref, anchor: Point], connect: [from: Ref, to: Ref, anchor: Point] }>()
+const emit = defineEmits<{
+  select: [item: Ref, anchor: Point]
+  connect: [from: Ref, to: Ref, anchor: Point]
+  clear: []
+}>()
 const legend = { support: '●→', attack: '○→', joint: '─⊕─', match: '⊕→', identity: 'P/P' }
 const arrow = useId()
 const tooltip = useId()
@@ -37,7 +41,7 @@ const ready = computed(() => !error.value && progress.value === 100)
 const {
   group, scale, pan, nodes, links, pointer, target, gesture, height,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
-} = useViewport(diagram, pins, rebuild, pick)
+} = useViewport(diagram, pins, rebuild, pick, () => emit('clear'))
 const ports = computed(() => portOffsets(nodes.value, links.value))
 const origin = computed(() => {
   const node = gesture.value?.node

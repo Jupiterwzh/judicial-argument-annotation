@@ -8,6 +8,7 @@ interface Gesture {
   start: Point
   origin: Point
   node?: GraphNode
+  background: boolean
 }
 
 export function useViewport(
@@ -15,6 +16,7 @@ export function useViewport(
   pins: Ref<Map<string, Point>>,
   rebuild: () => void,
   pick: (node: GraphNode, anchor: Point, target?: GraphNode) => void,
+  clearSelection: () => void,
 ) {
   const canvas = useTemplateRef<SVGSVGElement>('canvas')
   const group = ref(-1)
@@ -106,6 +108,7 @@ export function useViewport(
     canvas.value!.setPointerCapture(event.pointerId)
     gesture.value = {
       id: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin, node,
+      background: element === canvas.value,
       mode: !node ? 'pan' : element.closest('[data-port]') ? 'connect' : 'move',
     }
   }
@@ -133,6 +136,7 @@ export function useViewport(
     const g = gesture.value
     if (!g || g.id !== event.pointerId) return
     drag(event)
+    if (g.background && !pointer.value) clearSelection()
     if (g.node && (!pointer.value || target.value)) {
       pick(g.node, { x: event.clientX, y: event.clientY }, target.value)
     }

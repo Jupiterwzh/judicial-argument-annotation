@@ -41,9 +41,10 @@ function resize(side: 'left' | 'right', value: number) {
 
 function drag(event: PointerEvent, side: 'left' | 'right') {
   if (!(event.currentTarget as Element).hasPointerCapture(event.pointerId)) return
-  const box = panels.value!.getBoundingClientRect()
-  const offset = side === 'left' ? event.clientX - box.left : box.right - event.clientX
-  resize(side, offset * 100 / box.width)
+  const panel = panels.value!
+  const x = event.clientX - panel.getBoundingClientRect().left - panel.clientLeft
+  const percent = x * 100 / panel.clientWidth
+  resize(side, side === 'left' ? percent : 100 - percent)
 }
 
 function showAt(point: Point) {
@@ -62,6 +63,21 @@ function pick(item: Ref, point: Point) {
   const editing = !!w.edit
   w.pick(item)
   if (!editing && w.edit) showAt(point)
+}
+
+function clearSelection() {
+  if (!w.edit && !w.deleting) w.select(null)
+}
+
+let press: PointerEvent | undefined
+function clickBackground(event: MouseEvent) {
+  const start = press
+  press = undefined
+  const target = event.target
+  if (!start || start.target !== target || Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) >= 4) return
+  if (target instanceof Element && target.matches(
+    '.relation-panels, .board, .panel, .pane-head, .entries, .ledger .empty, .paper-scroll, #source, #source > span:not([data-id])',
+  ) && window.getSelection()?.isCollapsed) clearSelection()
 }
 
 async function open(id: string) {
@@ -207,7 +223,8 @@ onUnmounted(() => {
       <button v-else-if="w.uncertain" :disabled="!!w.operation" class="outline push" @click="w.retry">重试并核实</button>
       <button v-else class="icon push" aria-label="关闭提示" @click="w.error = ''; w.refresh()"><X /></button>
     </div>
-    <main ref="panels" class="relation-panels" :style="{ '--left': left + '%', '--right': right + '%' }">
+    <main ref="panels" class="relation-panels" :style="{ '--left': left + '%', '--right': right + '%' }"
+          @pointerdown="press = $event" @click="clickBackground">
       <RelationBasis :key="w.doc.id" :w="w" />
       <div role="separator" tabindex="0" aria-label="调整命题与图宽度" aria-orientation="vertical"
            :aria-valuenow="left" :aria-valuemin="18" :aria-valuemax="50" class="handle"
@@ -220,7 +237,7 @@ onUnmounted(() => {
         <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows"
                        :types="w.doc.types" :selected="w.selected" :readonly="w.locked || !!w.edit"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
-                       @select="pick" @connect="connect" />
+                       @select="pick" @connect="connect" @clear="clearSelection" />
         <div class="selection row" v-if="!w.edit && !w.locked && (w.selected?.kind === 'P' || w.hint)">
           <span>{{ w.hint || '已选 ' + w.selected?.id + '，再选一个命题建立关系' }}</span>
           <button class="push" @click="w.select(null)">取消选中<X /></button>
@@ -279,7 +296,7 @@ onUnmounted(() => {
 .editing, .status { flex: none; white-space: nowrap }
 .case-title span { overflow: hidden; text-overflow: ellipsis }
 .relation-panels {
-  flex: 1; min-height: 0; display: grid; margin: var(--gap) var(--pad);
+  flex: 1; min-height: 0; display: grid; border: solid transparent; border-width: var(--gap) var(--pad);
   --side-space: calc(100% - 2 * var(--gap) - 360px);
   --ledger-size: clamp(166px, var(--right), var(--side-space) - 246px);
   grid-template-columns: clamp(246px, var(--left), var(--side-space) - var(--ledger-size))
@@ -301,7 +318,7 @@ onUnmounted(() => {
   .relation-tools { order: 2; width: 100%; justify-content: center }
 }
 @media (max-width: 760px) {
-  .relation-panels { display: flex; flex-direction: column; overflow: auto; margin: 8px; gap: 8px }
+  .relation-panels { display: flex; flex-direction: column; overflow: auto; border-width: 8px; gap: 8px }
   .board { flex: none }
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
   .basis { order: 2; flex: none; height: 50dvh }
