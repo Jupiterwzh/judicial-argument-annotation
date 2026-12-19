@@ -96,19 +96,27 @@ function selection() {
   if (start < end) return { start, end }
 }
 
-let drawing: number | undefined
+const drawing = ref<number>()
 let ignoreClick = false
 
 function start(event: PointerEvent) {
   ignoreClick = false
   if (event.button === 0 && event.isPrimary && !locked && (preview.value || (!full.value && tool === 'select'))) {
-    drawing = event.pointerId
+    drawing.value = event.pointerId
+  }
+}
+
+function clearOnBlank(event: MouseEvent) {
+  if (preview.value || drag.value || ignoreClick || selection()) return
+  const element = event.target as HTMLElement
+  if (element.matches('.paper-scroll, .paper, .surface, #source') && event.offsetX < element.clientWidth) {
+    emit('select', null)
   }
 }
 
 function finish(event: PointerEvent) {
-  if (drawing !== event.pointerId) return
-  drawing = undefined
+  if (drawing.value !== event.pointerId) return
+  drawing.value = undefined
   const span = selection()
   if (!span || locked || (!preview.value && (full.value || tool !== 'select'))) return
   window.getSelection()?.removeAllRanges()
@@ -119,8 +127,8 @@ function finish(event: PointerEvent) {
 
 function abort(event: Event) {
   if (event instanceof KeyboardEvent && event.key !== 'Escape') return
-  if (drawing === undefined) return
-  drawing = undefined
+  if (drawing.value === undefined) return
+  drawing.value = undefined
   ignoreClick = true
   window.getSelection()?.removeAllRanges()
 }
@@ -161,7 +169,6 @@ onUnmounted(() => events.abort())
     <header class="pane-head row">
       <button class="tab" :aria-pressed="!full" :disabled="!!preview || !!drag" @click="show(false)">裁判理由</button>
       <button class="tab" :aria-pressed="full" :disabled="!!preview || !!drag || splitting" @click="show(true)">文书全文</button>
-      <span class="word-count">{{ full ? chars.length : range.end - range.start }} 字</span>
       <div class="zoom row push">
         <ToolButton class="icon" label="缩小字号" hint="将原文字号减小一级"
                     :disabled-reason="size <= 15 ? '已是最小字号' : ''" @click="size--"><Minus /></ToolButton>
@@ -176,11 +183,12 @@ onUnmounted(() => events.abort())
       <button class="push" @click="adjust(false)">取消</button>
       <button class="primary" @click="apply">应用范围</button>
     </div>
-    <div ref="scroll" class="paper-scroll" @scroll="cut = undefined">
+    <div ref="scroll" class="paper-scroll" @scroll="cut = undefined"
+         @pointerdown.capture="ignoreClick = false" @click="clearOnBlank">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
         <div class="section-title">{{ full ? '文书全文' : '裁判理由' }}</div>
-        <div class="surface" :class="{ resizing: drag, invalid }">
+        <div class="surface" :class="{ resizing: drag, invalid, drawing: drawing !== undefined }">
           <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
                :class="{ full, adjusting: preview, splitting, splittable: cut }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
@@ -193,12 +201,13 @@ onUnmounted(() => events.abort())
           <div v-for="(box, index) in highlights" :key="index" class="ghost"
                :style="{ top: box.y+'px', left: box.x+'px', width: box.width+'px', height: box.height+'px' }" />
           <div v-for="h in handles" :key="h.edge" :data-edge="h.edge" class="edge"
-               :style="{ top: h.top+'px', left: h.left+'px', '--line-height': h.height+'px' }"
+               :style="{ top: h.top+'px', left: h.left+'px', height: h.height+'px' }"
                @pointerdown.stop.prevent="begin($event, h.edge)" @pointermove="move"
                @pointerup="release" @lostpointercapture="cancel" @pointercancel="cancel" />
         </div>
       </div>
     </div>
+    <span class="word-count">{{ full ? chars.length : range.end - range.start }} 字</span>
   </section>
 </template>
 
@@ -237,28 +246,25 @@ onUnmounted(() => events.abort())
 }
 .edge {
   position: absolute;
-  width: 18px;
-  height: 16px;
-  margin-left: -9px;
+  width: 7px;
   cursor: ew-resize;
   touch-action: none;
   user-select: none;
 }
-.edge::before, .edge::after { content: ""; position: absolute; background: var(--edge) }
-.edge::before { width: 3px; left: 7.5px; height: var(--line-height); pointer-events: none }
-.edge::after {
-  width: 10px;
-  height: 10px;
-  left: 4px;
-  top: 3px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1.5px white;
-  pointer-events: auto;
+.edge::before {
+  content: "";
+  position: absolute;
+  inset-block: -1px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edge);
+  pointer-events: none;
 }
-.edge:hover::after { transform: scale(1.2) }
-.edge[data-edge=start] { margin-top: -10px }
-.edge[data-edge=end] { margin-top: calc(var(--line-height) - 6px) }
-.edge[data-edge=start]::before { top: 10px }
-.edge[data-edge=end]::before { bottom: 10px }
-.resizing .edge, .resizing .edge::after { pointer-events: none }
+.edge:hover::before, .resizing .edge::before { width: 5px; box-shadow: 0 0 0 1px white }
+/* 热区向片段内部延展，外侧仍能紧贴边界起笔划选下一段。 */
+.edge[data-edge=start] { margin-left: -1px }
+.edge[data-edge=end] { margin-left: -6px }
+.edge[data-edge=start]::before { left: 0 }
+.edge[data-edge=end]::before { right: 0 }
+.resizing .edge, .drawing .edge { pointer-events: none }
 </style>

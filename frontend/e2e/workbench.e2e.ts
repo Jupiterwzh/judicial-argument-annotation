@@ -270,6 +270,15 @@ test('拖动两端跨行调整，重叠保护且撤销保留标签', async ({ pa
   await resize(page, 'end', extension)
   await expect(active).toHaveText(prefix + primary + extension)
   expect(await active.evaluate(el => el.getClientRects().length)).toBeGreaterThan(1)
+  for (const edge of ['start', 'end']) {
+    expect(await active.evaluate((el, which) => {
+      const rects = [...el.getClientRects()]
+      const line = which === 'start' ? rects[0] : rects.at(-1)!
+      const x = which === 'start' ? line.left : line.right
+      return [line.top + 2, line.top + line.height / 2, line.bottom - 2].every(y =>
+        document.elementFromPoint(x, y)?.getAttribute('data-edge') === which)
+    }, edge)).toBe(true)
+  }
   await resize(page, 'end', '对方可以')
   await expect(page.locator('.toast')).toContainText(neighbor)
   await expect(active).toHaveText(prefix + primary + extension)
@@ -286,6 +295,23 @@ test('拖动两端跨行调整，重叠保护且撤销保留标签', async ({ pa
   await resize(page, 'start', '可以请求')
   await expect(active).toHaveText('可以请求其支付。')
   await expect(page.locator('#source [data-id]').first()).toHaveText(prefix + primary + extension)
+})
+
+test('点击原文和列表空白取消选中，点击标签和工具保留选择', async ({ page, sample }) => {
+  await page.goto('/')
+  await expect(page.locator('h1')).toHaveText(sample[0].title)
+  await draw(page, '原告已依约提供劳务，')
+  const mark = page.locator('#source [data-id]')
+  await button(page, /个别事实判断/).click()
+  await button(page, '放大字号').click()
+  await expect(mark).toHaveClass(/selected/)
+  for (const area of ['.paper', '.entries', '#source span:not([data-id])']) {
+    await page.locator(area).first().click({ position: { x: 8, y: 7 } })
+    await expect(button(page, '删除')).toBeDisabled()
+    await expect(page.locator('[data-edge]')).toHaveCount(0)
+    await mark.click()
+    await expect(mark).toHaveClass(/selected/)
+  }
 })
 
 test('选择与相邻划选共存，重复或重叠仅显示临时提示', async ({ page, sample }) => {
@@ -312,11 +338,16 @@ test('选择与相邻划选共存，重复或重叠仅显示临时提示', async
   await expect(page.locator('article .entry').last()).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('页签旁显示字数，工具提示可聚焦、关闭且不超出窄屏', async ({ page, sample }) => {
+test('右下角显示字数，工具提示可聚焦、关闭且不超出窄屏', async ({ page, sample }) => {
   await page.goto('/')
   const { range, text } = sample[0]
-  const count = page.locator('.reader .pane-head .word-count')
+  const count = page.locator('.reader > .word-count')
   await expect(count).toHaveText((range.end - range.start) + ' 字')
+  expect(await count.evaluate(node => {
+    const panel = node.parentElement!.getBoundingClientRect()
+    const box = node.getBoundingClientRect()
+    return panel.right - box.right < 24 && panel.bottom - box.bottom < 12
+  })).toBe(true)
   await expect(page.locator('.reader footer')).toHaveCount(0)
   await button(page, '文书全文').click()
   await expect(count).toHaveText(Array.from(text).length + ' 字')

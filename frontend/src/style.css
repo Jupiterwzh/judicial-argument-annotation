@@ -152,7 +152,7 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 }
 #source > span.selected, #source > span[data-id]:hover { box-shadow: 0 0 0 1px var(--tag); border-color: var(--tag) }
 .reader { container-type: inline-size }
-.word-count { color: var(--gray); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.word-count { align-self: flex-end; margin: 0 16px 6px; color: var(--gray); font-size: 13px; font-variant-numeric: tabular-nums }
 .count, .pending, .tag, .badge { border-radius: 5px; font-size: 12px; padding: 2px 7px; display: inline-flex; align-items: center }
 .count { background: #edf2f6; font-weight: 600; color: #465c6e }
 .pending { color: #96580b; background: #fff3d9; min-height: 24px; gap: 1px }

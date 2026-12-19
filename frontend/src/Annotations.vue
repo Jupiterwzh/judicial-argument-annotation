@@ -64,7 +64,7 @@ function label(code: string) {
       </div>
     </header>
 
-    <div ref="list" class="entries">
+    <div ref="list" class="entries" @click.self="!disableSelection && $event.offsetX < list!.clientWidth && emit('locate', null)">
       <div v-if="!w.items.length" class="empty">
         <svg width="120" height="86" viewBox="0 0 120 86" fill="none" aria-hidden="true">
           <path fill="#edf6f5" d="M9 48a48 36 0 1 1 96 0c0 22-19 31-50 31S9 70 9 48Z" />
