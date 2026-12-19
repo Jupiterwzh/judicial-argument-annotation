@@ -241,6 +241,33 @@ test('悬停查看原文，拖动主体移动、空白平移、连接点连线�
   await expect(entry('R1')).toContainText('J(P4,P5)')
 })
 
+test('反对关系可查看但没有连接点，也不能作为拖线目标', async ({ page, workbench }) => {
+  const { part, entry, editor, connect, create, button } = workbench
+  await connect('P4', 'P5')
+  await expect(button('匹配')).toHaveCount(0)
+  await create('R1', 'S(P4,P5)')
+  await connect('R1', 'P6')
+  await expect(button('支持')).toHaveCount(0)
+  await create('R2', 'A(P6,S(P4,P5))')
+  await part('R2').hover()
+  await expect(part('R2').locator('[data-port]')).toHaveCount(0)
+  await expect(page.locator('.graph-preview b')).toHaveText('R2')
+
+  await part('P7').hover()
+  await part('P7').locator('[data-port]').hover()
+  await page.mouse.down()
+  const box = (await part('R2').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 })
+  await expect(part('R1')).toHaveClass(/candidate/)
+  await expect(part('R2')).not.toHaveClass(/candidate|target/)
+  await expect(part('R2').locator('.role')).toHaveCount(0)
+  await page.mouse.up()
+  await expect(editor).toHaveCount(0)
+  await expect(page.locator('.selection')).toHaveCount(0)
+  await part('R2').click()
+  await expect(entry('R2')).toContainText('A(P6,S(P4,P5))')
+})
+
 test('同一合框按原文命题悬停、点选和双向连线，新建浮窗允许改选命题', async ({ page, workbench }) => {
   const { button, editor, entry, node, part, connect, create } = workbench
   await connect('P2', 'P13')
@@ -343,10 +370,13 @@ test('组合与匹配共用 ⊕ 时，在新建浮窗内明确选择要引用的
   await button('选用 R2').click()
   await create('R3', 'S(M(J(P4,P5),P2),P6)')
   await expect(entry('R3')).toContainText('S(R2,P6)')
+  await connect('R1', 'P6')
+  await expect(editor.locator('header strong')).toHaveText('S(J(P4,P5),P6)')
+  await expect(button('选用 R2')).toHaveCount(0)
 })
 
-test('原文、列表和图中点选对象，定位同址冲突，窄屏继续标注', async ({ page, workbench }) => {
-  const { button, editor, node, entry, source, create, command, deletion } = workbench
+test('点选、拖线和更换参数时排除同址关系，窄屏继续标注', async ({ page, workbench }) => {
+  const { button, editor, node, entry, source, create, command, deletion, connect } = workbench
   await entry('P4').click()
   await button('原文').click()
   await source('P5').click()
@@ -354,15 +384,31 @@ test('原文、列表和图中点选对象，定位同址冲突，窄屏继续�
   await expect(button('确认新建')).toBeEnabled()
   await page.keyboard.press('Enter')
   await expect(node('R1')).toBeVisible()
+  await connect('P5', 'P4')
+  await expect(editor).toHaveCount(0)
+  await expect(page.locator('.selection')).toHaveCount(0)
   await node('P5').click()
   await node('P4').click()
+  await expect(editor).toHaveCount(0)
+  await expect(page.locator('.selection')).toContainText('已选 P4')
+  await node('P6').click()
   await button('反对').click()
   await button('调换方向').click()
-  await expect(editor).toContainText('A(P4,P5)')
-  await expect(editor).toContainText('同址冲突')
+  await button('参数 1').click()
+  await source('P5').click()
+  await expect(editor.locator('header strong')).toHaveText('A(P6,P4)')
+  await expect(editor.locator('.problem')).toHaveCount(0)
+  await button('同一').click()
+  await editor.getByRole('button', { name: '添加成员' }).click()
+  await source('P5').click()
+  await expect(editor).toContainText('I(P6,P4,P5)')
+  await button('移除参数 1').click()
+  await expect(editor).toContainText('I(…,P4,P5)')
+  await expect(button('移除参数 1')).toHaveCount(0)
+  await expect(editor.locator('.problem')).toHaveCount(0)
   await expect(button('确认新建')).toBeDisabled()
-  await editor.getByRole('button', { name: 'R1', exact: true }).click()
   await button('取消').click()
+  await entry('R1').click()
   await expect(entry('R1')).toContainText('J(P4,P5)')
 
   await page.setViewportSize({ width: 390, height: 844 })
