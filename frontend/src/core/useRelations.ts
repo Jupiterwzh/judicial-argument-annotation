@@ -42,6 +42,12 @@ export function useRelations() {
   const applicable = (args: PartialRow['args']) => doc.value?.types.filter(t => rules.value.arrange(t, args)) ?? []
   const alternatives = computed(() => applicable(edit.value?.partial.args ?? []))
   const outerTypes = computed(() => selected.value ? applicable([selected.value]) : [])
+  const reversible = computed(() => {
+    const args = edit.value?.partial.args
+    if (!type.value?.ordered || args?.length !== 2) return false
+    const reverse = args.slice().reverse()
+    return rules.value.arrange(type.value, reverse)?.every((arg, i) => arg === reverse[i])
+  })
   const related = computed(() => descendants(table.value.rows, edit.value?.partial.args ?? [selected.value]))
   const choices = computed(() => {
     const i = position.value
@@ -211,7 +217,9 @@ export function useRelations() {
     if (!pending || locked.value) {
       if (previous?.kind === 'P' && item.kind === 'P' && !locked.value) {
         if (previous.id === item.id) return select(null)
+        select(item)
         start('add', [previous, item])
+        return
       }
       select(item)
       return
@@ -254,7 +262,9 @@ export function useRelations() {
   }
 
   function cancel() {
-    if (edit.value?.action === 'add' && selected.value?.kind === 'P') select(null)
+    if (edit.value && selected.value?.kind === 'P') {
+      select(edit.value.action === 'add' ? null : { kind: 'R', id: edit.value.partial.id })
+    }
     invalidate()
     edit.value = undefined
     targetPosition(-1)
@@ -335,7 +345,7 @@ export function useRelations() {
   return reactive({
     documents, doc, table, selected, edit, preview, candidates, checking, diagnostics, operation, uncertain, error,
     conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
-    position, targetPosition, choices, alternatives, outerTypes, related, pick, hint, flexible,
+    position, targetPosition, choices, alternatives, outerTypes, related, pick, hint, reversible,
     changeType, setArgs, cancel, apply, undo: () => history(false), redo: () => history(true), write,
     retry: () => uncertain.value && !operation.value && send(uncertain.value),
   })
