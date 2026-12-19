@@ -51,4 +51,7 @@ button:enabled:not([aria-disabled=true], .remove):hover { background: white }
   .relation-tools { font-size: 13px; gap: 1px }
   button { padding-inline: 5px }
 }
+@media (max-width: 440px) {
+  button:not(.icon) :deep(svg) { display: none }
+}
 </style>
