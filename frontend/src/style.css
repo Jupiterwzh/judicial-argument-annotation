@@ -105,16 +105,9 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 .panel { background: white; border-radius: 10px; border: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden }
 .pane-head { padding: 0 20px; min-height: 58px; border-bottom: 1px solid var(--line) }
 .pane-head > .lucide { color: var(--teal); width: 19px; height: 19px }
-.tab {
-  align-self: stretch;
-  border-bottom: 3px solid transparent;
-  border-radius: 0;
-  margin: 0 10px 0 0;
-  font-size: 15px;
-  color: var(--gray);
-  padding: 3px 4px 0;
-}
-.tab[aria-pressed=true] { color: var(--teal); border-bottom-color: var(--teal); font-weight: 600 }
+.full-toggle { gap: 7px; white-space: nowrap; cursor: pointer }
+.full-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal); cursor: inherit }
+.full-toggle:has(:disabled) { cursor: default; color: var(--gray) }
 .zoom { gap: 0; font-variant-numeric: tabular-nums; color: var(--gray); font-size: 13px }
 .zoom button { padding: 0 3px }
 .zoom .lucide { width: 15px }
@@ -129,8 +122,7 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 .section-title::before, .section-title::after { content: ''; width: 36px; height: 1px; background: #c9d4da }
 #source { line-height: 2.12; white-space: pre-wrap; text-align: justify; overflow-wrap: anywhere; letter-spacing: .025em; cursor: text }
 #source ::selection { background: #9fdad6; color: var(--ink) }
-#source.full > span { color: #637383 }
-#source.full .inside { color: inherit; background: #e6f4f1 }
+#source.full > span:not(.inside) { color: #737b85 }
 #source > span[data-id] {
   background: var(--tint);
   cursor: pointer;
@@ -216,7 +208,6 @@ dialog::backdrop { background: #12273c70 }
 @media (max-width: 1050px) {
   .pane-head { padding: 0 12px; gap: 6px }
   .paper { padding: 26px }
-  .tab { margin-right: 4px; font-size: 14px }
   .commands, .navigation, .editing { gap: 3px }
   .editing .divider { margin: 0 4px }
   .editing .icon { width: 32px; height: 32px }
@@ -275,7 +266,6 @@ dialog::backdrop { background: #12273c70 }
 }
 @container (max-width: 510px) {
   .reader .pane-head { padding: 0 9px; gap: 5px }
-  .reader .tab { margin: 0; font-size: 14px }
   .zoom button { width: 24px; min-height: 28px }
   .reader .outline { padding: 0 5px; font-size: 12px }
   .reader .outline svg { display: none }
@@ -283,13 +273,11 @@ dialog::backdrop { background: #12273c70 }
 }
 @container (max-width: 375px) {
   .reader .pane-head { padding: 0 6px; gap: 3px }
-  .reader .tab { font-size: 13px; padding-inline: 1px }
   .zoom button { width: 21px }
   .reader .outline { padding: 0 2px }
 }
 @container (max-width: 325px) {
   .reader .pane-head { padding: 0 4px }
-  .reader .tab { font-size: 12px }
   .zoom button { width: 19px }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none } }

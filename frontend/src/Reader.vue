@@ -41,11 +41,11 @@ const edgeTarget = computed<EdgeTarget | undefined>(() => {
     commit: span => w.redraw(item.id, span.start, span.end),
   }
 })
-const { drag, handles, highlights, invalid, begin, move, release, cancel, paint } =
+const { drag, target, handles, highlights, invalid, begin, move, release, cancel, paint } =
   useEdges(source, scroll, edgeTarget, value => emit('dragging', value))
 watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
-const range = computed(() => preview.value ?? w.range)
+const range = computed(() => preview.value ? target.value ?? preview.value : w.range)
 const sections = computed(() => {
   const parts: (Span & { text: string; active?: boolean; item?: Item })[] = []
   function add(start: number, end: number, active = true, item?: Item) {
@@ -77,10 +77,12 @@ async function show(all: boolean) {
   if (all) source.value?.querySelector('.inside')?.scrollIntoView({ block: 'nearest' })
 }
 
+let fullBeforeAdjust = false
 function adjust(enabled: boolean) {
+  if (enabled) fullBeforeAdjust = full.value
   preview.value = enabled ? { ...w.range } : undefined
   emit('adjust', enabled)
-  show(enabled).then(() => { if (enabled) jump('start') })
+  show(enabled || fullBeforeAdjust).then(() => { if (enabled) jump('start') })
 }
 
 function jump(edge: 'start' | 'end') {
@@ -189,8 +191,10 @@ onUnmounted(() => events.abort())
 <template>
   <section class="reader panel" aria-label="文书阅读">
     <header class="pane-head row">
-      <button class="tab" :aria-pressed="!full" :disabled="!!preview || !!drag" @click="show(false)">裁判理由</button>
-      <button class="tab" :aria-pressed="full" :disabled="!!preview || !!drag || splitting" @click="show(true)">文书全文</button>
+      <label class="full-toggle row">
+        <input type="checkbox" :checked="full" :disabled="!!preview || !!drag || splitting" @change="show(!full)">
+        显示全文
+      </label>
       <div class="zoom row push">
         <ToolButton class="icon" label="缩小字号" hint="将原文字号减小一级"
                     :disabled-reason="size <= 15 ? '已是最小字号' : ''" @click="size--"><Minus /></ToolButton>
@@ -201,10 +205,11 @@ onUnmounted(() => events.abort())
       <button v-if="!locked && !preview" class="outline" :disabled="!!drag" @click="adjust(true)"><ScanLine />调整裁判理由范围</button>
     </header>
     <div v-if="preview" class="notice">
-      <span>拖动高亮区域的起点或终点，仅调整本人的裁判理由。已选 {{ range.end - range.start }} 字</span>
+      <span>拖动两端竖线调整裁判理由范围，已选 {{ range.end - range.start }} 字</span>
       <div class="row">
         <button class="outline" :disabled="!!drag" @click="jump('start')"><ArrowUpToLine />定位起点</button>
         <button class="outline" :disabled="!!drag" @click="jump('end')"><ArrowDownToLine />定位终点</button>
+        <button class="outline" :disabled="!!drag" @click="preview = { ...w.range }">还原</button>
         <button class="push" :disabled="!!drag" @click="adjust(false)">取消</button>
         <button class="primary" :disabled="!!drag || locked" @click="apply">应用范围</button>
       </div>
@@ -214,7 +219,7 @@ onUnmounted(() => events.abort())
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
         <div class="section-title">{{ full ? '文书全文' : '裁判理由' }}</div>
-        <div class="surface" :class="{ resizing: drag, invalid, drawing: drawing !== undefined }">
+        <div class="surface" :class="{ resizing: drag, invalid: invalid && !preview, drawing: drawing !== undefined }">
           <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
                :class="{ full, adjusting: preview, splitting, splittable: cut }" @pointerleave="cut = undefined"
                @pointerdown="start"><span v-for="part in sections" :key="part.start"
@@ -239,11 +244,9 @@ onUnmounted(() => events.abort())
 
 <style scoped>
 .surface { position: relative; --edge: var(--teal) }
-.notice .row { margin-top: 6px; gap: 5px }
+.notice .row { margin-top: 6px; gap: 5px; flex-wrap: wrap }
 .notice .row button { padding-inline: 7px; min-height: 30px }
 #source.adjusting { user-select: none; cursor: default }
-#source.adjusting .inside { background: #ceede6; border-block: 1px solid #8dc6bb; padding-block: .15em }
-.resizing #source.adjusting .inside { background: transparent; border-color: transparent }
 #source.splitting { user-select: none; cursor: not-allowed }
 #source.splitting > span[data-id], .resizing #source > span[data-id] { cursor: inherit }
 #source.splittable > span[data-id] { cursor: url('/scissors.svg') 1 15, crosshair }

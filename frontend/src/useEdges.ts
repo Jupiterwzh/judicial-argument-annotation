@@ -74,7 +74,7 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
   const handles = shallowRef<Handle[]>([])
   const highlights = shallowRef<DOMRect[]>([])
   const invalid = ref(false)
-  let target: Span | undefined
+  const target = shallowRef<Span>()
   let frame = 0
 
   // 预览层独立于原文，避免命题序号随边界移动，导致指针下的字符重新排版。
@@ -87,7 +87,7 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
       return
     }
     const box = element.getBoundingClientRect()
-    const rects = target ? previewRects(element, target) : []
+    const rects = target.value && mark.classList.contains('selected') ? previewRects(element, target.value) : []
     highlights.value = rects.map(r => new DOMRect(r.left - box.left, r.top - box.top, r.width, r.height))
     const lines = rects.length ? rects : [...mark.getClientRects()]
     if (!lines.length) return
@@ -111,7 +111,7 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
   function move(event: PointerEvent) {
     const current = drag.value
     if (!current || current.pointer !== event.pointerId) return
-    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 3 && !target) return
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 3 && !target.value) return
     cancelAnimationFrame(frame)
     update(event.clientX, event.clientY)
   }
@@ -128,24 +128,22 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
     }
     const point = position(source.value, x, Math.min(viewport.bottom - 1, Math.max(viewport.top + 1, y)), active.value.origin)
     const candidate = point === undefined ? undefined : { ...active.value.span, [edge]: point }
-    target = candidate && candidate.start < candidate.end ? candidate : undefined
-    invalid.value = !target || active.value.invalid(target)
-    paint()
+    target.value = candidate && candidate.start < candidate.end ? candidate : undefined
+    invalid.value = !target.value || active.value.invalid(target.value)
   }
 
   function cancel() {
     if (!drag.value) return
     cancelAnimationFrame(frame)
-    target = undefined
+    target.value = undefined
     drag.value = undefined
     invalid.value = false
     notify(false)
-    paint()
   }
 
   function release(event: PointerEvent) {
     if (drag.value?.pointer !== event.pointerId) return
-    const span = target
+    const span = target.value
     cancel()
     if (span) active.value?.commit(span)
   }
@@ -157,6 +155,7 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
   }
 
   const observer = new ResizeObserver(paint)
+  watch(target, paint, { flush: 'post' })
   watch(active, () => {
     cancel()
     paint()
@@ -172,5 +171,5 @@ export function useEdges(source: Ref<HTMLElement | undefined>, scroll: Ref<HTMLE
     window.removeEventListener('blur', cancel)
     window.removeEventListener('keydown', escape, true)
   })
-  return { drag, handles, highlights, invalid, begin, move, release, cancel, paint }
+  return { drag, target, handles, highlights, invalid, begin, move, release, cancel, paint }
 }
