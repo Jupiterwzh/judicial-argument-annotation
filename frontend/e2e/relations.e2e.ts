@@ -17,6 +17,9 @@ function controls(page: Page) {
   }
   async function create(id: string, formula: string) {
     await expect(editor).toContainText(formula)
+    await expect(editor).toHaveCSS('position', /^(absolute|fixed)$/)
+    await expect(button('确认新建')).toBeEnabled()
+    await expect(editor).not.toContainText(/未确认，不随草稿保存|不影响其他关系/)
     await expect(button('确认新建')).toBeInViewport({ ratio: 1 })
     await button('确认新建').click()
     await expect(editor).toHaveCount(0)
@@ -67,6 +70,50 @@ const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
 })
 
 test.use({ viewport: { width: 1366, height: 768 } })
+
+test('从工具栏、列表、图上连线和嵌套操作新建时，浮窗可移动，选参不挤压画布', async ({ page, workbench }) => {
+  const { button, editor, entry, command, connect, create } = workbench
+  const canvas = page.locator('svg[aria-label="论证图画布"]')
+  const before = await canvas.boundingBox()
+  async function expectOverlay() {
+    await expect(editor).toBeInViewport({ ratio: 1 })
+    await expect(button('确认新建')).toBeInViewport({ ratio: 1 })
+    expect(await canvas.boundingBox()).toEqual(before)
+  }
+  await button('新建关系').click()
+  await expectOverlay()
+  await expect(button('确认新建')).toBeDisabled()
+  await button('组合').click()
+  await entry('P4').click()
+  await entry('P5').click()
+  await expect(editor).toContainText('J(P4,P5)')
+  await button('参数 2').click()
+  await expectOverlay()
+  await entry('P8').click()
+  await expect(editor).toContainText('J(P4,P8)')
+  const box = (await editor.boundingBox())!
+  const header = editor.locator('header')
+  await header.dragTo(header, {
+    sourcePosition: { x: 120, y: 12 },
+    targetPosition: { x: box.x > before!.x + 60 ? 60 : 180, y: 12 },
+  })
+  expect((await editor.boundingBox())!.x).not.toBe(box.x)
+  await expectOverlay()
+  await button('取消').click()
+
+  await entry('P4').click()
+  await entry('P5').click()
+  await expectOverlay()
+  await button('取消').click()
+  await connect('P4', 'P5')
+  await expectOverlay()
+  await button('组合').click()
+  await create('R1', 'J(P4,P5)')
+  await command('用组合匹配').click()
+  await expectOverlay()
+  await entry('P2').click()
+  await create('R2', 'M(J(P4,P5),P2)')
+})
 
 test('单击工作区空白取消选中，不沿用上个命题，也不丢弃正在编辑的关系', async ({ page, workbench }) => {
   const { button, command, editor, node, entry, source, create } = workbench
@@ -307,9 +354,10 @@ test('嵌套组合、匹配、支持和反对，复核增员与删除影响，�
 
   await button('新建关系').click()
   await expect(button('提交')).toBeDisabled()
-  await expect(editor).toContainText('不随草稿保存')
+  await expect(editor).not.toContainText('不随草稿保存')
   await button('保存').click()
-  await expect(status).toHaveText('已保存')
+  await expect(status).toContainText('本次草稿不含 R5 未确认的改动')
+  await expect(status).toContainText('已保存')
   await expect(editor).toBeVisible()
   await button('取消').click()
   await page.reload()
