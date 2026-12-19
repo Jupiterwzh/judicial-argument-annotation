@@ -18,15 +18,16 @@ async function setup() {
     .mockResolvedValueOnce(Response.json([copy, { ...copy, id: 'two' }]))
     .mockResolvedValueOnce(Response.json(copy))
   vi.stubGlobal('fetch', fetch)
-  const w = useWorkbench()
+  const notify = vi.fn()
+  const w = useWorkbench(notify)
   await w.init()
-  return { w, fetch }
+  return { w, fetch, notify }
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
 it('按全文码点划选、重排并保留原文，阻止重叠和越界', async () => {
-  const { w } = await setup()
+  const { w, notify } = await setup()
   expect(w.add(1, 1)).toBe(false)
   expect(w.add(0, 1)).toBe(false)
   w.add(3, 5)
@@ -34,7 +35,7 @@ it('按全文码点划选、重排并保留原文，阻止重叠和越界', asyn
   expect(w.items.map(i => [i.text, i.number])).toEqual([['𠮷乙', 1], ['丙丁', 2]])
   const [a, b] = w.items
   expect(w.redraw(b.id, 2, 4)).toBe(false)
-  expect(w.error).toContain(a.text)
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining(a.text))
   expect(w.setRange(2, 6)).toBe(false)
   expect(w.range).toEqual(copy.range)
   expect(w.setRange(0, 6)).toBe(true)
@@ -42,6 +43,23 @@ it('按全文码点划选、重排并保留原文，阻止重叠和越界', asyn
   expect(w.items.map(i => i.number)).toEqual([null, 1])
   expect(w.redraw(a.id, 0, 2)).toBe(true)
   expect(w.items[0]).toMatchObject({ text: '前𠮷', label: 'Non' })
+})
+
+it('重复划选逐次通知，不替换保存失败提示或创建新历史记录', async () => {
+  const { w, notify, fetch } = await setup()
+  w.add(1, 3)
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  expect(await w.save()).toBe(false)
+  const message = w.error
+  expect(message).toBeTruthy()
+  expect(w.add(1, 3)).toBe(false)
+  expect(w.add(1, 3)).toBe(false)
+  expect(notify).toHaveBeenCalledTimes(2)
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('重复'))
+  expect(w.error).toBe(message)
+  expect(w.status).toBe('failed')
+  w.undo()
+  expect(w.items).toHaveLength(0)
 })
 
 it('调整边界保留选中条目及标签，失败和原地释放不产生撤销记录', async () => {
