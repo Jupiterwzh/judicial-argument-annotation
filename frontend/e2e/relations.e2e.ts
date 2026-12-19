@@ -115,6 +115,27 @@ test('从工具栏、列表、图上连线和嵌套操作新建时，浮窗可�
   await create('R2', 'M(J(P4,P5),P2)')
 })
 
+for (const width of [1100, 390]) {
+  test(`${width}px 下从换行工具栏新建嵌套关系，补选参数时画布位置和尺寸保持不变`, async ({ page, workbench }) => {
+    const { entry, button, command, create } = workbench
+    await page.setViewportSize({ width, height: 844 })
+    await entry('P4').click()
+    await entry('P5').click()
+    await button('组合').click()
+    await create('R1', 'J(P4,P5)')
+
+    const canvas = page.locator('svg[aria-label="论证图画布"]')
+    const before = await canvas.boundingBox()
+    await command('用组合匹配').click()
+    await expect(button('确认新建')).toBeInViewport({ ratio: 1 })
+    expect(await canvas.boundingBox()).toEqual(before)
+    await entry('P2').click()
+    await expect(button('确认新建')).toBeEnabled()
+    expect(await canvas.boundingBox()).toEqual(before)
+    await create('R2', 'M(J(P4,P5),P2)')
+  })
+}
+
 test('单击工作区空白取消选中，不沿用上个命题，也不丢弃正在编辑的关系', async ({ page, workbench }) => {
   const { button, command, editor, node, entry, source, create } = workbench
   const canvas = page.locator('svg[aria-label="论证图画布"]')
