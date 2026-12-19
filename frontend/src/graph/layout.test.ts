@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { layout, type GraphInput } from './layout'
-import { portOffsets } from './geometry'
+import { nodeTargets, portOffsets } from './geometry'
 import type { Row } from '../core/relations'
 
 const types: GraphInput['types'] = [
@@ -21,6 +21,34 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('合框内每个编号都有完整热区和独立连接点，同一关系保留在框上', () => {
+    const { nodes, links } = layout(input(13, 'I P2 P13', 'I P2 P3'))
+    const node = nodes.find(n => n.id === 'P2')!
+    const parts = nodeTargets(node, portOffsets(nodes, links).get(node.id)!)
+    expect(parts.map(p => p.refs.map(r => r.id))).toEqual([['P2'], ['P3'], ['P13']])
+    let edge = -node.width / 2
+    for (const part of parts) {
+      expect(part.node.refs.map(r => r.id)).toEqual(['P2', 'P3', 'P13', 'R1', 'R2'])
+      expect(part.x - part.width / 2).toBe(edge)
+      expect(part.width).toBeGreaterThanOrEqual(part.id.length * 10 + 16)
+      expect(Math.abs(part.port.x) + 10).toBeLessThan(part.width / 2)
+      expect(part.port.y).toBeGreaterThan(node.height / 2)
+      edge = part.x + part.width / 2
+    }
+    expect(edge).toBe(node.width / 2)
+  })
+
+  it('共用加号的组合和匹配保留在同一热区，普通节点保持原连接点', () => {
+    const { nodes, links } = layout(input(3, 'J P1 P2', 'M R1 P3'))
+    const ports = portOffsets(nodes, links)
+    for (const node of nodes) {
+      const parts = nodeTargets(node, ports.get(node.id)!)
+      expect(parts).toHaveLength(1)
+      expect(parts[0]).toMatchObject({ refs: node.refs, port: ports.get(node.id), x: 0 })
+    }
+    expect(nodes.find(n => n.id === 'R1')!.refs.map(r => r.id)).toEqual(['R1', 'R2'])
+  })
+
   it('两个固定命题之间建立组合时，新图元避开手工位置', () => {
     const diagram = layout(input(2))
     const pins = new Map([['P1', { x: 30, y: 18 }], ['P2', { x: 75, y: 75 }]])

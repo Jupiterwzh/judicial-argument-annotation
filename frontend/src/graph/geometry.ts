@@ -1,4 +1,31 @@
 import type { GraphNode, Link, Point } from './layout'
+import type { Ref } from '../core/relations'
+
+export function boxWidth(ids: string[]) {
+  const longest = Math.max(...ids.map(id => id.length))
+  return ids.length * Math.max(ids.length === 1 ? 60 : 46, longest * 10 + 20)
+}
+
+export interface GraphTarget {
+  node: GraphNode
+  id: string
+  refs: Ref[]
+  x: number
+  width: number
+  port: Point
+}
+
+// 一个命题编号对应一个热区。共用 ⊕ 的关系没有独立位置，须保留全部候选。
+export function nodeTargets(node: GraphNode, port: Point): GraphTarget[] {
+  const groups = node.shape === 'box'
+    ? node.refs.filter(item => item.kind === 'P').map(item => [item])
+    : [node.refs]
+  const width = node.width / groups.length
+  return groups.map((refs, i) => ({
+    node, id: refs[0].id, refs, width, x: (i + 0.5) * width - node.width / 2,
+    port: groups.length === 1 ? port : { x: 0, y: node.height / 2 + 4 },
+  }))
+}
 
 export function bounds(nodes: GraphNode[], bends: Point[]) {
   const left = Math.min(...nodes.map(n => n.x - n.width / 2), ...bends.map(p => p.x))

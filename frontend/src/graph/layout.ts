@@ -1,4 +1,5 @@
 import dagre from '@dagrejs/dagre'
+import { boxWidth } from './geometry'
 import { arrange, incremental, type Block, type Previous } from './placement'
 import type { Ref, RelationType, Row } from '../core/relations'
 
@@ -61,7 +62,7 @@ function project({ propositions, rows, types }: GraphInput) {
     const label = ids.join('/')
     nodes.set(ids[0], {
       id: ids[0], shape: 'box', label, refs: ids.map(id => ({ kind: 'P', id })),
-      width: Math.max(60, label.length * 10 + 22), height: 36, x: 0, y: 0,
+      width: boxWidth(ids), height: 36, x: 0, y: 0,
     })
     for (const id of ids) anchors.set(id, ids[0])
   }
