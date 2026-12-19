@@ -36,10 +36,12 @@ class Documents {
             """;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final LabelCatalog.Definition rules;
 
-    Documents(JdbcTemplate jdbc, ObjectMapper mapper) {
+    Documents(JdbcTemplate jdbc, ObjectMapper mapper, LabelCatalog catalog) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.rules = catalog.current;
     }
 
     @GetMapping
@@ -59,6 +61,10 @@ class Documents {
                        a.items, d.body_version, t.guide_version, t.label_version, a.generation
                 """ + ASSIGNED + " and d.id = ?" + (lock ? " for update of d, a" : "");
         var states = jdbc.query(sql, (rs, i) -> {
+            if (!rules.guideVersion().equals(rs.getString("guide_version"))
+                    || !rules.labelVersion().equals(rs.getString("label_version"))) {
+                throw new Failure(409, "当前规范与任务绑定的指南和标签体系版本不匹配。");
+            }
             boolean submitted = rs.getBoolean("submitted");
             boolean open = rs.getBoolean("stage_open");
             var binding = String.join("/", TASK, id, ACTOR, rs.getString("body_version"),
@@ -66,7 +72,7 @@ class Documents {
             return new State(new Copy(id, rs.getString("title"), rs.getString("body"), submitted,
                     submitted && open, rs.getLong("version"), binding,
                     new Range(rs.getInt("range_start"), rs.getInt("range_end")),
-                    decode(rs.getString("items"), new TypeReference<>() {}), LABELS), open);
+                    decode(rs.getString("items"), new TypeReference<>() {}), rules.entries()), open);
         }, ACTOR, TASK, id);
         if (states.isEmpty()) throw new Failure(403, "该文书未分配给你或已被排除。");
         return states.getFirst();
@@ -121,7 +127,7 @@ class Documents {
         Range range = withdrawing ? copy.range : change.range;
         List<Item> items = withdrawing ? copy.items : change.items;
         if (!withdrawing) {
-            var issues = Elements.check(copy.text, range, items, submitting);
+            var issues = Elements.check(copy.labels, copy.text, range, items, submitting);
             if (!issues.isEmpty()) throw new Failure(422, issues.getFirst().message(), issues);
         }
         int updated = jdbc.update("""

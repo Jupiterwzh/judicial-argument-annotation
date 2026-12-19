@@ -12,15 +12,18 @@ class DemoTask implements ApplicationRunner {
     static final String TASK = "civil";
 
     private final JdbcTemplate jdbc;
+    private final LabelCatalog.Definition rules;
 
-    DemoTask(JdbcTemplate jdbc) {
+    DemoTask(JdbcTemplate jdbc, LabelCatalog catalog) {
         this.jdbc = jdbc;
+        this.rules = catalog.current;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        jdbc.update("insert into demo_task(id, guide_version, label_version) values (?, '1', '1') on conflict do nothing", TASK);
+        jdbc.update("insert into demo_task(id, guide_version, label_version) values (?, ?, ?) on conflict do nothing",
+                TASK, rules.guideVersion(), rules.labelVersion());
         add("01", "余某与徐某劳务合同纠纷案",
                 "江苏省南京市鼓楼区人民法院\n（2023）苏 0106 民初 18909 号\n（标注规范示例，裁判理由以外的段落为模拟内容）\n\n"
                 + "原告余某请求被告徐某支付劳务报酬。双方对尚欠数额存在争议。\n\n本院认为，",

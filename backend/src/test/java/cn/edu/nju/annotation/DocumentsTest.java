@@ -82,6 +82,9 @@ class DocumentsTest {
                     .isEqualTo(409);
             assertThat(status(api.post().uri("/submit"), revised)).isEqualTo(200);
             var sql = context.getBean(JdbcTemplate.class);
+            sql.update("update demo_task set label_version=label_version || '-unknown'");
+            assertThat(api.get().exchange((req, res) -> res.getStatusCode().value()).intValue()).isEqualTo(409);
+            sql.update("update demo_task set label_version=?", context.getBean(LabelCatalog.class).current.labelVersion());
             sql.update("update demo_task set stage_open=false");
             var closed = get(api);
             assertThat(closed.canWithdraw()).isFalse();

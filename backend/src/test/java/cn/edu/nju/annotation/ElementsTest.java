@@ -8,6 +8,22 @@ import static cn.edu.nju.annotation.Elements.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ElementsTest {
+    private final List<Label> labels;
+
+    ElementsTest() throws java.io.IOException {
+        labels = new LabelCatalog(new com.fasterxml.jackson.databind.ObjectMapper()).current.entries();
+    }
+
+    @Test
+    void acceptsAdditionalLevelFromTheCatalog() {
+        var expanded = new java.util.ArrayList<>(labels);
+        expanded.add(new Label("EX", "额外子类", "SM-C", true, true, true, true, "用于测试第三级路径"));
+        var rules = new LabelCatalog.Definition("1", "2", expanded);
+        var items = List.of(new Item("a", 1, 2, "𠮷", List.of("SM", "SM-C", "EX")));
+        assertThat(check(rules.entries(), text, range, items, true)).isEmpty();
+        assertThat(check(labels, text, range, items, false)).isNotEmpty();
+    }
+
     private final String text = "甲𠮷乙";
     private final Range range = new Range(1, 3);
     private final Item first = new Item("a", 1, 2, "𠮷", List.of("SM"));
@@ -15,14 +31,14 @@ class ElementsTest {
 
     @Test
     void validatesCodePointsAdjacentSpansAndLabelPrefixes() {
-        assertThat(check(text, range, List.of(second, first), true)).isEmpty();
+        assertThat(check(labels, text, range, List.of(second, first), true)).isEmpty();
         for (var path : List.of(List.<String>of(), List.of("GM"), List.of("IS"), List.of("Non"))) {
             var items = List.of(new Item("a", 1, 2, "𠮷", path));
-            assertThat(check(text, range, items, false)).isEmpty();
-            assertThat(check(text, range, items, true)).isNotEmpty();
+            assertThat(check(labels, text, range, items, false)).isEmpty();
+            assertThat(check(labels, text, range, items, true)).isNotEmpty();
         }
-        assertThat(check(text, range, List.of(), false)).isEmpty();
-        assertThat(check(text, range, List.of(), true)).isNotEmpty();
+        assertThat(check(labels, text, range, List.of(), false)).isEmpty();
+        assertThat(check(labels, text, range, List.of(), true)).isNotEmpty();
     }
 
     @Test
@@ -35,7 +51,7 @@ class ElementsTest {
                 new Item("b", 2, 3, "甲", List.of()),
                 new Item("b", 2, 3, "乙", List.of("GM-L")),
                 new Item("b", 2, 3, "乙", List.of("GM", "SM-C")))) {
-            assertThat(check(text, range, List.of(first, invalid), false)).isNotEmpty();
+            assertThat(check(labels, text, range, List.of(first, invalid), false)).isNotEmpty();
         }
     }
 }

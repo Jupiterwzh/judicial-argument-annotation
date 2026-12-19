@@ -1,0 +1,126 @@
+{
+  "guideVersion": "1",
+  "labelVersion": "1",
+  "entries": [
+    {
+      "code": "SF",
+      "name": "个别事实判断",
+      "parent": null,
+      "terminal": true,
+      "proposition": true,
+      "individual": true,
+      "normative": false,
+      "description": "描述本案中发生的事情或证据情况，例如“原告已依约提供劳务”。"
+    },
+    {
+      "code": "GF",
+      "name": "一般事实判断",
+      "parent": null,
+      "terminal": true,
+      "proposition": true,
+      "individual": false,
+      "normative": false,
+      "description": "说明可用于同类情形的经验或知识，例如社会常识、科学规律或行业中通常发生的事实。"
+    },
+    {
+      "code": "SM",
+      "name": "个别规范判断",
+      "parent": null,
+      "terminal": true,
+      "proposition": true,
+      "individual": true,
+      "normative": true,
+      "description": "评价本案的法律关系、权利义务、程序或证据。例如“被告应向原告支付该款项”。"
+    },
+    {
+      "code": "GM",
+      "name": "一般规范判断",
+      "parent": null,
+      "terminal": false,
+      "proposition": true,
+      "individual": false,
+      "normative": true,
+      "description": "说明适用于同类情形的规则，例如“当事人应当按照约定全面履行自己的义务”。请按原文明示的规范来源选择子类型。"
+    },
+    {
+      "code": "IS",
+      "name": "争议焦点",
+      "parent": null,
+      "terminal": true,
+      "proposition": false,
+      "individual": null,
+      "normative": null,
+      "description": "概括需要解决的问题，或用作分项说理的小标题，例如“关于第二个争议焦点”。不计入命题序号。"
+    },
+    {
+      "code": "Non",
+      "name": "非论证成分",
+      "parent": null,
+      "terminal": true,
+      "proposition": false,
+      "individual": null,
+      "normative": null,
+      "description": "与当前论证无关的文字，例如仅说明文书编排的附注。不计入命题序号。"
+    },
+    {
+      "code": "SM-C",
+      "name": "合同及合同解释",
+      "parent": "SM",
+      "terminal": true,
+      "proposition": true,
+      "individual": true,
+      "normative": true,
+      "description": "本案合同的具体条款或对条款的规范性解释。仅认定双方存在合同关系时，保留上一级标签。"
+    },
+    {
+      "code": "GM-L",
+      "name": "法律条文",
+      "parent": "GM",
+      "terminal": true,
+      "proposition": true,
+      "individual": false,
+      "normative": true,
+      "description": "直接引用或忠实转述具有法源地位的规范性文件，包括司法解释。"
+    },
+    {
+      "code": "GM-I",
+      "name": "法律解释",
+      "parent": "GM",
+      "terminal": true,
+      "proposition": true,
+      "individual": false,
+      "normative": true,
+      "description": "在条文本身的内容之外，解释条文的含义、适用范围或适用条件。"
+    },
+    {
+      "code": "GM-U",
+      "name": "习惯与行业惯例",
+      "parent": "GM",
+      "terminal": true,
+      "proposition": true,
+      "individual": false,
+      "normative": true,
+      "description": "将社会习惯、交易习惯或行业惯例作为应当遵守的规则。仅描述行业常态时，属于一般事实判断。"
+    },
+    {
+      "code": "GM-M",
+      "name": "道德与价值观念",
+      "parent": "GM",
+      "terminal": true,
+      "proposition": true,
+      "individual": false,
+      "normative": true,
+      "description": "以公平、诚信、公序良俗等价值判断或基本原则作为裁判依据。"
+    },
+    {
+      "code": "GM-O",
+      "name": "其他规范判断",
+      "parent": "GM",
+      "terminal": true,
+      "proposition": true,
+      "individual": false,
+      "normative": true,
+      "description": "一般规范判断无法归入其他来源时使用，例如无法进一步归类的政策要求。"
+    }
+  ]
+}

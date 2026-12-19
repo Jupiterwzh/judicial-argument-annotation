@@ -11,35 +11,21 @@ final class Elements {
 
     record Item(String id, Integer start, Integer end, String text, List<String> labels) {}
     record Label(String code, String name, String parent, boolean terminal, boolean proposition,
-                 Boolean individual, Boolean normative) {}
+                 Boolean individual, Boolean normative, String description) {}
     record Issue(String message, String itemId) {}
 
-    static final List<Label> LABELS = List.of(
-            new Label("SF", "个别事实判断", null, true, true, true, false),
-            new Label("GF", "一般事实判断", null, true, true, false, false),
-            new Label("SM", "个别规范判断", null, true, true, true, true),
-            new Label("GM", "一般规范判断", null, false, true, false, true),
-            new Label("IS", "争议焦点", null, true, false, null, null),
-            new Label("Non", "非论证成分", null, true, false, null, null),
-            new Label("SM-C", "合同及合同解释", "SM", true, true, true, true),
-            new Label("GM-L", "法律条文", "GM", true, true, false, true),
-            new Label("GM-I", "法律解释", "GM", true, true, false, true),
-            new Label("GM-U", "习惯与行业惯例", "GM", true, true, false, true),
-            new Label("GM-M", "道德与价值观念", "GM", true, true, false, true),
-            new Label("GM-O", "其他规范判断", "GM", true, true, false, true));
-
-    private static Label resolve(List<String> path) {
+    private static Label resolve(List<Label> labels, List<String> path) {
         String parent = null;
         Label current = null;
         for (String code : path) {
-            current = LABELS.stream().filter(label -> label.code.equals(code)).findFirst().orElse(null);
+            current = labels.stream().filter(label -> label.code.equals(code)).findFirst().orElse(null);
             if (current == null || !Objects.equals(current.parent, parent)) return null;
             parent = code;
         }
         return current;
     }
 
-    static List<Issue> check(String text, Range range, List<Item> items, boolean submitting) {
+    static List<Issue> check(List<Label> labels, String text, Range range, List<Item> items, boolean submitting) {
         int[] points = text.codePoints().toArray();
         if (range == null || !range.inside(0, points.length)) {
             return List.of(new Issue("请在全文内选择连续的裁判理由。", null));
@@ -63,12 +49,12 @@ final class Elements {
                     issues.add(new Issue("片段内容与原文不符。", item.id));
                 }
             }
-            Label label = item.labels == null ? null : resolve(item.labels);
+            Label label = item.labels == null ? null : resolve(labels, item.labels);
             if (item.labels == null || label == null && !item.labels.isEmpty()) {
                 issues.add(new Issue("标签路径无效。", item.id));
-            } else if (submitting && (label == null || !label.terminal)) {
+            } else if (submitting && (label == null || !label.terminal())) {
                 issues.add(new Issue("请补全标签。", item.id));
-            } else if (label != null && label.proposition) {
+            } else if (label != null && label.proposition()) {
                 proposition = true;
             }
         }
