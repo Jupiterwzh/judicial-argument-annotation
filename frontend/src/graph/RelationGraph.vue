@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { CircleQuestionMark, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide/vue'
-import Modal from '../Modal.vue'
 import ToolButton from '../ToolButton.vue'
 import type { Segment } from '../core/api'
 import { expression, reading, type Ref, type RelationType, type Row } from '../core/relations'
-import { descendants } from '../core/arguments'
-import { portOffsets } from './geometry'
-import type { GraphNode, Point } from './layout'
+import { descendants, type EndpointOptions } from '../core/arguments'
+import type { GraphTarget } from './geometry'
+import type { Point } from './layout'
 import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
 
@@ -23,7 +22,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   select: [item: Ref, anchor: Point]
-  connect: [from: Ref, to: Ref, anchor: Point]
+  connect: [from: Ref, to: Ref, anchor: Point, options?: EndpointOptions]
   clear: []
 }>()
 const legend = { support: '●→', attack: '○→', joint: '─⊕─', match: '⊕→', identity: 'P/P' }
@@ -36,18 +35,17 @@ const { diagram, progress, error, retry, pins, reset: rebuild } = useDiagram(() 
   rows: props.rows,
   types: props.types.map(({ code, symbol }) => ({ code, symbol })),
 } : undefined)
-const choices = shallowRef<{ title: string, refs: Ref[], choose: (item: Ref) => void }>()
+const choices = shallowRef<{ refs: Ref[], anchor: Point }>()
+const menu = useTemplateRef<HTMLElement>('menu')
 const ready = computed(() => !error.value && progress.value === 100)
 const {
-  group, scale, pan, nodes, links, pointer, target, gesture, height,
+  group, scale, pan, shapes, links, pointer, target, gesture, height,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
 } = useViewport(diagram, pins, rebuild, pick, () => emit('clear'))
-const ports = computed(() => portOffsets(nodes.value, links.value))
 const origin = computed(() => {
-  const node = gesture.value?.node
-  if (node && gesture.value?.mode === 'connect') {
-    const offset = ports.value.get(node.id)!
-    return { x: node.x + offset.x, y: node.y + offset.y }
+  const source = gesture.value?.source
+  if (source && gesture.value?.mode === 'connect') {
+    return { x: source.node.x + source.x + source.port.x, y: source.node.y + source.port.y }
   }
 })
 
@@ -57,24 +55,26 @@ const descriptions = computed(() => {
   for (const row of props.rows) items.set(row.id, names.get(row.type) + '　' + expression(row))
   return items
 })
-const hovered = ref<string | { row: string, above: boolean }>()
-const focused = ref<string>()
+const hovered = shallowRef<GraphTarget | { row: string, above: boolean }>()
+const focused = shallowRef<GraphTarget>()
 function hoverLink(row: string, event: PointerEvent) {
   if (!ready.value || gesture.value) return
   const above = event.clientY - drawing.value!.getBoundingClientRect().top > height.value / 2
   const current = hovered.value
-  if (typeof current !== 'object' || current.row !== row || current.above !== above) {
+  if (!current || !('row' in current) || current.row !== row || current.above !== above) {
     hovered.value = { row, above }
   }
 }
 const inspecting = computed(() => {
   if (choices.value || !ready.value) return
-  const item = hovered.value ?? focused.value
-  if (!gesture.value && typeof item === 'object') {
+  const item = gesture.value
+    ? target.value ?? (gesture.value.mode === 'connect' ? gesture.value.source : undefined)
+    : hovered.value ?? focused.value
+  if (!item) return
+  if ('row' in item) {
     return { id: undefined, refs: [{ kind: 'R', id: item.row } as Ref], above: item.above }
   }
-  const node = gesture.value ? target.value : nodes.value.find(n => n.id === item)
-  if (node) return { id: node.id, refs: node.refs, above: node.y * scale.value + pan.value.y > height.value / 2 }
+  return { id: item.id, refs: item.refs, above: item.node.y * scale.value + pan.value.y > height.value / 2 }
 })
 const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
   const row = kind === 'R' && props.rows.find(r => r.id === id)
@@ -92,43 +92,59 @@ const marks = computed(() => {
   props.arguments?.forEach((item, index) => {
     if (item) labels.set(item.id, props.unordered ? '成员' : index ? '终点' : '起点')
   })
-  const badges = new Map<string, string>()
-  for (const node of nodes.value) {
+  for (const { node } of shapes.value) {
+    if (node.shape === 'box' || node.refs.length === 1) continue
     const roles = new Set(node.refs.map(r => labels.get(r.id)).filter(Boolean))
-    if (roles.size) badges.set(node.id, roles.size > 1 ? '起 / 终' : [...roles][0]!)
+    if (roles.size) labels.set(node.id, roles.size > 1 ? '起 / 终' : [...roles][0]!)
   }
   if (gesture.value?.mode === 'connect') {
-    badges.set(gesture.value.node!.id, '起点')
-    if (target.value) badges.set(target.value.id, '终点')
+    labels.set(gesture.value.source!.id, '起点')
+    if (target.value) labels.set(target.value.id, '终点')
   }
-  return badges
+  return labels
 })
 function describe(item: Ref) {
   return item.id + '  ' + descriptions.value.get(item.id)
 }
-function choose(node: GraphNode, title: string, action: (item: Ref) => void) {
-  if (node.refs.length === 1) action(node.refs[0])
-  else choices.value = { title, refs: node.refs, choose: action }
-}
 function resolve(item: Ref) {
-  const current = choices.value
+  const anchor = choices.value!.anchor
   choices.value = undefined
-  current?.choose(item)
+  emit('select', item, anchor)
 }
-function pick(node: GraphNode, anchor: Point, other?: GraphNode) {
-  if (!other) return choose(node, '选择对象', item => emit('select', item, anchor))
-  if (props.readonly) return
-  choose(node, '选择起点', from => choose(other, '选择终点', to => emit('connect', from, to, anchor)))
+function pick(source: GraphTarget, anchor: Point, other?: GraphTarget) {
+  if (other) {
+    if (props.readonly) return
+    const from = source.node.refs.length > 1 ? source.node.refs : undefined
+    const to = other.node.refs.length > 1 ? other.node.refs : undefined
+    return emit('connect', source.refs[0], other.refs[0], anchor, from || to ? { from, to } : undefined)
+  }
+  if (source.refs.length === 1) return emit('select', source.refs[0], anchor)
+  const refs = props.candidates ? source.refs.filter(r => available.value.has(r.id)) : source.refs
+  if (refs.length === 1) return emit('select', refs[0], anchor)
+  if (!refs.length) return
+  choices.value = { refs, anchor }
+  // 原生 popover 在 pointerup 后判断是否点在外部，等发起点选的手势结束再展示。
+  requestAnimationFrame(showChoices)
 }
-function activate(node: GraphNode, event: KeyboardEvent) {
+function showChoices() {
+  const box = menu.value
+  if (!box || !choices.value) return
+  const { anchor } = choices.value
+  box.showPopover()
+  const y = anchor.y + 12 + box.offsetHeight < window.innerHeight ? anchor.y + 12 : anchor.y - 12 - box.offsetHeight
+  box.style.left = Math.max(8, Math.min(anchor.x - 16, window.innerWidth - box.offsetWidth - 8)) + 'px'
+  box.style.top = Math.max(8, y) + 'px'
+  box.querySelector('button')?.focus({ preventScroll: true })
+}
+function activate(part: GraphTarget, event: KeyboardEvent) {
   const box = (event.currentTarget as Element).getBoundingClientRect()
-  pick(node, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+  pick(part, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
 }
-function focus(node: GraphNode) {
+function focus(part: GraphTarget) {
   if (gesture.value) return
   hovered.value = undefined
-  focused.value = node.id
-  locate(node.id)
+  focused.value = part
+  locate(part.id)
 }
 watch([() => props.selected, ready], ([item, loaded]) => {
   if (item && loaded) locate(item.id)
@@ -154,6 +170,7 @@ watch([ready, () => props.readonly], () => {
         <CircleQuestionMark />
         <template #hint>
           <div v-if="!readonly && !candidates">拖动连接点连线</div>
+          <div v-if="!readonly && !candidates">同框时，从对应编号下方拖到目标编号</div>
           <div>拖节点移动</div>
           <div>拖空白平移</div>
         </template>
@@ -186,33 +203,42 @@ watch([ready, () => props.readonly], () => {
           </g>
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
-          <g v-for="node in nodes" :key="node.id" :data-node="node.id"
+          <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
-             :class="{ active: node.refs.some(r => r.id === selected?.id), target: target?.id === node.id,
-                       related: node.refs.some(r => related.has(r.id)), marked: marks.has(node.id),
-                       candidate: node.refs.some(r => available.has(r.id)) }"
-             role="button" :tabindex="ready ? 0 : -1" :aria-label="node.refs.map(describe).join('，')"
-             :aria-describedby="inspecting?.id === node.id ? tooltip : undefined"
-             @keydown.enter.prevent="ready && activate(node, $event)" @keydown.space.prevent="ready && activate(node, $event)"
-             @pointermove="hovered = node.id" @pointerleave="hovered = undefined"
-             @focus="focus(node)" @blur="focused = undefined">
-            <template v-if="node.shape === 'box'">
-              <rect :x="-node.width / 2" :y="-node.height / 2" :width="node.width" :height="node.height" rx="5" />
-              <text text-anchor="middle" dy=".34em">{{ node.label }}</text>
-            </template>
-            <template v-else>
-              <circle class="hit" r="17" />
-              <circle :r="node.width / 2" :class="node.shape" />
-              <path v-if="node.shape === 'plus'" class="cross" d="M-6 0 H6 M0 -6 V6" />
-            </template>
-            <g v-if="!readonly" data-port :transform="`translate(${ports.get(node.id)!.x} ${ports.get(node.id)!.y})`">
-              <circle class="hit" r="10" />
-              <circle r="9" />
-              <path d="M-3 3 L3 -3 H-3 M3 -3 V3" />
-            </g>
-            <g v-if="marks.has(node.id)" class="role" :transform="`translate(${-node.width / 2} ${-node.height / 2 - 10})`">
-              <rect x="-16" y="-10" width="40" height="19" rx="4" />
-              <text x="4" text-anchor="middle" dy=".34em">{{ marks.get(node.id) }}</text>
+             :class="{ active: node.refs.some(r => r.id === selected?.id), merged: parts.length > 1,
+                       related: node.refs.some(r => related.has(r.id)) }">
+            <rect v-if="parts.length > 1" class="frame" :x="-node.width / 2" :y="-node.height / 2"
+                  :width="node.width" :height="node.height" rx="5" />
+            <g v-for="(part, index) in parts" :key="part.id" :data-ref="part.id" :transform="`translate(${part.x} 0)`"
+               :class="{ active: part.refs.some(r => r.id === selected?.id), target: target?.id === part.id,
+                         marked: marks.has(part.id), candidate: part.refs.some(r => available.has(r.id)) }"
+               role="button" :tabindex="ready ? 0 : -1" :aria-label="part.refs.map(describe).join('，')"
+               :aria-describedby="inspecting?.id === part.id ? tooltip : undefined"
+               @keydown.enter.prevent="ready && activate(part, $event)" @keydown.space.prevent="ready && activate(part, $event)"
+               @pointermove="hovered = part" @pointerleave="hovered = undefined"
+               @focus="focus(part)" @blur="focused = undefined">
+              <template v-if="node.shape === 'box'">
+                <rect :class="parts.length > 1 ? 'hit' : 'face'" :x="-part.width / 2" :y="-node.height / 2"
+                      :width="part.width" :height="node.height" :rx="parts.length > 1 ? 0 : 5" />
+                <rect v-if="parts.length > 1" class="face" :x="-part.width / 2 + 6" :y="-node.height / 2 + 4"
+                      :width="part.width - 12" :height="node.height - 8" rx="4" />
+                <text v-if="index" class="slash" :x="-part.width / 2" text-anchor="middle" dy=".34em">/</text>
+                <text text-anchor="middle" dy=".34em">{{ part.id }}</text>
+              </template>
+              <template v-else>
+                <circle class="hit" r="17" />
+                <circle :r="node.width / 2" :class="node.shape" />
+                <path v-if="node.shape === 'plus'" class="cross" d="M-6 0 H6 M0 -6 V6" />
+              </template>
+              <g v-if="!readonly" data-port :transform="`translate(${part.port.x} ${part.port.y})`">
+                <circle class="hit" r="10" />
+                <circle r="9" />
+                <path d="M-3 3 L3 -3 H-3 M3 -3 V3" />
+              </g>
+              <g v-if="marks.has(part.id)" class="role" :transform="`translate(${parts.length > 1 ? 0 : 4 - node.width / 2} ${-node.height / 2 - 10})`">
+                <rect x="-20" y="-10" width="40" height="19" rx="4" />
+                <text text-anchor="middle" dy=".34em">{{ marks.get(part.id) }}</text>
+              </g>
             </g>
           </g>
         </g>
@@ -227,20 +253,20 @@ watch([ready, () => props.readonly], () => {
         <span>{{ error }}</span>
         <button class="outline" @click="retry++">重新生成</button>
       </div>
-      <div v-else-if="!ready && !nodes.length" class="empty" role="status">正在生成论证图 {{ progress }}%</div>
-      <div v-else-if="!nodes.length" class="empty">暂无命题</div>
+      <div v-else-if="!ready && !shapes.length" class="empty" role="status">正在生成论证图 {{ progress }}%</div>
+      <div v-else-if="!shapes.length" class="empty">暂无命题</div>
     </div>
     <footer class="legend row" aria-label="图例">
       <span v-for="type in types" :key="type.code" :title="type.description">
         <b>{{ legend[type.symbol] }}</b>{{ type.name }}
       </span>
     </footer>
-    <Modal v-if="choices" :title="choices.title" @close="choices = undefined">
-      <button v-for="item in choices.refs" :key="item.id" class="modal-choice" @click="resolve(item)">
+    <div v-if="choices" ref="menu" popover="auto" class="relation-choices" role="group" aria-label="选择关系"
+         @beforetoggle="$event.newState === 'closed' && (choices = undefined)" @keydown.esc.stop>
+      <button v-for="item in choices.refs" :key="item.id" @click="resolve(item)">
         <b>{{ item.id }}</b>{{ descriptions.get(item.id) }}
-        <span v-if="available.has(item.id)" class="available">可选</span>
       </button>
-    </Modal>
+    </div>
   </section>
 </template>
 
@@ -274,20 +300,30 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .cross { stroke: currentColor; stroke-width: 2 }
 .related { stroke: var(--teal); color: var(--teal) }
 .candidate { stroke: var(--teal); color: var(--teal); stroke-width: 2; cursor: pointer }
-.candidate > rect, .candidate .hit { fill: #c9f1e9 }
-[data-node]:hover, [data-node]:focus-visible, .active, .target, .marked {
+.candidate > .face, .candidate > circle.hit { fill: #c9f1e9 }
+[data-ref]:hover, [data-ref]:focus-visible, .active, .target, .marked {
   color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
 }
-[data-node]:is(:hover, :focus-visible, .active, .target) > rect { fill: var(--soft) }
-[data-node]:is(:hover, :focus-visible, .active, .target) > .hit { fill: #53bcaa4a }
-[data-node].marked > rect, [data-node].marked > .hit { fill: var(--tint); stroke: var(--tag) }
+[data-ref]:is(:hover, :focus-visible, .active, .target) > .face { fill: var(--soft) }
+[data-ref]:is(:hover, :focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
+[data-ref].marked > .face, [data-ref].marked > circle.hit { fill: var(--tint); stroke: var(--tag) }
+.frame, .slash { pointer-events: none }
+.slash { fill: #52697d }
+.merged [data-ref] { color: var(--ink) }
+.merged .face { stroke-width: 1.6 }
+.merged [data-ref]:not(:hover, :focus-visible, .active, .target, .marked, .candidate) .face { stroke: none }
+.merged [data-ref]:is(:hover, :focus-visible, .active, .candidate) { color: var(--teal) }
+.merged [data-ref].active:not(.marked) > .face { fill: var(--teal) }
+.merged [data-ref].active:not(.marked) > text:not(.slash) { fill: white }
+.merged [data-ref].marked { color: var(--tag) }
 .role { pointer-events: none; fill: var(--tag); stroke: none }
 .role text { fill: white; font-size: 12px }
 [data-port] { fill: var(--teal); stroke: white; stroke-width: 1.6 }
 [data-port] path { fill: none; stroke-linecap: round; stroke-linejoin: round }
 [data-port]:hover { fill: var(--ink) }
+.connecting [data-ref]:is(:not(.marked), .target) [data-port] { opacity: 0 }
 @media (hover: hover) and (pointer: fine) {
-  [data-node]:not(:hover, :focus-visible, .active, .marked) [data-port] { opacity: 0 }
+  [data-node]:not(.merged, :hover, :focus-within, .active) [data-ref]:not(.marked) [data-port] { opacity: 0 }
 }
 line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none }
 .graph-preview {
@@ -310,6 +346,18 @@ line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-even
 .graph-preview b { color: var(--teal); margin-right: 8px }
 .graph-preview span { display: block; font-size: 13px; color: var(--gray) }
 .graph-preview p + p { margin-top: 4px }
+.relation-choices {
+  margin: 0;
+  padding: 4px;
+  max-width: min(320px, 100vw - 16px);
+  max-height: 45vh;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 4px 16px #172f4424;
+}
+.relation-choices button { width: 100%; justify-content: start; text-align: left; white-space: normal; overflow-wrap: anywhere }
+.relation-choices b { color: var(--teal); flex: none }
 .legend { justify-content: center; gap: 2px 16px; padding: 9px 8px }
 .legend span { display: flex; align-items: center; gap: 4px }
 .legend b { color: var(--ink); font-weight: 600 }
