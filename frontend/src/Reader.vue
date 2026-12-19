@@ -2,14 +2,18 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Minus, Plus, ScanLine, MousePointer2, LockKeyhole } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
+import { useEdges } from './useEdges'
 
-const { w, locked, redraw } = defineProps<{ w: Workbench; locked: boolean; redraw: boolean }>()
-const emit = defineEmits<{ select: [id: string | null]; cancel: []; adjust: [value: boolean] }>()
+const { w, locked, tool } = defineProps<{ w: Workbench; locked: boolean; tool: 'draw' | 'select' }>()
+const emit = defineEmits<{ select: [id: string | null]; added: [id: string]; dragging: [value: boolean]; adjust: [value: boolean] }>()
 const source = ref<HTMLElement>()
 const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
 const size = ref(19)
+const { drag, handles, highlights, invalid, begin, move, release, cancel, paint } =
+  useEdges(w, source, scroll, () => !locked && !full.value && !preview.value, value => emit('dragging', value))
+watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => preview.value ?? w.range)
 const sections = computed(() => {
@@ -32,10 +36,14 @@ const sections = computed(() => {
   return parts
 })
 
+let readingPosition = 0
 async function show(all: boolean) {
+  if (drag.value || full.value === all) return
+  if (all) readingPosition = scroll.value?.scrollTop ?? 0
   full.value = all
   await nextTick()
-  scroll.value!.scrollTop = 0
+  if (!scroll.value) return
+  scroll.value.scrollTop = all ? 0 : readingPosition
   if (all) source.value?.querySelector('.inside')?.scrollIntoView({ block: 'nearest' })
 }
 
@@ -52,14 +60,16 @@ function apply() {
 
 function locate() {
   if (preview.value) adjust(false)
+  else show(false)
   nextTick(() => source.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
 }
 
-watch(() => w.doc?.id, () => show(false))
-defineExpose({ locate, adjust, startRedraw: async () => {
-  if (full.value) await show(false)
-  locate()
-} })
+watch(() => w.doc?.id, () => {
+  readingPosition = 0
+  full.value = false
+  if (scroll.value) scroll.value.scrollTop = 0
+})
+defineExpose({ locate, adjust, show })
 
 // 序号用伪元素渲染，Range 的字符串仅包含原文，换行也按正文码点计数。
 function selection() {
@@ -75,70 +85,143 @@ function selection() {
   if (start < end) return { start, end }
 }
 
-let dragging = false
-function finish() {
-  if (!dragging) return
-  dragging = false
-  const span = selection()
-  if (!span || locked || (full.value && !preview.value)) return
-  window.getSelection()?.removeAllRanges()
-  const { start, end } = span
-  if (preview.value) preview.value = span
-  else if (redraw && w.selectedId) {
-    if (w.redraw(w.selectedId, start, end)) emit('select', w.selectedId)
-  } else if (w.add(start, end)) emit('select', w.items.find(item => item.start === start)!.id)
-  ignoreClick = true
-  setTimeout(() => { ignoreClick = false }, 0)
-}
-
+let drawing: number | undefined
 let ignoreClick = false
-function click(id?: string) {
-  if (ignoreClick || selection() || preview.value || redraw) return
-  emit('select', id ?? null)
+
+function start(event: PointerEvent) {
+  ignoreClick = false
+  if (event.button === 0 && event.isPrimary && !locked && (preview.value || (!full.value && tool === 'draw'))) {
+    drawing = event.pointerId
+  }
 }
 
-onMounted(() => document.addEventListener('pointerup', finish))
-onUnmounted(() => document.removeEventListener('pointerup', finish))
+function finish(event: PointerEvent) {
+  if (drawing !== event.pointerId) return
+  drawing = undefined
+  const span = selection()
+  if (!span || locked || (!preview.value && (full.value || tool !== 'draw'))) return
+  window.getSelection()?.removeAllRanges()
+  ignoreClick = true
+  if (preview.value) preview.value = span
+  else if (w.add(span.start, span.end)) emit('added', w.items.find(item => item.start === span.start)!.id)
+}
+
+function abort(event: Event) {
+  if (event instanceof KeyboardEvent && event.key !== 'Escape') return
+  if (drawing === undefined) return
+  drawing = undefined
+  ignoreClick = true
+  window.getSelection()?.removeAllRanges()
+}
+
+function click(id?: string) {
+  if (ignoreClick || selection() || preview.value || drag.value) return
+  if (id || tool === 'select') emit('select', id ?? null)
+}
+
+const events = new AbortController()
+onMounted(() => {
+  const options = { signal: events.signal }
+  document.addEventListener('pointerup', finish, options)
+  document.addEventListener('pointercancel', abort, options)
+  window.addEventListener('blur', abort, options)
+  window.addEventListener('keydown', abort, options)
+})
+onUnmounted(() => events.abort())
 </script>
 
 <template>
   <section class="reader panel" aria-label="文书阅读">
     <header class="pane-head row">
-      <button class="tab" :aria-pressed="!full" :disabled="!!preview" @click="show(false)">裁判理由</button>
-      <button class="tab" :aria-pressed="full" :disabled="!!preview || redraw" @click="show(true)">文书全文</button>
+      <button class="tab" :aria-pressed="!full" :disabled="!!preview || !!drag" @click="show(false)">裁判理由</button>
+      <button class="tab" :aria-pressed="full" :disabled="!!preview || !!drag" @click="show(true)">文书全文</button>
       <div class="zoom row push">
         <button class="icon" title="缩小字号" :disabled="size <= 15" @click="size--"><Minus /></button>
         <button title="还原字号" @click="size = 19">{{ size }}</button>
         <button class="icon" title="放大字号" :disabled="size >= 28" @click="size++"><Plus /></button>
       </div>
-      <button v-if="!locked && !preview && !redraw" class="outline" @click="adjust(true)"><ScanLine />调整范围</button>
+      <button v-if="!locked && !preview" class="outline" :disabled="!!drag" @click="adjust(true)"><ScanLine />调整范围</button>
     </header>
     <div v-if="preview" class="notice row">
       <span>在全文中划选新的裁判理由，仅对本人有效。已选 {{ range.end - range.start }} 字</span>
       <button class="push" @click="adjust(false)">取消</button>
       <button class="primary" @click="apply">应用范围</button>
     </div>
-    <div v-else-if="redraw" class="notice row">
-      在原文中重新划选片段，保留原标签
-      <button class="push outline" @click="emit('cancel')">取消重划</button>
-    </div>
     <div ref="scroll" class="paper-scroll">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
         <div class="section-title">{{ full ? '文书全文' : '裁判理由' }}</div>
-        <div id="source" ref="source" :style="{ fontSize: size + 'px' }" :class="{ full, adjusting: preview }"
-             @pointerdown="dragging = true"><span v-for="part in sections" :key="part.start"
-          :data-start="part.start" :data-id="part.item?.id" :data-type="part.item?.labels[0]"
-          :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
-          :class="{ inside: part.active, selected: part.item?.id === w.selectedId }"
-          @click="click(part.item?.id)">{{ part.text }}</span></div>
+        <div class="surface" :class="{ resizing: drag, invalid }">
+          <div id="source" ref="source" :style="{ fontSize: size + 'px' }"
+               :class="{ full, adjusting: preview, picking: tool === 'select' && !preview && !full && !locked }"
+               @pointerdown="start"><span v-for="part in sections" :key="part.start"
+            :data-start="part.start" :data-id="part.item?.id" :data-type="part.item?.labels[0]"
+            :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
+            :class="{ inside: part.active, selected: part.item?.id === w.selectedId }"
+            @click="click(part.item?.id)">{{ part.text }}</span></div>
+          <div v-for="(box, index) in highlights" :key="index" class="ghost"
+               :style="{ top: box.y+'px', left: box.x+'px', width: box.width+'px', height: box.height+'px' }" />
+          <div v-for="h in handles" :key="h.edge" :data-edge="h.edge" class="edge"
+               :class="{ compact: tool === 'draw' }"
+               :title="h.edge === 'start' ? '拖动调整起点' : '拖动调整终点'"
+               :style="{ top: h.top+'px', left: h.left+'px', '--line-height': h.height+'px' }"
+               @pointerdown.stop.prevent="begin($event, h.edge)" @pointermove="move"
+               @pointerup="release" @lostpointercapture="cancel" @pointercancel="cancel" />
+        </div>
       </div>
     </div>
     <footer class="pane-foot row">
       <LockKeyhole v-if="locked" /><MousePointer2 v-else />
       <span>{{ locked ? '只读模式' : preview ? '高亮部分为新的标注范围' : full ? '高亮部分为裁判理由，返回裁判理由可继续标注' :
-        redraw ? '重新划选以替换当前范围' : '划选文字即可添加标注，可连续划选' }}</span>
+        drag ? (invalid ? '范围无效，松开将保留原片段' : '松开应用新范围，Esc 取消') :
+        tool === 'select' ? '点击高亮选中标注，拖动两端调整范围' : '划选文字添加标注，拖动两端调整范围' }}</span>
       <span class="push">{{ full ? chars.length : range.end - range.start }} 字</span>
     </footer>
   </section>
 </template>
+
+<style scoped>
+.surface { position: relative; --edge: var(--teal) }
+#source.picking { user-select: none; cursor: default }
+#source > span.selected { box-shadow: 0 0 0 2px var(--edge) }
+.resizing #source { user-select: none; cursor: ew-resize }
+.resizing #source > span.selected { background: none; box-shadow: none; border-color: transparent }
+.surface.invalid { --edge: #b33730 }
+.ghost {
+  position: absolute;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--edge) 14%, transparent);
+  box-shadow: 0 0 0 2px var(--edge);
+  border-radius: 2px;
+}
+.edge {
+  position: absolute;
+  width: 18px;
+  height: var(--line-height);
+  margin-left: -9px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.edge::before, .edge::after { content: ""; position: absolute; background: var(--edge) }
+.edge::before { width: 3px; inset: 0 auto 0 7.5px }
+.edge::after {
+  width: 10px;
+  height: 10px;
+  left: 4px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px white;
+  pointer-events: auto;
+}
+.edge[data-edge=start]::after { top: -7px }
+.edge[data-edge=end]::after { bottom: -7px }
+.edge:hover::after { transform: scale(1.2) }
+.edge.compact { height: 16px }
+.edge.compact[data-edge=start] { margin-top: -10px }
+.edge.compact[data-edge=end] { margin-top: calc(var(--line-height) - 6px) }
+.edge.compact::after { top: 3px }
+.edge.compact::before { height: var(--line-height); pointer-events: none }
+.edge.compact[data-edge=start]::before { top: 10px }
+.edge.compact[data-edge=end]::before { top: auto; bottom: 10px }
+.resizing .edge, .resizing .edge::after { pointer-events: none }
+</style>
