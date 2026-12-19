@@ -105,22 +105,6 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     return { args, groups: order.map(i => ends[i]?.group ?? []), types: [...applicable] }
   }
 
-  function sameBox(item: Ref, types: RelationType[]) {
-    if (item.kind !== 'P' || !parents.has(item.id)) return [item]
-    const identities = new Set(types.filter(t => t.symbol === 'identity').map(t => t.code))
-    const ids = new Set([item.id])
-    const shared = new Map<string, Ref>()
-    for (const id of ids) {
-      for (const ref of parents.get(id) ?? []) {
-        const row = byId.get(ref.id)!
-        if (shared.has(ref.id) || !identities.has(row.type)) continue
-        shared.set(ref.id, ref)
-        for (const arg of row.args) ids.add(arg.id)
-      }
-    }
-    return shared.size ? [...objects.filter(p => ids.has(p.id)), ...shared.values()] : [item]
-  }
-
   function available(id: string) {
     if (!byId.has(id)) return objects
     const blocked = new Set([id])
@@ -129,5 +113,5 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     }
     return objects.filter(item => !blocked.has(item.id))
   }
-  return { available, arrange, connection, sameBox }
+  return { available, arrange, connection }
 }

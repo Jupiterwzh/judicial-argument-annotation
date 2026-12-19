@@ -146,7 +146,7 @@ const effects = computed(() => {
                     :disabled="w.locked" @click="remove(i)"><X /></button>
           </div>
           <div v-if="choices.length > 1" class="endpoints row" role="group" :aria-label="name + '可选对象'">
-            <span v-if="arg">{{ arg.kind === 'P' ? '同框' : '共用符号' }}</span>
+            <span v-if="arg">共用符号</span>
             <button v-for="{ item, formula, title } in choices" :key="item.id" :title="title"
                     :aria-label="'选用 ' + item.id" :aria-pressed="arg?.id === item.id"
                     :disabled="w.locked" @click="w.chooseEndpoint(i, item)">

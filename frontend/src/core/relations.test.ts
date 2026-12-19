@@ -84,34 +84,30 @@ function sharedCopy(): RelationCopy {
   }
 }
 
-it('按落点引用合框中的命题，调向后仍可在原槽位切换并使旧预览失效', async () => {
+it('按落点引用合框中的命题，调向后可点选参数重新选取', async () => {
   const { w, fetch } = await setup(sharedCopy())
-  w.connect(c, b, { to: [a, b, identity] })
+  w.connect(c, b)
   expect(w.edit?.partial.args).toEqual([c, b])
-  expect(w.endpointChoices).toEqual([[], [a, b]])
+  expect(w.endpointChoices.flat()).toEqual([])
   w.setArgs([b, c])
   await tick()
   expect(w.preview).toBeDefined()
-  w.chooseEndpoint(0, a)
+  w.targetPosition(0)
+  w.pick(a)
   expect(w.preview).toBeUndefined()
   expect(w.edit?.partial.args).toEqual([a, c])
   expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body)).edit.row.args).toEqual([a, c])
-  w.cancel()
-  w.start('add', [a, c])
-  expect(w.endpointChoices).toEqual([])
 })
 
-it('仅在绑定版本有相应参数位置时允许从合框切换到同一关系', async () => {
+it('绑定版本允许时仍能从列表引用同一关系', async () => {
   const doc = sharedCopy()
   doc.types[0].slots[0].relations.push('same')
   const { w } = await setup(doc)
-  w.connect(c, a, { to: [a, b, identity] })
-  expect(w.endpointChoices[1]).toEqual([a, b, identity])
-  w.chooseEndpoint(1, identity)
+  w.start('add', [identity, c])
   expect(w.edit?.partial.args).toEqual([identity, c])
 })
 
-it('连续点选命题也可切换经多条同一关系合框的原文', async () => {
+it('连续点选合框命题只引用选中的编号', async () => {
   const doc = sharedCopy()
   const d: Ref = { kind: 'P', id: 'P4' }
   doc.items.push({ ...doc.items[0], id: d.id, start: 3, end: 4 })
@@ -121,7 +117,7 @@ it('连续点选命题也可切换经多条同一关系合框的原文', async (
   w.pick(c)
   w.pick(d)
   expect(w.edit?.partial.args).toEqual([c, d])
-  expect(w.endpointChoices[1]).toEqual([a, b, d])
+  expect(w.endpointChoices.flat()).toEqual([])
 })
 
 it('共用符号存在多个可行引用时保留空位，明确选取后才请求完整预览', async () => {

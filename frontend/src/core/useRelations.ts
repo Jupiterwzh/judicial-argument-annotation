@@ -263,7 +263,7 @@ export function useRelations() {
   function connect(from: Ref, to: Ref, options: EndpointOptions = {}) {
     if (locked.value || edit.value) return
     const types = doc.value!.types
-    const groups = [options.from ?? rules.value.sameBox(from, types), options.to ?? rules.value.sameBox(to, types)]
+    const groups = [options.from ?? [from], options.to ?? [to]]
     const args = [from, to].map((hit, i) => hit.kind === 'P' || groups[i].length === 1 ? hit : null)
     openConnection(types, args, groups)
   }
@@ -303,7 +303,7 @@ export function useRelations() {
     if (pending.unresolved) {
       if (!pending.partial.args[index]) return chooseEndpoint(index, item)
       const groups = pending.groups!.slice()
-      groups[index] = rules.value.sameBox(item, doc.value!.types)
+      groups[index] = [item]
       return openConnection(pending.unresolved, next, groups)
     }
     const target = flexible.value ? applicable(next)[0] : type.value

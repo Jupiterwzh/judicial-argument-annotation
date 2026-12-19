@@ -114,8 +114,8 @@ function resolve(item: Ref) {
 function pick(source: GraphTarget, anchor: Point, other?: GraphTarget) {
   if (other) {
     if (props.readonly) return
-    const from = source.node.refs.length > 1 ? source.node.refs : undefined
-    const to = other.node.refs.length > 1 ? other.node.refs : undefined
+    const from = source.refs.length > 1 ? source.refs : undefined
+    const to = other.refs.length > 1 ? other.refs : undefined
     return emit('connect', source.refs[0], other.refs[0], anchor, from || to ? { from, to } : undefined)
   }
   if (source.refs.length === 1) return emit('select', source.refs[0], anchor)
