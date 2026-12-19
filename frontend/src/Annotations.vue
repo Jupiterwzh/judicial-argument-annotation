@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ChevronDown, ChevronRight, CircleCheck, ClipboardList, Merge, ScanLine, Scissors, Tags, Trash2, X } from '@lucide/vue'
-import type { Item, Workbench } from './core'
-import Modal from './Modal.vue'
+import { ChevronDown, ChevronRight, CircleCheck, ClipboardList, Tags, Trash2, X } from '@lucide/vue'
+import type { Workbench } from './core'
 
-const { w, locked } = defineProps<{ w: Workbench; locked: boolean }>()
-const emit = defineEmits<{ locate: [id: string | null]; redraw: [] }>()
+const { w, locked, disableSelection } = defineProps<{ w: Workbench; locked: boolean; disableSelection: boolean }>()
+const emit = defineEmits<{ locate: [id: string | null] }>()
 const active = computed(() => w.items.find(item => item.id === w.selectedId))
 const problems = computed(() => {
   const ids = new Set(w.items.map(item => item.id))
@@ -21,15 +20,11 @@ const problems = computed(() => {
   const items = w.items.filter(item => messages.has(item.id))
   return { global, messages, items, onlyLabels: items.every(item => !item.complete) }
 })
-const neighbors = computed(() => w.items.filter(item =>
-  item.end === active.value?.start || item.start === active.value?.end))
 const palette = computed(() => [null, ...active.value?.labels ?? []]
   .map(parent => w.labels.filter(label => label.parent === parent)).filter(group => group.length))
 const labels = computed(() => new Map(w.labels.map(label => [label.code, label.name])))
 const list = ref<HTMLElement>()
 const validation = ref<HTMLElement>()
-const dialog = ref<'split' | 'merge'>()
-const splitAfter = ref(0)
 const folded = ref(false)
 
 function locate() {
@@ -49,11 +44,6 @@ defineExpose({ locate, nextProblem })
 function label(code: string) {
   if (active.value && w.setLabel(active.value.id, code)) locate()
 }
-
-function operation(item: Item) {
-  dialog.value = undefined
-  emit('locate', item.id)
-}
 </script>
 
 <template>
@@ -65,7 +55,7 @@ function operation(item: Item) {
         <span v-else-if="w.submitted" class="ready"><CircleCheck />已提交</span>
         <template v-else-if="w.issues.length">
           <span v-for="(message, i) in problems.global" :key="i">{{ message }}</span>
-          <button v-if="problems.items.length" class="pending" title="定位下一处问题" @click="nextProblem">
+          <button v-if="problems.items.length" class="pending" title="定位下一处问题" :disabled="disableSelection" @click="nextProblem">
             {{ problems.onlyLabels ? '待补全' : '待处理' }} {{ problems.items.length }}<ChevronRight />
           </button>
         </template>
@@ -89,7 +79,7 @@ function operation(item: Item) {
       </div>
       <article v-for="item in w.items" :key="item.id" :data-id="item.id" :data-type="item.labels[0]"
                :class="{ selected: item === active }">
-        <button class="entry" @click="emit('locate', item.id)">
+        <button class="entry" :aria-pressed="item === active" :disabled="disableSelection" @click="emit('locate', item.id)">
           <span class="row">
             <b v-if="item.number" class="badge">P{{ item.number }}</b>
             <span v-if="item.label" class="tag">{{ item.label }} {{ labels.get(item.label) }}</span>
@@ -97,12 +87,9 @@ function operation(item: Item) {
           </span>
           <span class="excerpt">{{ item.text }}</span>
         </button>
-        <div v-if="item === active && !locked" class="tools row">
-          <button @click="emit('redraw')"><ScanLine />重划</button>
-          <button :disabled="item.end - item.start < 2" @click="dialog = 'split'; splitAfter = 0"><Scissors />拆分</button>
-          <button :disabled="!neighbors.length" title="仅可合并首尾相接的片段" @click="dialog = 'merge'"><Merge />合并</button>
-          <button class="danger push" @click="w.remove(item.id)"><Trash2 />删除</button>
-        </div>
+        <button v-if="!w.submitted" class="icon remove" :disabled="locked" title="删除此片段"
+                :aria-label="'删除 ' + (item.number ? 'P' + item.number : item.text)"
+                @click="w.remove(item.id)"><Trash2 /></button>
       </article>
     </div>
 
@@ -114,12 +101,15 @@ function operation(item: Item) {
         <template v-if="active">
           <span class="push" v-if="active.number">P{{ active.number }}</span>
           <button v-if="active.label" @click="label('')" :disabled="locked">清除标签</button>
-          <button class="icon" aria-label="取消选中" @click="emit('locate', null)"><X /></button>
+          <button class="icon" aria-label="取消选中" title="取消选中 (Esc)" :disabled="disableSelection" @click="emit('locate', null)"><X /></button>
         </template>
       </div>
       <div v-if="!folded" class="options">
         <template v-for="(group, index) in palette" :key="index">
-          <div class="level" v-if="index">{{ labels.get(group[0].parent!) }} · {{ w.labels.find(l => l.code === group[0].parent)?.terminal ? '可细分' : '请选择子类型' }}</div>
+          <div class="level" v-if="index">
+            {{ labels.get(group[0].parent!) }}的子类型
+            <span v-if="!active?.labels[index]">{{ w.labels.find(l => l.code === group[0].parent)?.terminal ? '（可选）' : '（必选）' }}</span>
+          </div>
           <div class="choices">
             <button v-for="entry in group" :key="entry.code" :data-type="index ? active?.labels[0] : entry.code"
                     :disabled="!active || locked" :aria-pressed="active?.labels.includes(entry.code) ?? false"
@@ -130,26 +120,5 @@ function operation(item: Item) {
         </template>
       </div>
     </div>
-
-    <Modal v-if="dialog === 'split' && active" title="拆分片段" @close="dialog = undefined">
-      <p>点击第一段的最后一个字。两段都会保留原标签。</p>
-      <div class="split-text">
-        <button v-for="(char, index) in Array.from(active.text)" :key="index"
-                :disabled="index + 1 === active.text.length || locked" :class="{ chosen: index < splitAfter }"
-                @click="splitAfter = index + 1">{{ char === '\n' ? '↵' : char }}</button>
-      </div>
-      <template #actions>
-        <button @click="dialog = undefined">取消</button>
-        <button class="primary" :disabled="!splitAfter || locked"
-                @click="w.split(active.id, active.start + splitAfter) && operation(active)">确认拆分</button>
-      </template>
-    </Modal>
-    <Modal v-if="dialog === 'merge' && active" title="合并片段" @close="dialog = undefined">
-      <p>点击相邻片段合并。标签不同时，合并后需要重新选择标签。</p>
-      <button v-for="neighbor in neighbors" :key="neighbor.id" class="modal-choice" :disabled="locked"
-              @click="w.merge(active.id, neighbor.id) && operation(active)">
-        <b>{{ neighbor.start < active.start ? '向前合并' : '向后合并' }}</b>{{ neighbor.text }}
-      </button>
-    </Modal>
   </section>
 </template>
