@@ -13,7 +13,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'npm run dev -- --port 5183 --strictPort',
+    command: 'npm run dev -- --config e2e/vite.config.ts --port 5183 --strictPort',
     url: baseURL,
   },
 })
