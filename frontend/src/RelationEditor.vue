@@ -63,7 +63,6 @@ const effects = computed(() => {
     <header class="row">
       <h2>{{ verbs[w.edit.action] }} {{ partial.id }}</h2>
       <strong>{{ expression(partial, w.table.rows) }}</strong>
-      <span class="pending push">未确认，不随草稿保存</span>
     </header>
     <div ref="body" class="editor-body">
       <div class="row kinds" role="group" aria-label="关系类型">
@@ -117,7 +116,6 @@ const effects = computed(() => {
       <p v-if="w.checking">正在校验…</p>
       <p v-else-if="w.operation === 'draft'">保存后将重新校验。</p>
       <p v-else-if="w.position >= 0">请选取{{ options[w.position].name }}</p>
-      <p v-else-if="w.preview && !w.preview.cascaded.length && !w.preview.review.length">不影响其他关系</p>
       <button class="push" title="Esc" @click="w.cancel">取消</button>
       <button class="primary" title="Enter"
               :disabled="w.locked || w.checking || !w.preview || !!w.diagnostics.length"
@@ -161,6 +159,5 @@ footer .primary { min-height: 32px }
   .meaning { display: none }
   .arguments { grid-template-columns: 1fr }
   .kinds button { padding-inline: 6px; font-size: 13px }
-  .pending { font-size: 11px }
 }
 </style>

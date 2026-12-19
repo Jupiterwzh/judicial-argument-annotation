@@ -26,6 +26,7 @@ const block = computed(() => {
 const titles = { help: '关系标注工作台使用帮助', submit: '提交标注', withdraw: '撤回提交',
   documents: '切换文书', reload: '加载最新版本', source: '裁判理由' }
 const modal = ref<keyof typeof titles>()
+const excludedFromDraft = ref<string>()
 const panels = ref<HTMLElement>()
 const left = ref(29)
 const right = ref(20)
@@ -143,7 +144,17 @@ watch(modal, value => {
   if (value && w.deleting) w.cancel()
 })
 
+watch(() => w.operation, (operation, _, cleanup) => {
+  if (operation || w.error) {
+    excludedFromDraft.value = operation === 'draft' ? w.edit?.partial.id : undefined
+  } else if (excludedFromDraft.value) {
+    const timer = window.setTimeout(() => { excludedFromDraft.value = undefined }, 3500)
+    cleanup(() => window.clearTimeout(timer))
+  }
+})
+
 watch(() => w.edit, edit => {
+  if (!edit) excludedFromDraft.value = undefined
   if (!edit || w.position >= 0) anchor.value = undefined
 })
 
@@ -197,6 +208,7 @@ onUnmounted(() => {
       <RelationTools v-if="w.active && !w.edit" :w="w" />
       <span class="row status push" role="status">
         <CloudOff v-if="w.error" /><CloudCheck v-else-if="!w.dirty && !w.operation && !w.deleting" />{{ w.status }}
+        <span v-if="excludedFromDraft" class="draft-note">本次草稿不含 {{ excludedFromDraft }} 未确认的改动</span>
       </span>
       <template v-if="!w.doc.submitted">
         <ToolButton class="outline" label="保存" shortcut="Ctrl+S"
@@ -292,7 +304,11 @@ onUnmounted(() => {
 
 <style scoped>
 .navigation, .case-title { min-width: 0 }
-.commands { flex: none }
+.commands { flex: none; position: relative }
+.draft-note {
+  position: absolute; z-index: 3; right: var(--pad); top: 100%; pointer-events: none;
+  padding: 5px 10px; border-radius: 6px; color: #96580b; background: #fff3d9;
+}
 .editing, .status { flex: none; white-space: nowrap }
 .case-title span { overflow: hidden; text-overflow: ellipsis }
 .relation-panels {
