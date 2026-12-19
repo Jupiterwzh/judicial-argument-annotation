@@ -68,6 +68,36 @@ const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
 
 test.use({ viewport: { width: 1366, height: 768 } })
 
+test('单击工作区空白取消选中，不沿用上个命题，也不丢弃正在编辑的关系', async ({ page, workbench }) => {
+  const { button, command, editor, node, entry, source, create } = workbench
+  const canvas = page.locator('svg[aria-label="论证图画布"]')
+  const corner = { position: { x: 3, y: 3 } }
+  for (const area of [canvas, page.locator('.ledger .empty'), page.locator('.basis .entries')]) {
+    await entry('P4').click()
+    await expect(node('P4')).toHaveClass(/active/)
+    await area.click(corner)
+    await expect(node('P4')).not.toHaveClass(/active/)
+    await expect(button('取消选中')).toHaveCount(0)
+  }
+  await entry('P5').click()
+  await button('原文').click()
+  await expect(source('P5')).toHaveClass(/selected/)
+  await page.locator('#source').click(corner)
+  await source('P4').click()
+  await expect(editor).toHaveCount(0)
+  await source('P5').click()
+  await button('组合').click()
+  await canvas.click(corner)
+  await create('R1', 'J(P4,P5)')
+  for (const area of [canvas, page.locator('.ledger .entries'), page.locator('.relation-panels')]) {
+    await entry('R1').click()
+    await expect(command('修改')).toBeVisible()
+    await area.click(corner)
+    await expect(command('修改')).toHaveCount(0)
+    await expect(node('R1')).not.toHaveClass(/active/)
+  }
+})
+
 test('悬停查看原文，拖动主体移动、空白平移、连接点连线，保留无关节点位置', async ({ page, workbench }) => {
   const { button, editor, node, entry, connect, create } = workbench
   await entry('P4').click()
@@ -91,6 +121,7 @@ test('悬停查看原文，拖动主体移动、空白平移、连接点连线�
   const x = await screenX('P4')
   await canvas.dragTo(canvas, { sourcePosition: { x: 12, y: 12 }, targetPosition: { x: 32, y: 22 } })
   expect(await screenX('P4') - x).toBeCloseTo(20, 0)
+  await expect(node('P4')).toHaveClass(/active/)
   expect(await position('P4')).toBe(other)
   await expect(editor).toHaveCount(0)
   await expect(button('撤销')).toBeDisabled()
@@ -212,6 +243,8 @@ test('嵌套组合、匹配、支持和反对，复核增员与删除影响，�
     })
     await page.mouse.move(point.x, point.y)
     await expect(page.locator('.graph-preview b')).toHaveText(id)
+    await page.mouse.click(point.x, point.y)
+    await expect(command('用匹配支持')).toBeVisible()
   }
   await command('用匹配支持').click()
   await node('P6').click()
