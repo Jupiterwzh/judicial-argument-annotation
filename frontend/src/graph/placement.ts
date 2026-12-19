@@ -43,9 +43,9 @@ export function arrange(blocks: Block[], aspect = 1) {
   }
 }
 
-function intersects(a: Rect, b: Rect) {
-  return Math.abs(a.x - b.x) < (a.width + b.width) / 2 + gap - 1e-6 &&
-    Math.abs(a.y - b.y) < (a.height + b.height) / 2 + gap - 1e-6
+function intersects(a: Rect, b: Rect, padding = gap) {
+  return Math.abs(a.x - b.x) < (a.width + b.width) / 2 + padding - 1e-6 &&
+    Math.abs(a.y - b.y) < (a.height + b.height) / 2 + padding - 1e-6
 }
 
 // 沿两个坐标轴分别寻找最近的空位。每个区间都是一个障碍物投影到中心坐标的禁区。
@@ -128,6 +128,14 @@ export function incremental({ diagram, pins }: Previous) {
       const barriers = [...occupied, ...fixed.filter(pin => !block.nodes.some(n => n.id === pin.id))]
       const box = nearest(ideal, barriers, frame)
       shift(block, box.x - width / 2, box.y - height / 2)
+      // 多个手工位置未必满足分层布局。只挪开压住手工节点的自动图元，相关折线须重算。
+      for (const node of block.nodes) {
+        if (pins.has(node.id) || !fixed.some(pin => intersects(node, pin, 20))) continue
+        const others = block.nodes.filter(other => other !== node && !pins.has(other.id))
+        Object.assign(node, nearest(node, [...occupied, ...fixed, ...others], frame))
+        for (const link of block.links) if (link.from === node.id || link.to === node.id) link.bends = []
+        occupied.push(node)
+      }
       occupied.push(box)
     }
 

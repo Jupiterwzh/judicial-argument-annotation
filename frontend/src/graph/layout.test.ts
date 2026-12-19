@@ -21,6 +21,16 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('两个固定命题之间建立组合时，新图元避开手工位置', () => {
+    const diagram = layout(input(2))
+    const pins = new Map([['P1', { x: 30, y: 18 }], ['P2', { x: 75, y: 75 }]])
+    const { nodes } = layout(input(2, 'J P1 P2'), undefined, { diagram, pins })
+    const joint = nodes.find(n => n.id === 'R1')!
+    for (const pin of pins.values()) {
+      expect(Math.abs(pin.x - joint.x) >= 41 || Math.abs(pin.y - joint.y) >= 29).toBe(true)
+    }
+  })
+
   it('支持符号的连接点避开反对箭头，孤立节点从右侧发起连线', () => {
     const { nodes, links } = layout(input(13, 'J P4 P5', 'M R1 P2', 'S R2 P6', 'A P11 R3'))
     const ports = portOffsets(nodes, links)
