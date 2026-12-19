@@ -71,5 +71,7 @@ describe('论证图', () => {
     expect(layout(data).groups).toEqual([['P1']])
     expect(layout(input(3)).groups).toEqual([])
     expect(() => layout(input(2, 'EQ P1 P2'))).toThrow('缺少 EQ 的图示定义')
+    data.types = JSON.parse('[{"code":"EQ","symbol":"future"}]')
+    expect(() => layout(data)).toThrow('不支持 EQ 的图示符号 future')
   })
 })

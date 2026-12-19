@@ -29,6 +29,10 @@ export interface Diagram {
   groups: string[][]
 }
 
+const shapes: Record<RelationType['symbol'], GraphNode['shape']> = {
+  support: 'solid', attack: 'hollow', match: 'plus', joint: 'plus', identity: 'box',
+}
+
 // 合框、共用符号只改变图元。每一处引用仍可按原编号定位，不能从图的邻接关系重建参数。
 function project({ propositions, rows, types }: GraphInput) {
   const definitions = new Map(types.map(type => [type.code, type.symbol]))
@@ -36,6 +40,7 @@ function project({ propositions, rows, types }: GraphInput) {
   function symbol(row: Row) {
     const value = definitions.get(row.type)
     if (!value) throw new Error(`缺少 ${row.type} 的图示定义`)
+    if (!Object.hasOwn(shapes, value)) throw new Error(`不支持 ${row.type} 的图示符号 ${value}`)
     return value
   }
 
@@ -69,7 +74,7 @@ function project({ propositions, rows, types }: GraphInput) {
       anchors.set(row.id, first.id)
     } else {
       anchors.set(row.id, row.id)
-      const shape = kind === 'support' ? 'solid' : kind === 'attack' ? 'hollow' : 'plus'
+      const shape = shapes[kind]
       const size = shape === 'plus' ? 22 : 15
       nodes.set(row.id, { id: row.id, refs: [], shape, label: '', width: size, height: size, x: 0, y: 0 })
     }
