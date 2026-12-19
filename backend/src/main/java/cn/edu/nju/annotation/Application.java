@@ -17,14 +17,15 @@ public class Application {
     }
 
     @Bean(destroyMethod = "close")
-    EmbeddedPostgres postgres(@Value("${demo.temporary:false}") boolean temporary) throws IOException {
+    EmbeddedPostgres postgres(@Value("${demo.temporary:false}") boolean temporary,
+                              @Value("${demo.directory:.demo/postgres}") File directory) throws IOException {
         var builder = EmbeddedPostgres.builder()
                 .setServerConfig("listen_addresses", "127.0.0.1")
                 .setServerConfig("fsync", "on")
                 .setServerConfig("synchronous_commit", "on")
                 .setServerConfig("full_page_writes", "on");
         if (!temporary) {
-            builder.setDataDirectory(new File(".demo/postgres")).setCleanDataDirectory(false);
+            builder.setDataDirectory(directory).setCleanDataDirectory(false);
         }
         return builder.start();
     }
