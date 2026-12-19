@@ -64,6 +64,34 @@ button:enabled:hover { background: #edf3f5; color: var(--teal) }
 .status .lucide { color: var(--teal); width: 19px; height: 19px }
 .alert { padding: 8px var(--pad); background: #fff0e9; color: #993421 }
 .alert span { max-height: 15vh; overflow: auto }
+.toast {
+  position: fixed;
+  z-index: 10;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(580px, 95vw);
+  width: max-content;
+  padding: 9px 16px;
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff7e3;
+  border: 1px solid #f2d598;
+  box-shadow: 0 4px 18px #18304926;
+  pointer-events: none;
+}
+.toast .lucide { color: #ac5c05; stroke-width: 2 }
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: toast-enter .14s ease-out }
+  @keyframes toast-enter { from { opacity: .35; transform: translate(-50%, -4px) } }
+}
+.toast span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, min(var(--left), 100% - 384px - var(--gap))) var(--gap) minmax(0, 1fr);

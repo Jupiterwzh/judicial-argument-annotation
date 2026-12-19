@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CloudCheck, CloudOff,
-  Files, GripVertical, Highlighter, MousePointer2, Redo2, Save, Scissors, Send,
+import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CloudCheck, CloudOff,
+  Files, GripVertical, MousePointer2, Redo2, Save, Scissors, Send,
   Trash2, Undo2, UserRound, X } from '@lucide/vue'
 import { useWorkbench } from './core'
 import Annotations from './Annotations.vue'
 import Reader from './Reader.vue'
 import Modal from './Modal.vue'
 
-const w = useWorkbench()
+const toast = ref('')
+const toastTimer = ref<number>()
+
+function showToast(message: string) {
+  window.clearTimeout(toastTimer.value)
+  toast.value = message
+  toastTimer.value = window.setTimeout(() => { toast.value = '' }, 3000)
+}
+
+const w = useWorkbench(showToast)
 const reader = ref<InstanceType<typeof Reader>>()
 const annotations = ref<InstanceType<typeof Annotations>>()
 const adjusting = ref(false)
@@ -32,6 +41,7 @@ const titles = { guide: '标注指南', submit: '提交标注', withdraw: '撤�
   documents: '切换文书', reload: '加载最新版本' }
 
 watch([() => w.doc?.id, () => w.submitted, () => w.conflict], () => {
+  toast.value = ''
   tool.value = w.submitted || w.conflict ? 'select' : 'draw'
 })
 
@@ -127,6 +137,7 @@ onMounted(() => {
   init()
 })
 onUnmounted(() => {
+  window.clearTimeout(toastTimer.value)
   window.removeEventListener('keydown', shortcut)
   window.removeEventListener('beforeunload', unload)
 })
@@ -140,6 +151,9 @@ onUnmounted(() => {
     <i class="divider" /><span class="user row"><UserRound />演示标注者</span>
   </header>
   <template v-if="w.doc">
+    <div v-if="toast" :key="toastTimer" role="alert" class="toast row">
+      <CircleAlert /><span>{{ toast }}</span>
+    </div>
     <div class="commands row">
       <div class="row navigation">
         <button class="outline" :disabled="navigatingDisabled" @click="modal = 'documents'">
@@ -181,7 +195,7 @@ onUnmounted(() => {
     </div>
     <main class="workspace" ref="workspace" :style="{ '--left': ratio + '%' }">
       <Reader ref="reader" :w="w" :tool="tool" :locked="locked" @dragging="dragging = $event"
-              @adjust="adjusting = $event" @select="select" @added="select($event, 'new')" />
+              @toast="showToast" @adjust="adjusting = $event" @select="select" @added="select($event, 'new')" />
       <div role="separator" tabindex="0" aria-label="调整原文与列表宽度" aria-orientation="vertical"
            :aria-valuenow="ratio" aria-valuemin="35" aria-valuemax="74" class="handle"
            @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
