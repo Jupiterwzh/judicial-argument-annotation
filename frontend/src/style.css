@@ -81,7 +81,7 @@ button:enabled:hover { background: #edf3f5; color: var(--teal) }
   color: var(--gray);
   padding: 3px 4px 0;
 }
-.tab[aria-pressed=true] { color: var(--teal); border-color: var(--teal); font-weight: 600 }
+.tab[aria-pressed=true] { color: var(--teal); border-bottom-color: var(--teal); font-weight: 600 }
 .zoom { gap: 0; font-variant-numeric: tabular-nums; color: var(--gray); font-size: 13px }
 .zoom button { padding: 0 3px }
 .zoom .lucide { width: 15px }
@@ -139,7 +139,7 @@ article.selected { border-color: var(--teal); box-shadow: inset 3px 0 var(--teal
 .tools button, .palette-head button { font-size: 13px; padding: 0 7px; gap: 4px; color: var(--gray) }
 .tools .lucide { width: 15px }
 .tools .danger { color: #ae4233 }
-.palette { display: flex; flex-direction: column; max-height: 55%; border-top: 1px solid var(--line); padding: 10px 18px 14px }
+.palette { display: flex; flex-direction: column; max-height: 60%; border-top: 1px solid var(--line); padding: 10px 18px 14px }
 .palette-head { min-height: 34px; gap: 4px }
 .palette-head .palette-title { color: var(--ink); padding-left: 0; font-size: 15px; font-weight: 600; gap: 8px }
 .palette-title .lucide:first-child { color: var(--teal) }
@@ -149,7 +149,9 @@ article.selected { border-color: var(--teal); box-shadow: inset 3px 0 var(--teal
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
 .choices button { padding: 5px 7px; min-height: 40px; font-size: 13px; justify-content: flex-start; border-color: var(--line); gap: 8px }
 .choices button:disabled { opacity: 1 }
-.choices button[aria-pressed=true], .choices button:enabled:hover { background: var(--tint); border-color: var(--tag); color: var(--tag) }
+.choices button:enabled:hover { background: var(--tint); color: var(--tag) }
+.choices button[aria-pressed=true] { background: var(--tint); border-color: var(--tag); color: var(--tag) }
+.choices button[aria-pressed=true] b { color: white; background: var(--tag) }
 .choices b { color: var(--tag); background: var(--tint); font-size: 12px; line-height: 24px; min-width: 39px; border-radius: 4px }
 [data-type=SF] { --tag: #2064b6; --tint: #e0eefe }
 [data-type=GF] { --tag: #05765e; --tint: #d9f3eb }
@@ -171,6 +173,11 @@ dialog::backdrop { background: #12273c70 }
 .split-text button { display: inline-block; border-radius: 0; font-size: 18px; padding: 0 1px; white-space: pre }
 .split-text button.chosen { background: #bde9e1 }
 .split-text button:enabled:hover { border-right-color: var(--teal) }
+@media (min-width: 826px) and (max-height: 825px) {
+  .choices { gap: 6px }
+  .choices button { min-height: 34px; padding-block: 3px }
+  .palette { padding-block: 7px }
+}
 @media (max-width: 1050px) {
   .pane-head { padding: 0 12px; gap: 6px }
   .paper { padding: 26px }
