@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, type ShallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, type Ref, type ShallowRef } from 'vue'
 import { bounds, route } from './geometry'
 import type { Diagram, GraphNode, Point } from './layout'
 
@@ -12,30 +12,33 @@ interface Gesture {
 
 export function useViewport(
   diagram: ShallowRef<Diagram>,
-  connectMode: () => boolean,
-  pick: (node: GraphNode, target?: GraphNode) => void,
+  pins: Ref<Map<string, Point>>,
+  rebuild: () => void,
+  pick: (node: GraphNode, anchor: Point, target?: GraphNode) => void,
 ) {
   const canvas = useTemplateRef<SVGSVGElement>('canvas')
   const group = ref(-1)
-  const offsets = ref(new Map<string, Point>())
   const scale = ref(1)
   const pan = ref({ x: 0, y: 0 })
   const gesture = shallowRef<Gesture>()
   const pointer = ref<Point>()
   const target = shallowRef<GraphNode>()
+  const height = ref(0)
+  let fitting = true
+  let rebuilding = false
 
   const nodes = computed(() => {
     const part = diagram.value.groups[group.value]
     const ids = part && new Set(part)
     return diagram.value.nodes.filter(node => !ids || ids.has(node.id)).map(node => {
-      const shift = offsets.value.get(node.id)
-      return shift ? { ...node, x: node.x + shift.x, y: node.y + shift.y } : node
+      const point = pins.value.get(node.id)
+      return point ? { ...node, ...point } : node
     })
   })
   const links = computed(() => {
     const byId = new Map(nodes.value.map(n => [n.id, n]))
     return diagram.value.links.filter(link => byId.has(link.from)).map(link => {
-      const bends = offsets.value.has(link.from) || offsets.value.has(link.to) ? [] : link.bends
+      const bends = pins.value.has(link.from) || pins.value.has(link.to) ? [] : link.bends
       return { ...link, bends, points: route(byId.get(link.from)!, byId.get(link.to)!, bends) }
     })
   })
@@ -45,6 +48,7 @@ export function useViewport(
     pan.value = { x: clientWidth / 2 - point.x * scale.value, y: clientHeight / 2 - point.y * scale.value }
   }
   function fit() {
+    fitting = true
     const svg = canvas.value
     if (!svg?.clientWidth || !svg.clientHeight || !nodes.value.length) return
     const box = bounds(nodes.value, links.value.flatMap(link => link.bends))
@@ -53,6 +57,7 @@ export function useViewport(
   }
   function zoom(factor: number, x = canvas.value!.clientWidth / 2, y = canvas.value!.clientHeight / 2) {
     if (gesture.value) return
+    fitting = false
     const next = Math.min(4, Math.max(0.05, scale.value * factor))
     const ratio = next / scale.value
     pan.value = { x: x + (pan.value.x - x) * ratio, y: y + (pan.value.y - y) * ratio }
@@ -73,16 +78,15 @@ export function useViewport(
     const { clientWidth, clientHeight } = canvas.value
     const x = shifted.x * scale.value + pan.value.x
     const y = shifted.y * scale.value + pan.value.y
-    const margin = shifted.width * scale.value / 2 + 12
-    if (scale.value < 0.7 || x < margin || x > clientWidth - margin ||
-        y < 30 || y > clientHeight - 30) {
-      scale.value = Math.max(1, scale.value)
-      center(shifted)
-    }
+    const marginX = Math.min(clientWidth / 2, (shifted.width / 2 + 20) * scale.value)
+    const marginY = Math.min(clientHeight / 2, 32 * scale.value)
+    const dx = Math.max(marginX - x, Math.min(0, clientWidth - marginX - x))
+    const dy = Math.max(marginY - y, Math.min(0, clientHeight - marginY - y))
+    if (dx || dy) pan.value = { x: pan.value.x + dx, y: pan.value.y + dy }
   }
   function reset() {
-    offsets.value.clear()
-    fit()
+    rebuilding = true
+    rebuild()
   }
   function cancel() {
     gesture.value = undefined
@@ -96,12 +100,13 @@ export function useViewport(
   }
   function start(event: PointerEvent) {
     if (event.button !== 0 || gesture.value) return
-    const node = hit(event.target as Element)
-    const origin = node ? offsets.value.get(node.id) ?? { x: 0, y: 0 } : pan.value
+    const element = event.target as Element
+    const node = hit(element)
+    const origin = node ?? pan.value
     canvas.value!.setPointerCapture(event.pointerId)
     gesture.value = {
       id: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin, node,
-      mode: !node ? 'pan' : connectMode() ? 'connect' : 'move',
+      mode: !node ? 'pan' : element.closest('[data-port]') ? 'connect' : 'move',
     }
   }
   function drag(event: PointerEvent) {
@@ -114,9 +119,10 @@ export function useViewport(
       x: (event.clientX - rect.left - pan.value.x) / scale.value,
       y: (event.clientY - rect.top - pan.value.y) / scale.value,
     }
+    if (g.mode !== 'connect') fitting = false
     if (g.mode === 'pan') pan.value = { x: g.origin.x + dx, y: g.origin.y + dy }
     if (g.mode === 'move') {
-      offsets.value.set(g.node!.id, { x: g.origin.x + dx / scale.value, y: g.origin.y + dy / scale.value })
+      pins.value.set(g.node!.id, { x: g.origin.x + dx / scale.value, y: g.origin.y + dy / scale.value })
     }
     if (g.mode === 'connect') {
       const under = hit(document.elementFromPoint(event.clientX, event.clientY))
@@ -127,23 +133,49 @@ export function useViewport(
     const g = gesture.value
     if (!g || g.id !== event.pointerId) return
     drag(event)
-    if (g.node && (!pointer.value || target.value)) pick(g.node, target.value)
+    if (g.node && (!pointer.value || target.value)) {
+      pick(g.node, { x: event.clientX, y: event.clientY }, target.value)
+    }
     cancel()
   }
-  watch(diagram, () => {
+  watch(diagram, (next, previous) => {
     cancel()
-    group.value = -1
-    reset()
+    const current = previous.groups[group.value]
+    if (current) {
+      const ids = new Set(current)
+      let best = 0
+      group.value = -1
+      next.groups.forEach((members, index) => {
+        const count = members.filter(id => ids.has(id)).length
+        if (count > best) {
+          best = count
+          group.value = index
+        }
+      })
+    }
+    if (rebuilding || !previous.nodes.length) fit()
+    else if (fitting && canvas.value) {
+      const { clientWidth, clientHeight } = canvas.value
+      const clipped = nodes.value.some(n => {
+        const x = n.x * scale.value + pan.value.x, y = n.y * scale.value + pan.value.y
+        const dx = (n.width / 2 + 20) * scale.value, dy = n.height / 2 * scale.value
+        return x < dx || x > clientWidth - dx || y < dy || y > clientHeight - dy
+      })
+      if (clipped) fit()
+    }
+    rebuilding = false
   })
-  watch(connectMode, cancel)
   let resize: ResizeObserver
   onMounted(() => {
-    resize = new ResizeObserver(fit)
+    resize = new ResizeObserver(() => {
+      height.value = canvas.value!.clientHeight
+      if (fitting) fit()
+    })
     resize.observe(canvas.value!)
   })
   onBeforeUnmount(() => resize.disconnect())
   return {
-    group, scale, pan, nodes, links, pointer, target, gesture,
+    group, scale, pan, nodes, links, pointer, target, gesture, height,
     fit, zoom, wheel, locate, reset, start, drag, end, cancel,
   }
 }

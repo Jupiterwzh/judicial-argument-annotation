@@ -2,7 +2,7 @@ import { ref, shallowRef, toRaw, watch } from 'vue'
 import type { Diagram, GraphInput, Point } from './layout'
 import type { Update } from './layout.worker'
 
-export function useDiagram(input: () => GraphInput) {
+export function useDiagram(input: () => GraphInput | undefined) {
   const diagram = shallowRef<Diagram>({ nodes: [], links: [], groups: [] })
   const error = ref('')
   const progress = ref(0)
@@ -12,6 +12,7 @@ export function useDiagram(input: () => GraphInput) {
   let completed = -1
   // 一个快照独占一个 Worker，切换副本、撤销或连续编辑后旧结果不得覆盖新图。
   watch([() => JSON.stringify(input()), retry, rebuild], ([snapshot, , version], _, cleanup) => {
+    if (!snapshot) return
     progress.value = 0
     error.value = ''
     try {

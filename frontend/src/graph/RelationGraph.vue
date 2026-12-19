@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, watch } from 'vue'
-import { ArrowUpRight, Maximize, Minus, Move, Network, Plus, RotateCcw } from '@lucide/vue'
+import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { ArrowUpRight, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide/vue'
 import Modal from '../Modal.vue'
 import ToolButton from '../ToolButton.vue'
 import type { Segment } from '../core/api'
 import { expression, type Ref, type RelationType, type Row } from '../core/relations'
-import type { GraphNode } from './layout'
+import { descendants } from '../core/arguments'
+import type { GraphNode, Point } from './layout'
 import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
 
@@ -15,27 +16,62 @@ const props = defineProps<{
   types: RelationType[]
   selected: Ref | null
   readonly: boolean
+  arguments?: (Ref | null)[]
+  candidates?: Ref[]
+  unordered?: boolean
 }>()
-const emit = defineEmits<{ select: [item: Ref], connect: [from: Ref, to: Ref] }>()
+const emit = defineEmits<{ select: [item: Ref, anchor: Point], connect: [from: Ref, to: Ref, anchor: Point] }>()
 const legend = { support: '●→', attack: '○→', joint: '─⊕─', match: '⊕→', identity: 'P/P' }
 const arrow = useId()
-const connecting = ref(true)
-const { diagram, progress, error, retry } = useDiagram(() => ({
+const drawing = useTemplateRef<HTMLElement>('drawing')
+const { diagram, progress, error, retry, pins, reset: rebuild } = useDiagram(() => drawing.value ? {
+  aspect: drawing.value.clientWidth / (drawing.value.clientHeight || 1),
   propositions: props.propositions.map(p => p.id),
   rows: props.rows,
   types: props.types.map(({ code, symbol }) => ({ code, symbol })),
-}))
+} : undefined)
 const choices = shallowRef<{ title: string, refs: Ref[], choose: (item: Ref) => void }>()
 const ready = computed(() => !error.value && progress.value === 100)
 const {
-  group, scale, pan, nodes, links, pointer, target, gesture,
+  group, scale, pan, nodes, links, pointer, target, gesture, height,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
-} = useViewport(diagram, () => connecting.value && !props.readonly, pick)
+} = useViewport(diagram, pins, rebuild, pick)
 
 const descriptions = computed(() => {
-  const items = new Map(props.propositions.map(p => [p.id, p.text]))
-  for (const row of props.rows) items.set(row.id, expression(row))
+  const items = new Map(props.propositions.map(p => [p.id, [p.labels.join(' · '), p.text].join('　')]))
+  const names = new Map(props.types.map(t => [t.code, t.name]))
+  for (const row of props.rows) items.set(row.id, names.get(row.type) + '　' + expression(row))
   return items
+})
+const hovered = ref<string>()
+const focused = ref<string>()
+const inspecting = computed(() => {
+  if (gesture.value) return target.value
+  if (!choices.value && ready.value) return nodes.value.find(n => n.id === (hovered.value ?? focused.value))
+})
+const showAbove = computed(() => inspecting.value && inspecting.value.y * scale.value + pan.value.y > height.value / 2)
+const related = computed(() => {
+  const roots = inspecting.value?.refs ?? props.arguments ?? [props.selected]
+  const ids = new Set(roots.map(item => item?.id))
+  const direct = props.rows.filter(row => row.args.some(arg => ids.has(arg.id)))
+  return descendants(props.rows, [...roots, ...direct.map((row): Ref => ({ kind: 'R', id: row.id }))])
+})
+const available = computed(() => new Set(props.candidates?.map(arg => arg.id)))
+const marks = computed(() => {
+  const labels = new Map<string, string>()
+  props.arguments?.forEach((item, index) => {
+    if (item) labels.set(item.id, props.unordered ? '成员' : index ? '终点' : '起点')
+  })
+  const badges = new Map<string, string>()
+  for (const node of nodes.value) {
+    const roles = new Set(node.refs.map(r => labels.get(r.id)).filter(Boolean))
+    if (roles.size) badges.set(node.id, roles.size > 1 ? '起 / 终' : [...roles][0]!)
+  }
+  if (gesture.value?.mode === 'connect') {
+    badges.set(gesture.value.node!.id, '起点')
+    if (target.value) badges.set(target.value.id, '终点')
+  }
+  return badges
 })
 function describe(item: Ref) {
   return item.id + '  ' + descriptions.value.get(item.id)
@@ -49,13 +85,26 @@ function resolve(item: Ref) {
   choices.value = undefined
   current?.choose(item)
 }
-function pick(node: GraphNode, other?: GraphNode) {
-  if (!other) return choose(node, '选择要定位的对象', item => emit('select', item))
+function pick(node: GraphNode, anchor: Point, other?: GraphNode) {
+  if (!other) return choose(node, '选择对象', item => emit('select', item, anchor))
   if (props.readonly) return
-  choose(node, '选择起点', from => choose(other, '选择终点', to => emit('connect', from, to)))
+  choose(node, '选择起点', from => choose(other, '选择终点', to => emit('connect', from, to, anchor)))
 }
-watch([() => props.selected, diagram], ([item]) => {
-  if (item) locate(item.id)
+function activate(node: GraphNode, event: KeyboardEvent) {
+  const box = (event.currentTarget as Element).getBoundingClientRect()
+  pick(node, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+}
+function focus(node: GraphNode) {
+  if (gesture.value) return
+  hovered.value = undefined
+  focused.value = node.id
+  locate(node.id)
+}
+watch([() => props.selected, ready], ([item, loaded]) => {
+  if (item && loaded) locate(item.id)
+}, { flush: 'post' })
+watch([group, gesture, ready], () => {
+  hovered.value = focused.value = undefined
 })
 watch([ready, () => props.readonly], () => {
   choices.value = undefined
@@ -71,6 +120,11 @@ watch([ready, () => props.readonly], () => {
         <option :value="-1">全图</option>
         <option v-for="(_, i) in diagram.groups" :key="i" :value="i">图 {{ i + 1 }}</option>
       </select>
+      <div class="modes row">
+        <span v-if="candidates" class="available">{{ candidates.length ? '点击高亮对象填入参数' : '当前没有可用对象' }}</span>
+        <span v-else-if="!readonly" class="connect-tip"><ArrowUpRight />拖动连接点连线</span>
+        <span>拖节点移动</span><span>拖空白平移</span>
+      </div>
       <div class="row zoom push">
         <ToolButton class="icon" label="缩小论证图" hint="也可以在图上滚动鼠标滚轮" @click="zoom(0.8)"><Minus /></ToolButton>
         <span>{{ Math.round(scale * 100) }}%</span>
@@ -79,16 +133,9 @@ watch([ready, () => props.readonly], () => {
         <ToolButton class="icon" label="恢复自动布局" hint="取消节点位置调整并适配窗口" @click="reset"><RotateCcw /></ToolButton>
       </div>
     </header>
-    <div class="modes row">
-      <template v-if="!readonly">
-        <button :aria-pressed="connecting" @click="connecting = true"><ArrowUpRight />连线</button>
-        <button :aria-pressed="!connecting" @click="connecting = false"><Move />移动</button>
-      </template>
-      <span>{{ connecting && !readonly ? '从一个节点拖到另一个节点' : '拖动节点调整位置' }}<span class="pan-tip">，拖动空白平移</span></span>
-    </div>
-    <div class="drawing">
-      <svg ref="canvas" aria-label="论证图画布" :class="{ connect: connecting && !readonly, dragging: gesture }"
-           @wheel.prevent="wheel" @pointerdown="start" @pointermove="drag" @pointerup="end"
+    <div class="drawing" ref="drawing">
+      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, connecting: gesture?.mode === 'connect' }"
+           @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>
           <marker :id="arrow" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse"
@@ -96,17 +143,21 @@ watch([ready, () => props.readonly], () => {
             <path d="M0 0 L10 5 L0 10 L2 5 Z" fill="var(--ink)" />
           </marker>
         </defs>
-        <g v-if="ready" :transform="`translate(${pan.x} ${pan.y}) scale(${scale})`">
+        <g v-if="!error" :transform="`translate(${pan.x} ${pan.y}) scale(${scale})`">
           <polyline v-for="(link, i) in links" :key="i" :points="link.points"
-                    :class="{ active: selected?.id === link.row }"
+                    :class="{ active: related.has(link.row) }"
                     :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
+          <line v-if="gesture?.mode === 'connect' && pointer" :x1="gesture.node!.x + gesture.node!.width / 2 + 10"
+                :y1="gesture.node!.y" :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="node in nodes" :key="node.id" :data-node="node.id"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
-             :class="{ active: node.refs.some(r => r.id === selected?.id), target: target?.id === node.id }"
-             role="button" tabindex="0" :aria-label="node.refs.map(describe).join('，')"
-             @keydown.enter.prevent="pick(node)" @keydown.space.prevent="pick(node)"
-             @focus="!gesture && locate(node.id)">
-            <title>{{ node.refs.map(describe).join('\n') }}</title>
+             :class="{ active: node.refs.some(r => r.id === selected?.id), target: target?.id === node.id,
+                       related: node.refs.some(r => related.has(r.id)), marked: marks.has(node.id),
+                       candidate: node.refs.some(r => available.has(r.id)) }"
+             role="button" :tabindex="ready ? 0 : -1" :aria-label="node.refs.map(describe).join('，')"
+             @keydown.enter.prevent="ready && activate(node, $event)" @keydown.space.prevent="ready && activate(node, $event)"
+             @pointermove="hovered = node.id" @pointerleave="hovered = undefined"
+             @focus="focus(node)" @blur="focused = undefined">
             <template v-if="node.shape === 'box'">
               <rect :x="-node.width / 2" :y="-node.height / 2" :width="node.width" :height="node.height" rx="5" />
               <text text-anchor="middle" dy=".34em">{{ node.label }}</text>
@@ -114,18 +165,30 @@ watch([ready, () => props.readonly], () => {
             <template v-else>
               <circle class="hit" r="17" />
               <circle :r="node.width / 2" :class="node.shape" />
-              <path v-if="node.shape === 'plus'" d="M-6 0 H6 M0 -6 V6" />
+              <path v-if="node.shape === 'plus'" class="cross" d="M-6 0 H6 M0 -6 V6" />
             </template>
+            <g v-if="!readonly" data-port :transform="`translate(${node.width / 2 + 10} 0)`">
+              <circle class="hit" r="10" />
+              <circle r="9" />
+              <path d="M-3 3 L3 -3 H-3 M3 -3 V3" />
+            </g>
+            <g v-if="marks.has(node.id)" class="role" :transform="`translate(${-node.width / 2} ${-node.height / 2 - 10})`">
+              <rect x="-16" y="-10" width="40" height="19" rx="4" />
+              <text x="4" text-anchor="middle" dy=".34em">{{ marks.get(node.id) }}</text>
+            </g>
           </g>
-          <line v-if="gesture?.mode === 'connect' && pointer" :x1="gesture.node!.x" :y1="gesture.node!.y"
-                :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
         </g>
       </svg>
+      <div v-if="inspecting" class="graph-preview" :class="{ above: showAbove }" role="tooltip">
+        <p v-for="item in inspecting.refs" :key="item.id">
+          <b>{{ item.id }}</b>{{ descriptions.get(item.id) }}
+        </p>
+      </div>
       <div v-if="error" class="empty" role="alert">
         <span>{{ error }}</span>
         <button class="outline" @click="retry++">重新生成</button>
       </div>
-      <div v-else-if="!ready" class="empty" role="status">正在生成论证图 {{ progress }}%</div>
+      <div v-else-if="!ready && !nodes.length" class="empty" role="status">正在生成论证图 {{ progress }}%</div>
       <div v-else-if="!nodes.length" class="empty">暂无命题</div>
     </div>
     <footer class="legend row" aria-label="图例">
@@ -136,6 +199,7 @@ watch([ready, () => props.readonly], () => {
     <Modal v-if="choices" :title="choices.title" @close="choices = undefined">
       <button v-for="item in choices.refs" :key="item.id" class="modal-choice" @click="resolve(item)">
         <b>{{ item.id }}</b>{{ descriptions.get(item.id) }}
+        <span v-if="available.has(item.id)" class="available">可选</span>
       </button>
     </Modal>
   </section>
@@ -143,16 +207,15 @@ watch([ready, () => props.readonly], () => {
 
 <style scoped>
 .relation-graph { container-type: inline-size; min-width: 0; min-height: 0 }
-.pane-head { gap: 8px; white-space: nowrap }
+.pane-head { gap: 8px; white-space: nowrap; min-height: 48px; flex: none; border-bottom: none }
 select { border: 1px solid var(--line); padding: 4px 6px; border-radius: 5px; color: var(--ink); font: inherit; background: white }
 .zoom span { min-width: 40px; text-align: center }
 .zoom .icon { width: 29px }
 .zoom .lucide { width: 17px }
 .modes, .legend { color: var(--gray); font-size: 13px; flex-wrap: wrap }
-.modes { padding: 7px 14px; gap: 3px; min-height: 43px }
-.modes button { min-height: 29px; gap: 4px }
-.modes button[aria-pressed=true] { background: var(--soft); color: var(--teal); border-color: #a2d3cb }
-.modes > span { margin-left: 6px }
+.modes { margin-left: auto; gap: 3px 16px }
+.connect-tip, .available { color: var(--teal); font-weight: 600; display: inline-flex; gap: 5px; align-items: center }
+.connect-tip .lucide { color: white; background: var(--teal); border-radius: 50%; padding: 2px; stroke-width: 2.6 }
 .drawing {
   position: relative;
   flex: 1;
@@ -164,32 +227,62 @@ select { border: 1px solid var(--line); padding: 4px 6px; border-radius: 5px; co
 .drawing svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none }
 .drawing .empty { position: relative }
 svg.dragging { cursor: grabbing }
+svg.connecting, [data-port] { cursor: crosshair }
 [data-node] { stroke: #52697d; color: var(--ink); fill: white; stroke-width: 1.6 }
-.connect [data-node], svg.connect.dragging { cursor: crosshair }
 polyline { stroke: #52697d; stroke-width: 1.8; fill: none; stroke-linejoin: round }
 text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .solid { fill: currentColor }
 .hit { stroke: none; fill: transparent }
-[data-node] path { stroke: currentColor; stroke-width: 2 }
-[data-node]:hover, [data-node]:focus-visible, .active, .target {
+.cross { stroke: currentColor; stroke-width: 2 }
+.related { stroke: var(--teal); color: var(--teal) }
+.candidate { stroke: var(--teal); color: var(--teal); stroke-width: 2; cursor: pointer }
+.candidate > rect, .candidate .hit { fill: #c9f1e9 }
+[data-node]:hover, [data-node]:focus-visible, .active, .target, .marked {
   color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
 }
-[data-node]:is(:hover, :focus-visible, .active, .target) rect { fill: var(--soft) }
-[data-node]:is(:hover, :focus-visible, .active, .target) .hit { fill: #53bcaa4a }
+[data-node]:is(:hover, :focus-visible, .active, .target) > rect { fill: var(--soft) }
+[data-node]:is(:hover, :focus-visible, .active, .target) > .hit { fill: #53bcaa4a }
+[data-node].marked > rect, [data-node].marked > .hit { fill: var(--tint); stroke: var(--tag) }
+.role { pointer-events: none; fill: var(--tag); stroke: none }
+.role text { fill: white; font-size: 12px }
+[data-port] { fill: var(--teal); stroke: white; stroke-width: 1.6 }
+[data-port] path { fill: none; stroke-linecap: round; stroke-linejoin: round }
+[data-port]:hover { fill: var(--ink) }
 line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none }
+.graph-preview {
+  position: absolute;
+  inset: auto 10px 10px;
+  max-height: 36%;
+  width: fit-content;
+  max-width: min(440px, 100% - 20px);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--teal);
+  border-radius: 5px;
+  background: white;
+  box-shadow: 0 3px 12px #172f4414;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.graph-preview.above { top: 10px; bottom: auto }
+.graph-preview b { color: var(--teal); margin-right: 8px }
+.graph-preview p + p { margin-top: 4px }
 .legend { justify-content: center; gap: 2px 16px; padding: 9px 8px }
 .legend span { display: flex; align-items: center; gap: 4px }
 .legend b { color: var(--ink); font-weight: 600 }
+@container (max-width: 680px) {
+  .pane-head { flex-wrap: wrap; padding-block: 7px; row-gap: 4px }
+  .modes { order: 1; width: 100% }
+}
 @container (max-width: 470px) {
   .pane-head { padding: 0 10px; gap: 6px }
-  .pan-tip { display: none }
   .legend { gap: 2px 9px; font-size: 12px }
-  .modes { padding-inline: 8px }
+  .modes { column-gap: 10px }
 }
 @container (max-width: 360px) {
   .pane-head > .lucide { display: none }
   .zoom .icon { width: 23px }
-  .modes button { padding-inline: 5px }
   .modes { font-size: 12px }
   .legend { gap: 2px 6px }
 }

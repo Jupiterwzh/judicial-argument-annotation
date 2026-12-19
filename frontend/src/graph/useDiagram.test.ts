@@ -48,3 +48,22 @@ it('切换图时丢弃旧进度和结果，失败后可按最新快照重试', a
   expect(view.diagram.value.groups).toEqual([['P1', 'P2']])
   scope.stop()
 })
+
+it('编辑沿用上一次完成的图与手工位置，恢复自动布局时清除两者', async () => {
+  vi.stubGlobal('Worker', TestWorker)
+  const scope = effectScope()
+  const propositions = ref(['P1'])
+  const view = scope.run(() => useDiagram(() => ({ propositions: propositions.value, rows: [], types: [] })))!
+  const diagram = { nodes: [], links: [], groups: [] }
+  TestWorker.instances[0].send({ result: diagram })
+  view.pins.value.set('P1', { x: 10, y: 20 })
+  propositions.value.push('P2')
+  await nextTick()
+  const [request] = TestWorker.instances[1].postMessage.mock.calls[0]
+  expect(structuredClone(request).previous).toEqual({ diagram, pins: new Map([['P1', { x: 10, y: 20 }]]) })
+  view.reset()
+  await nextTick()
+  expect(view.pins.value.size).toBe(0)
+  expect(TestWorker.instances[2].postMessage.mock.calls[0][0]).not.toHaveProperty('previous')
+  scope.stop()
+})

@@ -22,11 +22,11 @@ function shift(block: Block, x: number, y: number) {
   }
 }
 
-export function arrange(blocks: Block[]) {
+export function arrange(blocks: Block[], aspect = 1) {
   const column = 60 + gap
   const span = (block: Block) => Math.ceil((block.width + gap) / column)
   const area = blocks.reduce((sum, b) => sum + span(b) * column * (b.height + gap), 0)
-  const count = Math.max(Math.round(Math.sqrt(area) / column), ...blocks.map(span))
+  const count = Math.max(Math.ceil(Math.sqrt(area * aspect) / column), ...blocks.map(span))
   const heights = Array<number>(count).fill(0)
   for (const block of blocks) {
     const width = span(block)

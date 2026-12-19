@@ -3,6 +3,7 @@ import { arrange, incremental, type Block, type Previous } from './placement'
 import type { Ref, RelationType, Row } from '../core/relations'
 
 export interface GraphInput {
+  aspect?: number
   propositions: string[]
   rows: Row[]
   types: Pick<RelationType, 'code' | 'symbol'>[]
@@ -132,7 +133,7 @@ export function layout(input: GraphInput, progress?: (fraction: number) => void,
       blocks.push(block)
     } else {
       const component = new dagre.graphlib.Graph({ multigraph: true })
-      component.setGraph({ ranksep: 28, nodesep: 36 })
+      component.setGraph({ ranksep: 28, nodesep: 30 })
       for (const node of members) component.setNode(node.id, node)
       paths.forEach((link, i) => component.setEdge(link.from, link.to, {}, String(i)))
       dagre.layout(component)
@@ -147,6 +148,6 @@ export function layout(input: GraphInput, progress?: (fraction: number) => void,
     progress?.(0.15 + 0.8 * (blocks.length + isolated.length) / parts.length)
   }
   if (stable) stable.place(blocks, isolated, nodes)
-  else arrange([...blocks, ...isolated])
+  else arrange([...blocks, ...isolated], input.aspect)
   return { nodes: [...nodes.values()], links, groups }
 }
