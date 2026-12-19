@@ -35,7 +35,7 @@ it('按全文码点划选、重排并保留原文，阻止重叠和越界', asyn
   expect(w.items.map(i => [i.text, i.number])).toEqual([['𠮷乙', 1], ['丙丁', 2]])
   const [a, b] = w.items
   expect(w.redraw(b.id, 2, 4)).toBe(false)
-  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining(a.text))
+  expect(notify).toHaveBeenLastCalledWith('命题重叠')
   expect(w.setRange(2, 6)).toBe(false)
   expect(w.range).toEqual(copy.range)
   expect(w.setRange(0, 6)).toBe(true)
