@@ -247,6 +247,28 @@ test('同一合框按原文命题悬停、点选和双向连线，新建浮窗�
   await button('同一').click()
   await create('R1', 'I(P2,P13)')
   await expect(node('R1')).toHaveAttribute('data-refs', /P2 P13/)
+  const canvas = page.locator('svg[aria-label="论证图画布"]')
+  const corner = { position: { x: 3, y: 3 } }
+  async function expectPorts(opacity: '0' | '1') {
+    for (const id of ['P2', 'P13']) {
+      await expect(part(id).locator('[data-port]')).toHaveCSS('opacity', opacity)
+    }
+  }
+  await canvas.click(corner)
+  await expectPorts('0')
+  await part('P2').hover()
+  await expectPorts('1')
+  await part('P2').click()
+  await canvas.hover(corner)
+  await expectPorts('1')
+  await page.keyboard.press('Escape')
+  await expectPorts('0')
+  await part('P13').click()
+  await canvas.click(corner)
+  await expectPorts('0')
+  await connect('P2', 'P3')
+  await expect(editor.locator('header strong')).toHaveText('S(P2,P3)')
+  await button('取消').click()
   async function dragToMember(id: string) {
     await part(id).hover()
     await expect(page.locator('.graph-preview b')).toHaveText(id)
