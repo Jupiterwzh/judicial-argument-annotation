@@ -23,6 +23,7 @@ export interface RelationType {
   reading: 'support' | 'attack' | 'joint' | 'match' | 'identity' | 'generic'
   template?: string | null
   symbol: 'support' | 'attack' | 'joint' | 'match' | 'identity' | 'directed' | 'group'
+  iconSvg?: string | null
   slots: {
     name: string
     proposition: boolean

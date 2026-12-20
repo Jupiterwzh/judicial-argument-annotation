@@ -8,7 +8,7 @@ import { descendants, type EndpointOptions } from '../core/arguments'
 import type { GraphTarget } from './geometry'
 import type { Point } from './layout'
 import { previewLayout } from './placement'
-import { legend } from './projection'
+import { iconSize, legend } from './projection'
 import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
 
@@ -38,11 +38,12 @@ const emit = defineEmits<{
 const arrow = useId()
 const tooltip = useId()
 const drawing = useTemplateRef<HTMLElement>('drawing')
+const legends = computed(() => props.types.map(type => ({ type, mark: legend(type) })))
 const { diagram, progress, error, retry, pins, reset: rebuild } = useDiagram(() => drawing.value ? {
   aspect: drawing.value.clientWidth / (drawing.value.clientHeight || 1),
   propositions: props.propositions.map(p => p.id),
   rows: props.rows,
-  types: props.types.map(({ code, symbol }) => ({ code, symbol })),
+  types: props.types.map(({ code, symbol, iconSvg }) => ({ code, symbol, iconSvg })),
 } : undefined)
 const choices = shallowRef<{ refs: Ref[], anchor: Point, shift: boolean }>()
 const menu = useTemplateRef<HTMLElement>('menu')
@@ -282,7 +283,9 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
               </template>
               <template v-else>
                 <circle class="hit" r="17" />
-                <circle :r="node.width / 2" :class="node.shape" />
+                <image v-if="node.iconUrl" :href="node.iconUrl" :x="-node.width / 2" :y="-node.height / 2"
+                       :width="node.width" :height="node.height" pointer-events="none" />
+                <circle v-else :r="node.width / 2" :class="node.shape" />
                 <path v-if="node.shape === 'plus'" class="cross" d="M-6 0 H6 M0 -6 V6" />
               </template>
               <g v-if="part.refs.some(r => ports.has(r.id))" data-port :transform="`translate(${part.port.x} ${part.port.y})`">
@@ -315,8 +318,10 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
       <div v-else-if="!shapes.length" class="empty">暂无命题</div>
     </div>
     <footer class="legend row" aria-label="图例">
-      <span v-for="type in types" :key="type.code" :title="type.description">
-        <b>{{ legend(type) }}</b>{{ type.name }}
+      <span v-for="{ type, mark } in legends" :key="type.code" :title="type.description">
+        <b v-if="typeof mark === 'string'">{{ mark }}</b>
+        <b v-else>{{ mark.before }}<img :src="mark.src" :width="iconSize" :height="iconSize" alt="" />{{ mark.after }}</b>
+        {{ type.name }}
       </span>
     </footer>
     <div v-if="choices" ref="menu" popover="auto" class="relation-choices" role="group" aria-label="选择关系"
@@ -428,7 +433,7 @@ line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-even
 .relation-choices b { color: var(--teal); flex: none }
 .legend { justify-content: center; gap: 2px 16px; padding: 9px 8px; max-height: 24%; overflow: auto; overflow-wrap: anywhere }
 .legend span { display: flex; align-items: center; gap: 4px }
-.legend b { color: var(--ink); font-weight: 600 }
+.legend b { display: inline-flex; align-items: center; color: var(--ink); font-weight: 600 }
 @container (max-width: 580px) {
   .pane-head { position: relative }
   .available {

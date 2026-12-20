@@ -7,14 +7,15 @@ export interface GraphInput {
   aspect?: number
   propositions: string[]
   rows: Row[]
-  types: Pick<RelationType, 'code' | 'symbol'>[]
+  types: Pick<RelationType, 'code' | 'symbol' | 'iconSvg'>[]
 }
 
 export interface Point { x: number, y: number }
 export interface GraphNode extends Point {
   id: string
   refs: Ref[]
-  shape: 'box' | 'plus' | 'solid' | 'hollow' | 'tag'
+  shape: 'box' | 'plus' | 'solid' | 'hollow' | 'tag' | 'icon'
+  iconUrl?: string
   label: string
   width: number
   height: number

@@ -27,11 +27,30 @@ describe('论证图', () => {
     expect(types.map(legend)).toEqual(['●→', '○→', '⊕→', '─⊕─', 'P/P'])
   })
 
+  it('配置的 SVG 在图例、预览和正式图中使用同一图片，并保留每种关系的连线方式', () => {
+    const data = input(4, 'T P1 P2 P3', 'D R1 P4')
+    const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22"><circle cx="11" cy="11" r="10" fill="#fff" stroke="black"/><path d="M5 11H17" stroke="black"/></svg>'
+    data.types = [{ code: 'T', symbol: 'group', iconSvg }, { code: 'D', symbol: 'directed', iconSvg }]
+    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg)
+    expect(data.types.map(legend)).toEqual([{ before: '─', src, after: '─' }, { before: '', src, after: '→' }])
+    const previous = { diagram: layout(input(4)), pins: new Map() }
+    for (const graph of [previewLayout(data, previous), layout(data)]) {
+      for (const id of ['R1', 'R2']) {
+        expect(graph.nodes.find(n => n.id === id)).toMatchObject({
+          shape: 'icon', label: '', iconUrl: src, width: 22, height: 22,
+        })
+      }
+      expect(graph.links.map(l => l.from + (l.arrow ? '→' : '—') + l.to)).toEqual([
+        'P1—R1', 'P2—R1', 'P3—R1', 'R1—R2', 'R2→P4',
+      ])
+    }
+  })
+
   it('通用有向边和多元节点均以类型代号区分，预览与正式图共用方向和嵌套锚点', () => {
     const data = input(5, 'EX R2 P5', '集合 R3 P3 P4', 'REF P1 P2')
     data.types = [
       { code: 'EX', symbol: 'directed' },
-      { code: '集合', symbol: 'group' },
+      { code: '集合', symbol: 'group', iconSvg: null },
       { code: 'REF', symbol: 'directed' },
     ]
     expect(data.types.map(legend)).toEqual(['EX→', '─集合─', 'REF→'])

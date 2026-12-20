@@ -14,10 +14,22 @@ const symbols = {
   shape: GraphNode['shape'], mode: 'directed' | 'group' | 'merge'
 }>
 
-export function legend({ code, symbol }: GraphInput['types'][number]) {
+export const iconSize = 22
+const markerHeights = { icon: iconSize, tag: 26, plus: 22, solid: 15, hollow: 15 }
+
+function iconUrl({ symbol, iconSvg }: GraphInput['types'][number]) {
+  if (symbols[symbol]?.shape === 'tag' && iconSvg) {
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg)
+  }
+}
+
+export function legend(type: GraphInput['types'][number]) {
+  const { code, symbol } = type
   if (!Object.hasOwn(symbols, symbol)) return code
   const { shape, mode } = symbols[symbol]
   if (mode === 'merge') return 'P/P'
+  const src = iconUrl(type)
+  if (src) return mode === 'group' ? { before: '─', src, after: '─' } : { before: '', src, after: '→' }
   const mark = shape === 'tag' ? code : { solid: '●', hollow: '○', plus: '⊕' }[shape]
   return mode === 'group' ? '─' + mark + '─' : mark + '→'
 }
@@ -25,6 +37,7 @@ export function legend({ code, symbol }: GraphInput['types'][number]) {
 // 合框、共用符号只改变图元。每一处引用仍可按原编号定位，不能从图的邻接关系重建参数。
 export function project({ propositions, rows, types }: GraphInput) {
   const definitions = new Map(types.map(type => [type.code, type.symbol]))
+  const icons = new Map(types.map(type => [type.code, iconUrl(type)]))
   const byId = new Map(rows.map(row => [row.id, row]))
   function symbol(row: Row) {
     const value = definitions.get(row.type)
@@ -64,17 +77,19 @@ export function project({ propositions, rows, types }: GraphInput) {
   for (const row of rows) {
     const kind = symbol(row)
     const first = row.args[0]
-    const { shape, mode } = symbols[kind]
+    const { shape: defaultShape, mode } = symbols[kind]
     if (mode === 'merge') {
       anchors.set(row.id, anchors.get(first.id)!)
     } else if (kind === 'match' && first.kind === 'R' && symbol(byId.get(first.id)!) === 'joint') {
       anchors.set(row.id, first.id)
     } else {
       anchors.set(row.id, row.id)
+      const iconUrl = icons.get(row.type)
+      const shape = iconUrl ? 'icon' : defaultShape
       const label = shape === 'tag' ? row.type : ''
-      const height = shape === 'tag' ? 26 : shape === 'plus' ? 22 : 15
+      const height = markerHeights[shape]
       const width = label ? Math.max(32, label.length * 13 + 14) : height
-      nodes.set(row.id, { id: row.id, refs: [], shape, label, width, height, x: 0, y: 0 })
+      nodes.set(row.id, { id: row.id, refs: [], shape, iconUrl, label, width, height, x: 0, y: 0 })
     }
   }
   for (const row of rows) {
