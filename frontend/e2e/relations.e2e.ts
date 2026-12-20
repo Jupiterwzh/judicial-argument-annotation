@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type Page, type Route } from '@playwright/test'
 import type { RelationCopy } from '../src/core/relations'
 
 function controls(page: Page) {
@@ -40,6 +40,7 @@ function controls(page: Page) {
     await expect(button('确认新建')).toBeInViewport({ ratio: 1 })
     await button('确认新建').click()
     await expect(editor).toHaveCount(0)
+    await expect(page.locator('svg [data-preview]')).toHaveCount(0)
     await expect(node(id)).toBeVisible()
   }
   return { button, editor, ledger, command, deletion, node, part, entry, source, begin, connect, dragOverInvalidTarget, create }
@@ -181,7 +182,7 @@ test('快速新建继承选择、按序限定类型，支持增减多元成员�
   await expect(part('P2').locator('.role')).toHaveText('起点')
   await part('P4').hover()
   await expect(part('P4')).toHaveClass(/candidate/)
-  await expect(page.locator('svg.quick line')).toHaveCount(1)
+  await expect(page.locator('svg.quick line')).toHaveCount(0)
   await part('P4').click()
   await expect(confirm).toBeEnabled()
   await confirm.click()
@@ -211,28 +212,116 @@ test('快速新建继承选择、按序限定类型，支持增减多元成员�
   await expect(button('选择')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('快速新建的虚线跟随最后一个选中项，撤选后回退且不改变参数顺序', async ({ page, workbench }) => {
+test('快速新建无跟随鼠标的虚线，撤选后按原顺序预览', async ({ page, workbench }) => {
   const { button, part, editor } = workbench
   await button('快速新建').click()
-  async function expectOrigin(id: string) {
-    await part('P9').hover()
-    const origin = await page.locator('svg.quick line').evaluate((line: SVGLineElement) => {
-      const point = new DOMPoint(line.x1.baseVal.value, line.y1.baseVal.value).matrixTransform(line.getScreenCTM()!)
-      return [point.x, point.y]
-    })
-    const box = (await part(id).locator('.face').boundingBox())!
-    expect(origin[0]).toBeCloseTo(box.x + box.width / 2, 1)
-    expect(origin[1]).toBeCloseTo(box.y + box.height / 2, 1)
-  }
-  for (const id of ['P5', 'P4', 'P8']) {
+  for (const id of ['P5', 'P4', 'P8', 'P8']) {
     await part(id).click()
-    await expectOrigin(id)
+    await part('P9').hover()
+    await expect(page.locator('svg.quick line, svg [data-preview]')).toHaveCount(0)
   }
-  await part('P8').click()
-  await expectOrigin('P4')
   await expect(part('P5').locator('.role')).toHaveText('起点')
   await button('确认选择').click()
   await expect(editor.locator('header strong')).toHaveText('S(P5,P4)')
+  await expect(page.locator('[data-link="R1"][data-preview]')).toHaveCount(2)
+})
+
+test('新建预览复用正式图形，随方向和类型更新，参数不全时移除', async ({ page, workbench }) => {
+  const { begin, button, node, part, entry } = workbench
+  const links = page.locator('[data-link="R1"][data-preview]')
+  const arrow = links.locator('polyline[marker-end]')
+  const preview = page.locator('[data-node][data-preview][data-refs~="R1"]')
+  async function expectArrowAt(id: string) {
+    await expect.poll(() => arrow.evaluate((el: SVGPolylineElement, target) => {
+      const rect = document.querySelector<SVGRectElement>(`[data-ref="${target}"] .face`)!
+      const end = el.points.getItem(el.points.numberOfItems - 1).matrixTransform(el.getCTM()!)
+      const { x, y } = end.matrixTransform(rect.getCTM()!.inverse())
+      const box = rect.getBBox()
+      return Math.max(box.x - x, x - box.x - box.width, box.y - y, y - box.y - box.height)
+    }, id)).toBeCloseTo(0, 1)
+  }
+  await expect(part('P8')).toBeVisible()
+  const before = await part('P8').locator('.face').boundingBox()
+  await begin('P4', 'P5')
+  await expect(preview.locator('.solid')).toBeVisible()
+  await expect(links).toHaveCount(2)
+  await expect(arrow).not.toHaveCSS('stroke-dasharray', 'none')
+  await expect(arrow).toHaveCSS('pointer-events', 'none')
+  await expect(preview.locator('.solid')).toHaveCSS('pointer-events', 'none')
+  await expect(preview.locator('[tabindex="0"], [data-port]')).toHaveCount(0)
+  await expectArrowAt('P5')
+  await button('调换方向').click()
+  await expectArrowAt('P4')
+  await button('反对').click()
+  await expect(preview.locator('.hollow')).toBeVisible()
+  await button('组合').click()
+  await expect(preview.locator('.plus')).toBeVisible()
+  await expect(arrow).toHaveCount(0)
+  await button('添加成员').click()
+  await expect(page.locator('svg [data-preview]')).toHaveCount(0)
+  await entry('P8').click()
+  await expect(links).toHaveCount(3)
+  await expect(entry('R1')).toHaveCount(0)
+  await button('同一').click()
+  await expect(preview.locator('.frame')).toBeVisible()
+  await expect(links).toHaveCount(0)
+  await button('参数 3').click()
+  await part('P6').click()
+  await expect(preview).toHaveAttribute('data-refs', /P6/)
+  await expect(preview).not.toHaveAttribute('data-refs', /P8/)
+  await button('取消').click()
+  await expect(node('R1')).toHaveCount(0)
+  await expect(page.locator('[data-node]')).toHaveCount(13)
+  expect(await part('P8').locator('.face').boundingBox()).toEqual(before)
+})
+
+test('先前的支持校验迟到时，不覆盖反对预览或确认结果', async ({ page, workbench }) => {
+  const { begin, button, node, entry, create } = workbench
+  let capture!: (route: Route) => void
+  const delayed = new Promise<Route>(resolve => { capture = resolve })
+  await page.route('**/api/relations/*/preview', capture, { times: 1 })
+  await begin('P4', 'P5')
+  const route = await delayed
+  const response = await route.fetch()
+  await expect(response).toBeOK()
+  await button('反对').click()
+  await expect(node('R1').locator('.hollow')).toBeVisible()
+  await route.fulfill({ response })
+  await (await route.request().response())!.finished()
+  await expect(node('R1').locator('.hollow')).toBeVisible()
+  await create('R1', 'A(P4,P5)')
+  await expect(entry('R1')).toContainText('A(P4,P5)')
+  await expect(node('R1').locator('.hollow')).toBeVisible()
+  await expect(page.locator('[data-link="R1"] polyline[marker-end]')).toHaveCSS('stroke-dasharray', 'none')
+})
+
+test('编辑预览替换原图元，取消还原，确认后才更新列表', async ({ page, workbench }) => {
+  const { begin, button, node, entry, command, create } = workbench
+  await begin('P4', 'P5')
+  await create('R1', 'S(P4,P5)')
+  await button('缩小论证图').click()
+  const original = await node('R1').getAttribute('transform')
+  const face = node('P9').locator('.face')
+  const unaffected = await face.boundingBox()
+  for (const action of ['取消', '确认修改']) {
+    await command('修改').click()
+    await button('反对').click()
+    await expect(node('R1')).toHaveCount(1)
+    await expect(node('R1').locator('.hollow')).toBeVisible()
+    await expect(page.locator('[data-link="R1"]')).toHaveCount(2)
+    await expect(page.locator('[data-link="R1"][data-preview]')).toHaveCount(2)
+    await expect(entry('R1')).toContainText('S(P4,P5)')
+    expect(await face.boundingBox()).toEqual(unaffected)
+    await button(action).click()
+    await expect(page.locator('svg [data-preview]')).toHaveCount(0)
+    if (action === '取消') {
+      await expect(node('R1').locator('.solid')).toBeVisible()
+      await expect(node('R1')).toHaveAttribute('transform', original!)
+      await expect(entry('R1')).toContainText('S(P4,P5)')
+    }
+  }
+  await expect(node('R1').locator('.hollow')).toBeVisible()
+  await expect(entry('R1')).toContainText('A(P4,P5)')
 })
 
 test('快速新建禁止从支持出发，无后续时只弹窗，已占用的二元选择仍可扩展', async ({ page, workbench }) => {
@@ -651,6 +740,7 @@ test('拖线到空白时仅灰显不可选终点，合框分别排除同址命�
     const box = (await canvas.boundingBox())!
     await page.mouse.move(box.x + 12, box.y + 12)
     await expect(part('P3').locator('.role')).toHaveText('起点')
+    await expect(canvas.locator('line[marker-end]')).toBeVisible()
   }
   await start()
   await expect(canvas.locator('.target')).toHaveCount(0)
@@ -959,11 +1049,16 @@ test('嵌套组合、匹配、支持和反对，复核增员与删除影响，�
   await command('添加成员').click()
   await source('P1').click()
   await expect(editor).toContainText('R2 第 1 个参数')
+  await expect(page.locator('svg [data-preview]')).toHaveCount(0)
+  await expect(page.locator('[data-link="R1"]')).toHaveCount(2)
   await expect(button('确认修改')).toBeDisabled()
   await button('参数 3').click()
   await source('P8').click()
   await expect(editor).toContainText('保留，请复核')
   await expect(editor).toContainText('A(P11,S(M(J(P4,P5,P8),P2),P6))')
+  await expect(page.locator('[data-link="R1"][data-preview]')).toHaveCount(3)
+  await expect(node('R1')).toHaveAttribute('data-refs', /R2/)
+  await expect(entry('R1')).toContainText('J(P4,P5)')
   await button('确认修改').click()
   await expect(rows).toHaveCount(4)
   await command('删除').click()
@@ -986,6 +1081,7 @@ test('嵌套组合、匹配、支持和反对，复核增员与删除影响，�
   await expect(editor).not.toContainText('不随草稿保存')
   await button('保存').click()
   await expect(status).toContainText('本次草稿不含 R5 未确认的改动')
+  await expect(node('R5')).toHaveAttribute('data-preview', /.*/)
   await expect(status).toContainText('已保存')
   await expect(editor).toBeVisible()
   await button('取消').click()
