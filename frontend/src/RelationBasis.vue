@@ -31,7 +31,7 @@ const segments = computed(() => {
 function classes(id: string) {
   return {
     selected: w.selectedIds.has(id),
-    related: w.related.has(id),
+    related: !candidates.value && w.related.has(id),
     unavailable: candidates.value && !candidates.value.has(id),
   }
 }

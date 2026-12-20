@@ -219,7 +219,7 @@ onUnmounted(() => {
                       :aria-pressed="w.quick" :disabled-reason="block" @click="w.setQuick(true)"><Zap /></ToolButton>
           <template v-if="w.quick">
             <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
-                        :disabled-reason="block || (!w.creationTypes.length ? '请继续选择高亮对象' : '')"
+                        :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
                         @click="w.createSelection"><Check /></ToolButton>
             <ToolButton class="icon" label="清空选择" shortcut="Esc" hint="重新选取参数"
                         :disabled-reason="block || (!w.selection.length ? '尚未选择参数' : '')"
@@ -280,7 +280,7 @@ onUnmounted(() => {
             <span role="status">
               <template v-if="w.selection.length">已选 {{ w.selection.map(item => item.id).join('、') }}，</template>
               <template v-if="w.quick">{{ !w.choices?.length ? '暂无可用起点' : w.creationTypes.length
-                ? '继续点选或按 Enter 新建' : w.selection.length ? '按方向点选高亮对象' : '点选高亮对象作为起点' }}</template>
+                ? '继续点选或按 Enter 新建' : w.selection.length ? '按方向点选下一项' : '点选起点，灰色对象不可选' }}</template>
               <template v-else>{{ w.creationTypes.length ? '按 Enter 新建关系' : '按住 Shift 增减选择' }}</template>
             </span>
             <button v-if="!w.quick" class="push" @click="w.select(null)">取消选中<X /></button>
@@ -316,7 +316,7 @@ onUnmounted(() => {
     <template v-else-if="modal === 'help'">
       <h3>从命题终版建立关系</h3>
       <p>本次演示使用独立的只读命题终版。选择工具（V）下，可在列表、原文或图上单击选择，按住 Shift 增减选择，点击空白清空。选好参数后点击加号或按 Enter 新建关系，也可以在图上拖出连线。</p>
-      <p>快速新建（R）会沿用顺序合法的选择。按方向点选高亮对象，再次点选可移除。可继续添加成员时，点击勾号或按 Enter 打开浮窗，否则自动打开。叉号清空选择。核对类型和参数后按 Enter 确认，点击已填位置可重新选取。按 Esc 依次取消编辑、清空选择、退出快速新建。</p>
+      <p>快速新建（R）会沿用顺序合法的选择。按方向点选下一项，再次点选可移除。可继续添加成员时，点击勾号或按 Enter 打开浮窗，否则自动打开。叉号清空选择。核对类型和参数后按 Enter 确认，点击已填位置可重新选取。按 Esc 依次取消编辑、清空选择、退出快速新建。</p>
       <p>合框时从具体命题编号拖出，或拖到相应编号。一个符号代表多条可引用的关系时，在浮窗中选定要引用的关系。</p>
       <p>选中一条关系后，可在顶部工具栏添加成员、修改或删除。建立外层关系时，将已有关系整体选作参数。按 Delete 或点击关系列表的垃圾桶也可删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
       <h3>关系类型</h3>

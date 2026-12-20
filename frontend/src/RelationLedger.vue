@@ -21,7 +21,7 @@ watch(() => w.selected, () => {
     <div v-if="!w.table.rows.length" class="empty">暂无关系</div>
     <div v-else class="entries" ref="entries">
       <article v-for="row in w.table.rows" :key="row.id"
-               :class="{ selected: w.selectedIds.has(row.id), related: w.related.has(row.id),
+               :class="{ selected: w.selectedIds.has(row.id), related: !candidates && w.related.has(row.id),
                          unavailable: candidates && !candidates.has(row.id) }">
         <ToolButton class="entry" :data-id="row.id" :disabled="candidates && !candidates.has(row.id)"
                     @click="w.pick({ kind: 'R', id: row.id }, $event.shiftKey)">

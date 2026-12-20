@@ -108,7 +108,7 @@ const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
   return { id, detail: row && reading(row, props.rows, props.types) }
 }))
 const related = computed(() => {
-  if (dropTargets.value) return new Set<string>()
+  if (dropTargets.value || props.candidates) return new Set<string>()
   const roots = inspecting.value?.refs ?? props.arguments ?? props.selection
   const ids = new Set(roots.map(item => item?.id))
   const direct = props.rows.filter(row => row.args.some(arg => ids.has(arg.id)))
@@ -207,7 +207,7 @@ watch([ready, () => props.readonly], () => {
           <div>拖空白平移</div>
         </template>
       </ToolButton>
-      <span v-if="!quick && candidates?.length" class="available">点击高亮对象填入参数</span>
+      <span v-if="!quick && candidates?.length" class="available">点击可选对象填入参数</span>
       <div class="row zoom push">
         <ToolButton class="icon" label="缩小论证图" hint="也可以在图上滚动鼠标滚轮" @click="zoom(0.8)"><Minus /></ToolButton>
         <span>{{ Math.round(scale * 100) }}%</span>
@@ -217,7 +217,7 @@ watch([ready, () => props.readonly], () => {
       </div>
     </header>
     <div class="drawing" ref="drawing" @pointermove="trace" @pointerleave="cursor = undefined">
-      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, quick, connecting: gesture?.mode === 'connect' }"
+      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
            @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>
@@ -244,7 +244,7 @@ watch([ready, () => props.readonly], () => {
                   :width="node.width" :height="node.height" rx="5" />
             <g v-for="(part, index) in parts" :key="part.id" :data-ref="part.id" :transform="`translate(${part.x} 0)`"
                :class="{ active: !dropTargets && part.refs.some(r => selectedIds.has(r.id)), target: target === part,
-                         marked: marks.has(part.id), candidate: dropTargets ? dropTargets.has(part) : candidates && selectable(part) }"
+                         marked: marks.has(part.id) && target !== part, candidate: dropTargets ? dropTargets.has(part) : candidates && selectable(part) }"
                :role="selectable(part) ? 'button' : undefined" :tabindex="ready && selectable(part) ? 0 : -1"
                :aria-label="part.refs.map(describe).join('，')"
                :aria-describedby="inspecting?.id === part.id ? tooltip : undefined"
@@ -334,39 +334,32 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .hit { stroke: none; fill: transparent }
 .cross { stroke: currentColor; stroke-width: 2 }
 .related { stroke: var(--teal); color: var(--teal) }
-.candidate { stroke: var(--teal); color: var(--teal); stroke-width: 2; cursor: pointer }
-.candidate > .face, .candidate > circle.hit { fill: #c9f1e9 }
-svg:not(.connecting) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .target, .marked {
+.candidate { cursor: pointer }
+svg:not(.connecting, .guiding) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .marked {
   color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
 }
-[data-ref]:is([role]:hover, :focus-visible, .active, .target) > .face { fill: var(--soft) }
-[data-ref]:is([role]:hover, :focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
+svg:not(.connecting, .guiding) [data-ref][role]:hover > .face, [data-ref]:is(:focus-visible, .active) > .face { fill: var(--soft) }
+svg:not(.connecting, .guiding) [data-ref][role]:hover > circle.hit, [data-ref]:is(:focus-visible, .active) > circle.hit { fill: #53bcaa4a }
 [data-ref].marked > .face, [data-ref].marked > circle.hit { fill: var(--tint); stroke: var(--tag) }
 .frame, .slash { pointer-events: none }
 .slash { fill: #52697d }
 .merged [data-ref] { color: var(--ink) }
 .merged [data-ref]:not(.active) > .face { stroke-width: 1.6 }
-.merged [data-ref]:not([role]:hover, :focus-visible, .active, .target, .marked, .candidate) .face { stroke: none }
-.merged [data-ref]:is([role]:hover, :focus-visible, .active, .candidate) { color: var(--teal) }
+.merged [data-ref]:not([role]:hover, :focus-visible, .active, .marked) .face,
+:is(.guiding, .connecting) .merged [data-ref]:not(:focus-visible, .active, .marked) .face { stroke: none }
+svg:not(.connecting, .guiding) .merged [data-ref][role]:hover, .merged [data-ref]:is(:focus-visible, .active) { color: var(--teal) }
 .merged [data-ref].marked { color: var(--tag) }
 .role { pointer-events: none; fill: var(--tag); stroke: none }
 .role text { fill: white; font-size: 12px }
 [data-port] { fill: var(--teal); stroke: white; stroke-width: 1.6 }
 [data-port] path { fill: none; stroke-linecap: round; stroke-linejoin: round }
 [data-port]:hover { fill: var(--ink) }
-.quick [data-ref]:not(.candidate, .marked) { opacity: .32 }
+.guiding [data-ref]:not(.candidate, .marked, .active) { opacity: .32 }
 .connecting [data-link], .connecting [data-ref]:not(.candidate, .marked), .connecting .frame {
   opacity: .32;
   pointer-events: none;
 }
 .connecting [data-ref]:is(:not(.marked), .target) [data-port] { opacity: 0; pointer-events: none }
-.connecting [data-ref].candidate > :is(.face, circle.hit) {
-  stroke: var(--teal);
-  stroke-width: 2;
-  fill: #c9f1e9;
-}
-.connecting [data-ref].target { --tag: var(--teal) }
-.connecting [data-ref].target > :is(.face, circle.hit) { stroke-width: 3.5; fill: #8ae1d0 }
 @media (hover: hover) and (pointer: fine) {
   [data-node]:not(:hover, :focus-within, .active) [data-ref]:not(.marked) [data-port] { opacity: 0 }
 }

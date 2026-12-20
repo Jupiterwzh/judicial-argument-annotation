@@ -116,8 +116,12 @@ test('快速新建继承选择、按序限定类型，支持增减多元成员�
   const { button, part, entry, editor, create } = workbench
   const confirm = button('确认选择')
   const quick = button('快速新建')
+  const face = part('P4').locator('.face')
+  await expect(face).toBeVisible()
+  const normal = await face.evaluate(el => getComputedStyle(el).fill)
   await entry('P2').click()
   await page.keyboard.press('r')
+  await expect(face).toHaveCSS('fill', normal)
   await expect(quick).toHaveAttribute('aria-pressed', 'true')
   await expect(confirm).toBeDisabled()
   await expect(part('P2').locator('.role')).toHaveText('起点')
@@ -363,7 +367,7 @@ test('反对关系可查看但没有连接点，也不能作为拖线目标', as
   await expect(entry('R2')).toContainText('A(P6,S(P4,P5))')
 })
 
-test('拖线到空白即高亮全部合法终点，合框分别排除同址命题，Esc 可取消', async ({ page, workbench }) => {
+test('拖线到空白时仅灰显不可选终点，合框分别排除同址命题，Esc 可取消', async ({ page, workbench }) => {
   const { button, editor, part, connect, create } = workbench
   await connect('P2', 'P13')
   await button('同一').click()
@@ -394,8 +398,7 @@ test('拖线到空白即高亮全部合法终点，合框分别排除同址命�
   await expect(part('R2')).toHaveClass(/candidate/)
   await expect(part('P13')).toHaveClass(/candidate/)
   await expect(part('P13')).toHaveCSS('opacity', '1')
-  await expect(face).not.toHaveCSS('fill', normal)
-  const highlighted = await face.evaluate(el => getComputedStyle(el).fill)
+  await expect(face).toHaveCSS('fill', normal)
   await page.keyboard.press('Escape')
   await expect(candidates).toHaveCount(0)
   await expect(canvas.locator('.role')).toHaveCount(0)
@@ -409,7 +412,7 @@ test('拖线到空白即高亮全部合法终点，合框分别排除同址命�
   const box = (await part('P13').boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await expect(part('P13').locator('.role')).toHaveText('终点')
-  await expect(face).not.toHaveCSS('fill', highlighted)
+  await expect(face).toHaveCSS('fill', normal)
   await expect(part('P4')).toHaveClass(/candidate/)
   await expect(part('P13').locator('[data-port]')).toHaveCSS('opacity', '0')
   await page.mouse.up()
