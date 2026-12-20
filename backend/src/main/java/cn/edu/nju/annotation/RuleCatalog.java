@@ -25,7 +25,7 @@ final class RuleCatalog {
 
     record Type(String code, String name, String description, String symbol, boolean ordered,
                 int min, Integer max, boolean homogeneous, boolean supporting, List<Slot> slots,
-                String reading, String template) {
+                String reading, String template, String iconSvg) {
         Type {
             slots = List.copyOf(slots);
             if (code.isBlank() || name.isBlank() || description.isBlank() || symbol.isBlank()
@@ -48,7 +48,8 @@ final class RuleCatalog {
                 case "joint", "identity" -> !ordered;
                 default -> false;
             };
-            if (!validSymbol || !validReading || template != null && !validTemplate(template, ordered)) {
+            if (!validSymbol || !validReading || template != null && !validTemplate(template, ordered)
+                    || iconSvg != null && !Set.of("group", "directed").contains(symbol)) {
                 throw new IllegalArgumentException("关系图示或读法无效：" + code);
             }
         }
@@ -120,9 +121,9 @@ final class RuleCatalog {
         for (var definition : definitions) {
             for (var node : definition.path("types")) {
                 if (!(node instanceof ObjectNode type)) continue;
-                // 仅读法和模板可省略，规范和参数位仍须显式给出所有属性。
                 if (!type.has("reading")) type.put("reading", "generic");
                 if (!type.has("template")) type.putNull("template");
+                type.put("iconSvg", RelationIcon.resolve(type.get("iconSvg"), type.remove("iconFile")));
             }
         }
         return mapper.readerForListOf(Definition.class)

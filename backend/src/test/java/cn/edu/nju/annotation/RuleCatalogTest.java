@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -37,11 +38,37 @@ class RuleCatalogTest {
         var edge = load("{}").types().getLast();
         assertThat(edge.reading()).isEqualTo("generic");
         assertThat(edge.template()).isNull();
+        assertThat(edge.iconSvg()).isNull();
         var group = load("""
                 {"symbol":"group","ordered":false,"max":null,
                  "template":"{name}（{args}）"}
                 """).types().getLast();
         assertThat(group.template()).isEqualTo("{name}（{args}）");
+    }
+
+    @Test
+    void exposesInlineAndPackagedIconsAsSvg() throws IOException {
+        var group = load("""
+                {"symbol":"group","ordered":false,"min":3,"max":3,"iconFile":"minus.svg"}
+                """).types().getLast();
+        assertThat(group.iconSvg()).contains("<circle", "M6 12H18");
+        assertThat(mapper.valueToTree(group).has("iconFile")).isFalse();
+        var edge = load(mapper.writeValueAsString(Map.of("iconSvg", group.iconSvg()))).types().getLast();
+        assertThat(edge.iconSvg()).isEqualTo(group.iconSvg());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<svg/>", "<html/>", "<svg", "<!DOCTYPE svg><svg xmlns='http://www.w3.org/2000/svg'/>"})
+    void rejectsInvalidSvg(String svg) {
+        assertThatThrownBy(() -> load(mapper.writeValueAsString(Map.of("iconSvg", svg))))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void limitsIconSizeInUtf8Bytes() {
+        String svg = "<svg xmlns='http://www.w3.org/2000/svg'>" + "图".repeat(22000) + "</svg>";
+        assertThatThrownBy(() -> load(mapper.writeValueAsString(Map.of("iconSvg", svg))))
+                .hasMessageContaining("64 KiB");
     }
 
     @ParameterizedTest
@@ -51,7 +78,9 @@ class RuleCatalogTest {
                     "{'name':'成员','proposition':true,'individual':null,'relations':['S']}]}",
             "{'template':'{0} 举例'}", "{'template':'{0} 举例 {1} {2}'}",
             "{'symbol':'group','ordered':false,'template':'{0}、{1}'}",
-            "{'unknown':true}"
+            "{'unknown':true}", "{'iconFile':'minus.svg','iconSvg':'bad'}",
+            "{'iconFile':'../relation-icons/minus.svg'}", "{'iconFile':'missing.svg'}",
+            "{'symbol':'support','iconFile':'minus.svg'}", "{'iconSvg':true}"
     })
     void rejectsIncompatibleDefinitionsBeforeServingThem(String extra) {
         assertThatThrownBy(() -> load(extra.replace('\'', '"')))
