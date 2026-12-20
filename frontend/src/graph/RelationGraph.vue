@@ -64,24 +64,6 @@ const ports = computed(() => {
   if (props.readonly || panning.value || !ready.value) return new Set<string>()
   return props.ports(endpoints.value)
 })
-const cursor = shallowRef<Point>()
-function trace(event: PointerEvent) {
-  if (!props.quick || gesture.value) return
-  const box = drawing.value!.getBoundingClientRect()
-  cursor.value = { x: event.clientX - box.left, y: event.clientY - box.top }
-}
-const guide = computed(() => {
-  const last = props.selection.at(-1)
-  if (!props.quick || panning.value || gesture.value || !cursor.value || !last) return
-  for (const { node, parts } of shapes.value) {
-    const part = parts.find(p => p.refs.some(r => r.id === last.id))
-    if (part) return {
-      x: node.x + part.x, y: node.y,
-      endX: (cursor.value.x - pan.value.x) / scale.value,
-      endY: (cursor.value.y - pan.value.y) / scale.value,
-    }
-  }
-})
 const selectedIds = computed(() => {
   const preview = marquee.value?.selection ?? (pointer.value ? gesture.value?.replacement : undefined)
   return new Set((preview ?? props.selection).map(item => item.id))
@@ -241,7 +223,7 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
         <ToolButton class="icon" label="恢复自动布局" hint="取消节点位置调整并适配窗口" @click="reset"><RotateCcw /></ToolButton>
       </div>
     </header>
-    <div class="drawing" ref="drawing" @pointermove="trace" @pointerleave="cursor = undefined">
+    <div class="drawing" ref="drawing">
       <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: !!pointer, boxing: gesture?.mode === 'marquee', panning, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
            @contextmenu.prevent @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
@@ -258,7 +240,6 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
                       :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
             <polyline :points="link.points" class="link-hit" vector-effect="non-scaling-stroke" />
           </g>
-          <line v-if="guide" :x1="guide.x" :y1="guide.y" :x2="guide.endX" :y2="guide.endY" />
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
