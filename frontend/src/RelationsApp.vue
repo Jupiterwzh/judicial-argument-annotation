@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BookOpen, Check, ChevronDown, CloudCheck, CloudOff, Files, GripVertical,
+import { BookOpen, Check, ChevronDown, CloudCheck, CloudOff, Files, GripVertical, Hand,
   MousePointer2, Plus, Redo2, Zap, Save, Send, Undo2, UserRound, X } from '@lucide/vue'
 import { useRelations } from './core/useRelations'
 import type { EndpointOptions } from './core/arguments'
@@ -97,15 +97,16 @@ function shortcut(e: KeyboardEvent) {
   if (e.isComposing || e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],.relation-choices')) return
   if (e.key === 'Escape') {
     if (w.edit) w.cancel()
+    else if (w.tool === 'pan') w.setTool('select')
     else if (w.selection.length) w.select(null)
-    else w.setQuick(false)
+    else w.setTool('select')
     return
   }
   if (!w.edit && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     const key = e.key.toLowerCase()
-    if (key === 'v' || key === 'r') {
+    if (key === 'v' || key === 'r' || key === 'h') {
       e.preventDefault()
-      w.setQuick(key === 'r')
+      w.setTool(key === 'r' ? 'quick' : key === 'h' ? 'pan' : 'select')
       return
     }
     if (key === 'enter' && w.creationTypes.length && !w.locked &&
@@ -214,9 +215,11 @@ onUnmounted(() => {
                       :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
           <i class="divider" />
           <ToolButton class="icon" label="选择" shortcut="V" hint="单击选择，按住 Shift 增减选中对象"
-                      :aria-pressed="!w.quick" :disabled-reason="w.edit ? block : ''" @click="w.setQuick(false)"><MousePointer2 /></ToolButton>
+                      :aria-pressed="w.tool === 'select'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('select')"><MousePointer2 /></ToolButton>
           <ToolButton class="icon" label="快速新建" shortcut="R" hint="按关系方向依次点选参数，再次点击移除"
-                      :aria-pressed="w.quick" :disabled-reason="block" @click="w.setQuick(true)"><Zap /></ToolButton>
+                      :aria-pressed="w.quick" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
+          <ToolButton class="icon" label="平移" shortcut="H" hint="拖动画布或节点平移视图"
+                      :aria-pressed="w.tool === 'pan'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('pan')"><Hand /></ToolButton>
           <template v-if="w.quick">
             <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
                         :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
@@ -272,7 +275,7 @@ onUnmounted(() => {
       <div class="board" ref="board">
         <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows"
                        :types="w.doc.types" :selected="w.selected" :selection="w.edit && w.selected ? [w.selected] : w.selection"
-                       :quick="w.quick && !w.edit" :readonly="w.locked || !!w.edit || w.quick"
+                       :hand="w.tool === 'pan' && !w.edit" :quick="w.quick && !w.edit" :readonly="w.locked || !!w.edit || w.quick"
                        :ports="w.ports" :can-connect="w.canConnect"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
                        @select="pick" @connect="connect" @clear="clearSelection">
@@ -317,6 +320,7 @@ onUnmounted(() => {
       <h3>从命题终版建立关系</h3>
       <p>本次演示使用独立的只读命题终版。选择工具（V）下，可在列表、原文或图上单击选择，按住 Shift 增减选择，点击空白清空。选好参数后点击加号或按 Enter 新建关系，也可以在图上拖出连线。</p>
       <p>快速新建（R）会沿用顺序合法的选择。按方向点选下一项，再次点选可移除。可继续添加成员时，点击勾号或按 Enter 打开浮窗，否则自动打开。叉号清空选择。核对类型和参数后按 Enter 确认，点击已填位置可重新选取。按 Esc 依次取消编辑、清空选择、退出快速新建。</p>
+      <p>使用平移工具（H）拖动视图。也可右键拖动，或按住空格左键拖动，暂时平移视图。</p>
       <p>合框时从具体命题编号拖出，或拖到相应编号。一个符号代表多条可引用的关系时，在浮窗中选定要引用的关系。</p>
       <p>选中一条关系后，可在顶部工具栏添加成员、修改或删除。建立外层关系时，将已有关系整体选作参数。按 Delete 或点击关系列表的垃圾桶也可删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
       <h3>关系类型</h3>
@@ -378,6 +382,9 @@ onUnmounted(() => {
 @media (max-width: 440px) {
   .relation-actions .editing { gap: 2px }
   .relation-actions :deep(.icon) { width: 32px }
+}
+@media (max-width: 360px) {
+  .relation-actions :deep(.icon) { width: 28px }
 }
 @media (max-width: 760px) {
   .relation-panels { display: flex; flex-direction: column; overflow: auto; border-width: 8px; gap: 8px }

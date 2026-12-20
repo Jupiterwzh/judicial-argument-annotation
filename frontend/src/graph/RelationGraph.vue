@@ -17,6 +17,7 @@ const props = defineProps<{
   selected: Ref | null
   selection: Ref[]
   quick: boolean
+  hand: boolean
   readonly: boolean
   ports: (groups: Ref[][]) => Set<string>
   canConnect: (from: Ref[], to: Ref[]) => boolean
@@ -43,11 +44,11 @@ const choices = shallowRef<{ refs: Ref[], anchor: Point, shift: boolean }>()
 const menu = useTemplateRef<HTMLElement>('menu')
 const ready = computed(() => !error.value && progress.value === 100)
 const {
-  group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets,
+  group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets, panning,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
-} = useViewport(diagram, pins, rebuild, pick, () => emit('clear'), (a, b) => props.canConnect(a.refs, b.refs))
+} = useViewport(diagram, pins, rebuild, pick, () => emit('clear'), (a, b) => props.canConnect(a.refs, b.refs), () => props.hand)
 const ports = computed(() => {
-  if (props.readonly || !ready.value) return new Set<string>()
+  if (props.readonly || panning.value || !ready.value) return new Set<string>()
   return props.ports(endpoints.value)
 })
 const cursor = shallowRef<Point>()
@@ -58,7 +59,7 @@ function trace(event: PointerEvent) {
 }
 const guide = computed(() => {
   const last = props.selection.at(-1)
-  if (!props.quick || gesture.value || !cursor.value || !last) return
+  if (!props.quick || panning.value || gesture.value || !cursor.value || !last) return
   for (const { node, parts } of shapes.value) {
     const part = parts.find(p => p.refs.some(r => r.id === last.id))
     if (part) return {
@@ -93,7 +94,7 @@ function hoverLink(row: string, event: PointerEvent) {
   }
 }
 const inspecting = computed(() => {
-  if (choices.value || !ready.value) return
+  if (choices.value || panning.value || !ready.value) return
   const item = gesture.value
     ? target.value ?? (gesture.value.mode === 'connect' ? gesture.value.source : undefined)
     : hovered.value ?? focused.value
@@ -211,7 +212,7 @@ watch([ready, () => props.readonly], () => {
           <div v-if="ports.size">拖动连接点连线</div>
           <div v-if="ports.size">同框时，从对应编号下方拖到目标编号</div>
           <div>拖节点移动</div>
-          <div>拖空白平移</div>
+          <div>右键拖动或按住空格拖动平移</div>
         </template>
       </ToolButton>
       <span v-if="!quick && candidates?.length" class="available">点击可选对象填入参数</span>
@@ -224,8 +225,8 @@ watch([ready, () => props.readonly], () => {
       </div>
     </header>
     <div class="drawing" ref="drawing" @pointermove="trace" @pointerleave="cursor = undefined">
-      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
-           @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
+      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, panning, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
+           @contextmenu.prevent @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>
           <marker :id="arrow" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse"
@@ -329,9 +330,11 @@ select { border: 1px solid var(--line); padding: 4px 6px; border-radius: 5px; co
   border-block: 1px solid var(--line);
   overflow: hidden;
 }
-.drawing svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none }
+.drawing svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: default; touch-action: none; user-select: none }
 .drawing .empty { position: relative }
-svg.dragging { cursor: grabbing }
+[data-ref][role] { cursor: pointer }
+svg.panning, svg.panning [data-ref] { cursor: grab }
+svg.dragging, svg.dragging [data-ref] { cursor: grabbing }
 svg.connecting, [data-port] { cursor: crosshair }
 [data-node] { stroke: #52697d; color: var(--ink); fill: white; stroke-width: 1.6 }
 polyline { stroke: #52697d; stroke-width: 1.8; fill: none; stroke-linejoin: round }
@@ -342,18 +345,18 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .cross { stroke: currentColor; stroke-width: 2 }
 .related { stroke: var(--teal); color: var(--teal) }
 .candidate { cursor: pointer }
-svg:not(.connecting) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .target, .marked {
+svg:not(.connecting, .panning) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .target, .marked {
   color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
 }
-svg:not(.connecting) [data-ref][role]:hover > .face, [data-ref]:is(:focus-visible, .active, .target) > .face { fill: var(--soft) }
-svg:not(.connecting) [data-ref][role]:hover > circle.hit, [data-ref]:is(:focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
+svg:not(.connecting, .panning) [data-ref][role]:hover > .face, [data-ref]:is(:focus-visible, .active, .target) > .face { fill: var(--soft) }
+svg:not(.connecting, .panning) [data-ref][role]:hover > circle.hit, [data-ref]:is(:focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
 [data-ref].marked > .face, [data-ref].marked > circle.hit { fill: var(--tint); stroke: var(--tag) }
 .frame, .slash { pointer-events: none }
 .slash { fill: #52697d }
 .merged [data-ref] { color: var(--ink) }
 .merged [data-ref]:not(.active) > .face { stroke-width: 1.6 }
 .merged [data-ref]:not([role]:hover, :focus-visible, .active, .marked, .target) .face { stroke: none }
-svg:not(.connecting) .merged [data-ref][role]:hover, .merged [data-ref]:is(:focus-visible, .active, .target) { color: var(--teal) }
+svg:not(.connecting, .panning) .merged [data-ref][role]:hover, .merged [data-ref]:is(:focus-visible, .active, .target) { color: var(--teal) }
 .merged [data-ref].marked { color: var(--tag) }
 .role { pointer-events: none; fill: var(--tag); stroke: none }
 .role text { fill: white; font-size: 12px }

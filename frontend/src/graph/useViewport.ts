@@ -18,6 +18,7 @@ export function useViewport(
   pick: (source: GraphTarget, anchor: Point, target?: GraphTarget, shift?: boolean) => void,
   clearSelection: () => void,
   canConnect: (source: GraphTarget, target: GraphTarget) => boolean,
+  hand: () => boolean,
 ) {
   const canvas = useTemplateRef<SVGSVGElement>('canvas')
   const group = ref(-1)
@@ -27,6 +28,8 @@ export function useViewport(
   const pointer = ref<Point>()
   const target = shallowRef<GraphTarget>()
   const height = ref(0)
+  const space = ref(false)
+  const panning = computed(() => gesture.value ? gesture.value.mode === 'pan' : hand() || space.value)
   let fitting = true
   let rebuilding = false
 
@@ -115,10 +118,27 @@ export function useViewport(
     target.value = undefined
     pointer.value = undefined
   }
-  function escape(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || gesture.value?.mode !== 'connect') return
+  function keyDown(event: KeyboardEvent) {
+    if (event.code === 'Space' && !event.isComposing && !event.defaultPrevented &&
+        !event.ctrlKey && !event.altKey && !event.metaKey && !document.querySelector('dialog[open],.relation-choices:popover-open')) {
+      const element = event.target
+      if (element instanceof Element && (element.closest('input,textarea,select,[contenteditable]') ||
+          element.closest('button,[role=button]') && !canvas.value?.matches(':hover'))) return
+      event.preventDefault()
+      event.stopPropagation()
+      space.value = true
+    }
+    if (event.key !== 'Escape' || !gesture.value) return
     event.preventDefault()
     event.stopPropagation()
+    cancel()
+  }
+
+  function keyUp(event: KeyboardEvent) {
+    if (event.code === 'Space') space.value = false
+  }
+  function blur() {
+    space.value = false
     cancel()
   }
 
@@ -127,14 +147,15 @@ export function useViewport(
     if (id && canvas.value?.contains(element)) return targets.value.get(id)
   }
   function start(event: PointerEvent) {
-    if (event.button !== 0 || gesture.value) return
+    if (event.button !== 0 && event.button !== 2 || gesture.value) return
     const element = event.target as Element
-    const source = hit(element)
+    const panOnly = event.button === 2 || panning.value
+    const source = panOnly ? undefined : hit(element)
     const origin = source?.node ?? pan.value
     canvas.value!.setPointerCapture(event.pointerId)
     gesture.value = {
       id: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin, source,
-      background: element === canvas.value,
+      background: !panOnly && element === canvas.value,
       mode: !source ? 'pan' : element.closest('[data-port]') ? 'connect' : 'move',
     }
   }
@@ -203,16 +224,18 @@ export function useViewport(
       if (fitting) fit()
     })
     resize.observe(canvas.value!)
-    window.addEventListener('keydown', escape, true)
-    window.addEventListener('blur', cancel)
+    window.addEventListener('keydown', keyDown, true)
+    window.addEventListener('keyup', keyUp, true)
+    window.addEventListener('blur', blur)
   })
   onBeforeUnmount(() => {
     resize.disconnect()
-    window.removeEventListener('keydown', escape, true)
-    window.removeEventListener('blur', cancel)
+    window.removeEventListener('keydown', keyDown, true)
+    window.removeEventListener('keyup', keyUp, true)
+    window.removeEventListener('blur', blur)
   })
   return {
-    group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets,
+    group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets, panning,
     fit, zoom, wheel, locate, reset, start, drag, end, cancel,
   }
 }

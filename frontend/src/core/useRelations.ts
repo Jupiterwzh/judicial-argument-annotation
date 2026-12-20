@@ -24,7 +24,8 @@ export function useRelations() {
   const saved = shallowRef(table.value)
   const past = shallowRef<Snapshot[]>([])
   const future = shallowRef<Snapshot[]>([])
-  const quick = ref(false)
+  const tool = ref<'select' | 'quick' | 'pan'>('select')
+  const quick = computed(() => tool.value === 'quick')
   const selection = shallowRef<Ref[]>([])
   const focus = shallowRef<Ref>()
   const selected = computed(() => focus.value ?? selection.value.at(-1) ?? null)
@@ -73,10 +74,10 @@ export function useRelations() {
     selection.value = args
     if (quick.value && args.length && !nextOptions.value?.length) createSelection()
   }
-  function setQuick(enabled: boolean) {
-    if (edit.value || quick.value === enabled || (enabled && locked.value)) return
-    quick.value = enabled
-    if (enabled) setSelection(viable(selection.value) ? selection.value : [])
+  function setTool(next: typeof tool.value) {
+    if (edit.value || tool.value === next || (next === 'quick' && locked.value)) return
+    tool.value = next
+    if (quick.value) setSelection(viable(selection.value) ? selection.value : [])
   }
   function canAppend(row: PartialRow) {
     const definition = doc.value?.types.find(t => t.code === row.type)
@@ -172,7 +173,7 @@ export function useRelations() {
     uncertain.value = undefined
     edit.value = undefined
     position.value = -1
-    quick.value = false
+    tool.value = 'select'
     focus.value = undefined
     selection.value = []
     past.value = []
@@ -484,7 +485,7 @@ export function useRelations() {
     documents, doc, table, selected, active, edit, deleting, preview, candidates, checking, diagnostics, operation, uncertain, error,
     conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
     position, targetPosition, choices, alternatives, related, pick, reversible,
-    quick, setQuick, selection, selectedIds, creationTypes, createSelection,
+    quick, tool, setTool, selection, selectedIds, creationTypes, createSelection,
     canAppend, withoutArgument, ports, canConnect,
     connect, endpointChoices, chooseEndpoint,
     changeType, setArgs, cancel, apply, undo: () => history(false), redo: () => history(true), write,
