@@ -6,7 +6,7 @@ import type { Item } from '../core/annotations'
 import { expression, reading, type Ref, type RelationType, type Row } from '../core/relations'
 import { descendants, type EndpointOptions } from '../core/arguments'
 import type { GraphTarget } from './geometry'
-import type { Point } from './layout'
+import type { GraphNode, Point } from './layout'
 import { previewLayout } from './placement'
 import { legend, relationColor } from './projection'
 import { useDiagram } from './useDiagram'
@@ -38,12 +38,12 @@ const emit = defineEmits<{
 const arrow = useId()
 const styles = computed(() => new Map(props.types.map((type, index) => {
   const color = relationColor(type)
-  const marker = color ? arrow + '-' + index : arrow
+  const marker = arrow + '-' + index
   return [type.code, { color, marker, style: { '--relation-color': color } }]
 })))
 const markers = computed(() => [
   { marker: arrow, color: 'var(--ink)' },
-  ...[...styles.value.values()].filter(style => style.color),
+  ...styles.value.values(),
 ])
 const tooltip = useId()
 const drawing = useTemplateRef<HTMLElement>('drawing')
@@ -93,6 +93,11 @@ const origin = computed(() => {
 
 const renderedRows = computed(() => props.draft?.rows ?? props.rows)
 const decorations = computed(() => new Map(renderedRows.value.map(row => [row.id, styles.value.get(row.type)])))
+function nodeStyle(node: GraphNode) {
+  // 合框继承首条同一关系的颜色，共用符号继承锚点关系的颜色。每条连线仍归各自的关系。
+  const id = node.shape === 'box' ? node.refs.find(r => r.kind === 'R')?.id : node.id
+  return id ? decorations.value.get(id)?.style : undefined
+}
 const descriptions = computed(() => {
   const items = new Map(props.propositions.map(p => [p.id, [p.label, p.text].join('　')]))
   const names = new Map(props.types.map(t => [t.code, t.name]))
@@ -262,7 +267,7 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
-             :style="decorations.get(node.id)?.style"
+             :style="nodeStyle(node)"
              :data-preview="node.refs.some(r => r.id === draft?.id) || undefined"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
              :class="{ active: !dropTargets && node.refs.some(r => selectedIds.has(r.id)), merged: parts.length > 1,

@@ -15,8 +15,8 @@ const symbols = {
   shape: GraphNode['shape'], mode: 'directed' | 'group' | 'merge'
 }>
 
-export function relationColor({ code, symbol }: GraphInput['types'][number]) {
-  if (symbols[symbol]?.shape === 'tag') return `oklch(45% 0.13 ${codeHue(code)})`
+export function relationColor({ code }: Pick<RelationType, 'code'>) {
+  return `oklch(45% 0.13 ${codeHue(code)})`
 }
 
 export function legend({ code, symbol }: GraphInput['types'][number]) {

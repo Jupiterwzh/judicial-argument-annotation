@@ -23,15 +23,15 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
-  it('原有图示沿用默认配色，通用图示按代码稳定分色', () => {
-    expect(types.every(type => relationColor(type) === undefined)).toBe(true)
+  it('所有关系按代码稳定分色，不受图示、顺序或其他关系影响', () => {
     const edge = { code: 'EX', symbol: 'directed' } as const
     const group = { code: 'PAR', symbol: 'group' } as const
-    const colors = [edge, group].map(relationColor)
+    const all = [...types, edge, group]
+    const colors = all.map(relationColor)
     expect(colors.every(Boolean)).toBe(true)
-    expect(colors[0]).not.toBe(colors[1])
-    expect([group, edge].map(relationColor)).toEqual([colors[1], colors[0]])
-    expect(relationColor({ ...edge, symbol: 'group' })).toBe(colors[0])
+    expect(new Set(colors).size).toBe(all.length)
+    expect([group, edge].map(relationColor)).toEqual(colors.slice(-2).reverse())
+    expect(all.map(t => ({ ...t, symbol: 'group' })).map(relationColor)).toEqual(colors)
   })
 
   it('通用有向边和多元节点均以类型代号区分，预览与正式图共用方向和嵌套锚点', () => {
