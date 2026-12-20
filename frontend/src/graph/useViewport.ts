@@ -11,6 +11,8 @@ interface Gesture {
   start: Point
   origin: Point
   source?: GraphTarget
+  moving?: Map<string, Point>
+  replacement?: Item[]
   background: boolean
 }
 
@@ -43,14 +45,24 @@ export function useViewport(
     return diagram.value.nodes.filter(node => !ids || ids.has(node.id))
   })
   const endpoints = computed(() => visible.value.flatMap(targetGroups))
+  // 移动过程中只预览坐标。松开时统一写入固定位置，取消手势则保留原布局。
+  const movement = computed(() => {
+    const g = gesture.value
+    if (!g?.moving || !pointer.value) return
+    const dx = pointer.value.x - g.origin.x, dy = pointer.value.y - g.origin.y
+    const positions = new Map<string, Point>()
+    for (const [id, point] of g.moving) positions.set(id, { x: point.x + dx, y: point.y + dy })
+    return positions
+  })
   const nodes = computed(() => visible.value.map(node => {
-    const point = pins.value.get(node.id)
+    const point = movement.value?.get(node.id) ?? pins.value.get(node.id)
     return point ? { ...node, ...point } : node
   }))
   const links = computed(() => {
     const byId = new Map(nodes.value.map(n => [n.id, n]))
+    const moved = (id: string) => movement.value?.has(id) || pins.value.has(id)
     return diagram.value.links.filter(link => byId.has(link.from)).map(link => {
-      const bends = pins.value.has(link.from) || pins.value.has(link.to) ? [] : link.bends
+      const bends = moved(link.from) || moved(link.to) ? [] : link.bends
       return { ...link, bends, points: route(byId.get(link.from)!, byId.get(link.to)!, bends) }
     })
   })
@@ -172,11 +184,17 @@ export function useViewport(
     const background = !panOnly && element === canvas.value
     const mode = source ? (element.closest('[data-port]') ? 'connect' : 'move')
       : background && !tools.quick && !tools.arguments ? 'marquee' : 'pan'
-    const origin = mode === 'marquee' ? toDiagram(event) : source?.node ?? pan.value
+    const origin = mode === 'pan' ? pan.value : toDiagram(event)
+    const selected = new Set(tools.selection.map(item => item.id))
+    const groupMove = source?.refs.some(item => selected.has(item.id))
+    const moving = mode === 'move' ? new Map(nodes.value
+      .filter(node => node === source!.node || groupMove && node.refs.some(item => selected.has(item.id)))
+      .map(node => [node.id, { x: node.x, y: node.y }])) : undefined
+    const replacement = moving && !groupMove && !tools.quick && !tools.arguments ? source?.refs : undefined
     canvas.value!.setPointerCapture(event.pointerId)
     gesture.value = {
       id: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin, source,
-      background, mode, shift: event.shiftKey, viaSpace: event.button === 0 && !tools.hand && space.value,
+      background, mode, moving, replacement, shift: event.shiftKey, viaSpace: event.button === 0 && !tools.hand && space.value,
     }
   }
   function drag(event: PointerEvent) {
@@ -185,10 +203,9 @@ export function useViewport(
     const dx = event.clientX - g.start.x, dy = event.clientY - g.start.y
     if (!pointer.value && Math.hypot(dx, dy) < 4) return
     pointer.value = toDiagram(event)
-    if (g.mode === 'move' || g.mode === 'pan') fitting = false
-    if (g.mode === 'pan') pan.value = { x: g.origin.x + dx, y: g.origin.y + dy }
-    if (g.mode === 'move') {
-      pins.value.set(g.source!.node.id, { x: g.origin.x + dx / scale.value, y: g.origin.y + dy / scale.value })
+    if (g.mode === 'pan') {
+      fitting = false
+      pan.value = { x: g.origin.x + dx, y: g.origin.y + dy }
     }
     if (g.mode === 'connect') {
       const under = hit(document.elementFromPoint(event.clientX, event.clientY))
@@ -199,7 +216,11 @@ export function useViewport(
     const g = gesture.value
     if (!g || g.id !== event.pointerId) return
     drag(event)
-    if (marquee.value) commitSelection(marquee.value.selection)
+    if (movement.value) {
+      fitting = false
+      for (const [id, point] of movement.value) pins.value.set(id, point)
+      if (g.replacement) commitSelection(g.replacement)
+    } else if (marquee.value) commitSelection(marquee.value.selection)
     else if (g.background && !pointer.value) clearSelection()
     if (g.source && (!pointer.value || target.value)) {
       pick(g.source, { x: event.clientX, y: event.clientY }, target.value, event.shiftKey)
