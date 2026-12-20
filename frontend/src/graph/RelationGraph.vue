@@ -228,7 +228,7 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
           <div v-if="ports.size">拖动连接点连线</div>
           <div v-if="ports.size">同框时，从对应编号下方拖到目标编号</div>
           <div v-if="!hand">拖节点移动，选中多个节点可一起移动</div>
-          <div v-if="!hand && !quick && !arguments">拖空白框选，Shift 追加</div>
+          <div v-if="!hand && !quick && !props.arguments">拖空白框选，Shift 追加</div>
           <div>右键拖动或按住空格拖动平移</div>
         </template>
       </ToolButton>
