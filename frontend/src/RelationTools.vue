@@ -33,7 +33,7 @@ function append() {
 </template>
 
 <style scoped>
-.relation-tools { flex-wrap: wrap }
+.relation-tools { min-width: 0 }
 .relation-tools[inert] { opacity: .44 }
-b { padding: 3px 7px; border-radius: 6px; font-size: 13px; color: var(--teal); background: var(--soft) }
+b { overflow: hidden; text-overflow: ellipsis; padding: 3px 7px; border-radius: 6px; font-size: 13px; color: var(--teal); background: var(--soft) }
 </style>
