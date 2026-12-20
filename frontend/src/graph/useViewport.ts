@@ -7,6 +7,7 @@ interface Gesture {
   id: number
   mode: 'pan' | 'move' | 'connect' | 'marquee'
   shift: boolean
+  viaSpace: boolean
   start: Point
   origin: Point
   source?: GraphTarget
@@ -143,7 +144,9 @@ export function useViewport(
   }
 
   function keyUp(event: KeyboardEvent) {
-    if (event.code === 'Space') space.value = false
+    if (event.code !== 'Space') return
+    space.value = false
+    if (gesture.value?.viaSpace) cancel()
   }
   function blur() {
     space.value = false
@@ -173,7 +176,7 @@ export function useViewport(
     canvas.value!.setPointerCapture(event.pointerId)
     gesture.value = {
       id: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin, source,
-      background, mode, shift: event.shiftKey,
+      background, mode, shift: event.shiftKey, viaSpace: event.button === 0 && !tools.hand && space.value,
     }
   }
   function drag(event: PointerEvent) {

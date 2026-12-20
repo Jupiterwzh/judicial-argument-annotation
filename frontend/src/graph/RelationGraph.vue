@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { CircleQuestionMark, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide/vue'
 import ToolButton from '../ToolButton.vue'
 import type { Item } from '../core/annotations'
@@ -29,6 +29,7 @@ const emit = defineEmits<{
   select: [item: Ref, anchor: Point, shift: boolean]
   connect: [from: Ref, to: Ref, anchor: Point, options?: EndpointOptions]
   clear: []
+  panOverride: [active: boolean]
   selectMany: [items: Ref[]]
 }>()
 const legend = { support: '●→', attack: '○→', joint: '─⊕─', match: '⊕→', identity: 'P/P' }
@@ -57,6 +58,8 @@ function commitSelection(items: Ref[]) {
   emit('selectMany', items)
   nextTick(() => { keepView = false })
 }
+watch(() => panning.value && !props.hand, active => emit('panOverride', active))
+onBeforeUnmount(() => emit('panOverride', false))
 const ports = computed(() => {
   if (props.readonly || panning.value || !ready.value) return new Set<string>()
   return props.ports(endpoints.value)
@@ -236,7 +239,7 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
       </div>
     </header>
     <div class="drawing" ref="drawing" @pointermove="trace" @pointerleave="cursor = undefined">
-      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, boxing: gesture?.mode === 'marquee', panning, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
+      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: !!pointer, boxing: gesture?.mode === 'marquee', panning, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
            @contextmenu.prevent @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>

@@ -16,6 +16,8 @@ import StageNav from './StageNav.vue'
 import ToolButton from './ToolButton.vue'
 
 const w = useRelations()
+const panOverride = ref(false)
+const effectiveTool = computed(() => panOverride.value ? 'pan' : w.tool)
 const block = computed(() => {
   if (w.conflict) return '请核对最新版本'
   if (w.uncertain) return '请核实写入结果'
@@ -215,11 +217,11 @@ onUnmounted(() => {
                       :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
           <i class="divider" />
           <ToolButton class="icon" label="选择" shortcut="V" hint="单击或拖空白框选，按住 Shift 增减点选或追加框选"
-                      :aria-pressed="w.tool === 'select'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('select')"><MousePointer2 /></ToolButton>
+                      :aria-pressed="effectiveTool === 'select'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('select')"><MousePointer2 /></ToolButton>
           <ToolButton class="icon" label="快速新建" shortcut="R" hint="按关系方向依次点选参数，再次点击移除"
-                      :aria-pressed="w.quick" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
+                      :aria-pressed="effectiveTool === 'quick'" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
           <ToolButton class="icon" label="平移" shortcut="H" hint="拖动画布或节点平移视图"
-                      :aria-pressed="w.tool === 'pan'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('pan')"><Hand /></ToolButton>
+                      :aria-pressed="effectiveTool === 'pan'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('pan')"><Hand /></ToolButton>
           <template v-if="w.quick">
             <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
                         :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
@@ -278,7 +280,7 @@ onUnmounted(() => {
                        :hand="w.tool === 'pan' && !w.edit" :quick="w.quick && !w.edit" :readonly="w.locked || !!w.edit || w.quick"
                        :ports="w.ports" :can-connect="w.canConnect"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
-                       @select="pick" @select-many="w.selectMany" @connect="connect" @clear="clearSelection">
+                       @pan-override="panOverride = $event" @select="pick" @select-many="w.selectMany" @connect="connect" @clear="clearSelection">
           <div class="selection row" v-if="!w.edit && !w.locked && (w.quick || w.selection.length)">
             <span role="status">
               <template v-if="w.selection.length">已选 {{ w.selection.map(item => item.id).join('、') }}，</template>
