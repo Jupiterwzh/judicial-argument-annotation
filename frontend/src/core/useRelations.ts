@@ -24,8 +24,13 @@ export function useRelations() {
   const saved = shallowRef(table.value)
   const past = shallowRef<Snapshot[]>([])
   const future = shallowRef<Snapshot[]>([])
-  const selected = shallowRef<Ref | null>(null)
-  const active = computed(() => table.value.rows.find(row => row.id === selected.value?.id))
+  const quick = ref(false)
+  const selection = shallowRef<Ref[]>([])
+  const focus = shallowRef<Ref>()
+  const selected = computed(() => focus.value ?? selection.value.at(-1) ?? null)
+  const selectedIds = computed(() => new Set((focus.value ? [focus.value] : selection.value).map(item => item.id)))
+  const active = computed(() => !quick.value && selection.value.length === 1
+    ? table.value.rows.find(row => row.id === selection.value[0].id) : undefined)
   const edit = shallowRef<PendingEdit>()
   const deleting = computed(() => edit.value?.action === 'delete')
   const position = ref(-1)
@@ -45,7 +50,34 @@ export function useRelations() {
   const type = computed(() => doc.value?.types.find(t => t.code === edit.value?.partial.type))
   const applicable = (args: PartialRow['args'], id?: string, extend = false) =>
     doc.value?.types.filter(t => rules.value.arrange(t, args, id, extend)) ?? []
-  const canCreate = computed(() => !!doc.value?.types.some(t => rules.value.arrange(t, [])))
+  // 快速新建只接受按输入顺序就位的参数，不能让自动换位把终点当成起点。
+  function inOrder(type: RelationType, args: PartialRow['args'], extend = false) {
+    const placed = rules.value.arrange(type, args, undefined, extend)
+    return placed && args.every((item, i) => placed[i]?.id === item?.id)
+  }
+  const creationTypes = computed(() => doc.value?.types.filter(type =>
+    selection.value.length >= type.min && (quick.value
+      ? inOrder(type, selection.value) : rules.value.arrange(type, selection.value))) ?? [])
+  function viable(args: Ref[]) {
+    return doc.value?.types.some(type => inOrder(type, args, true))
+  }
+  const nextOptions = computed(() => {
+    if (!quick.value || edit.value || locked.value) return
+    return rules.value.available().filter(item => !selectedIds.value.has(item.id) && viable([...selection.value, item]))
+  })
+  function createSelection() {
+    const type = creationTypes.value.find(t => inOrder(t, selection.value)) ?? creationTypes.value[0]
+    if (type) start('add', selection.value, undefined, type.code)
+  }
+  function setSelection(args: Ref[]) {
+    selection.value = args
+    if (quick.value && args.length && !nextOptions.value?.length) createSelection()
+  }
+  function setQuick(enabled: boolean) {
+    if (edit.value || quick.value === enabled || (enabled && locked.value)) return
+    quick.value = enabled
+    if (enabled) setSelection(viable(selection.value) ? selection.value : [])
+  }
   function canAppend(row: PartialRow) {
     const definition = doc.value?.types.find(t => t.code === row.type)
     return !!definition && !row.args.includes(null) && row.args.length < (definition.max ?? Infinity) &&
@@ -66,12 +98,11 @@ export function useRelations() {
   function canConnect(from: Ref[], to: Ref[]) {
     return doc.value!.types.some(t => from.some(a => to.some(b => rules.value.arrange(t, [a, b]))))
   }
-  const canPickPair = computed(() => {
-    const from = selected.value
-    return from?.kind === 'P' && propositions.value.some(p => canConnect([from], [{ kind: 'P', id: p.id }]))
-  })
   const alternatives = computed(() => {
     const pending = edit.value
+    if (quick.value && pending?.action === 'add') {
+      return doc.value!.types.filter(t => inOrder(t, pending.partial.args))
+    }
     if (!pending?.unresolved) return applicable(pending?.partial.args ?? [], pending?.partial.id)
     return rules.value.connection(doc.value!.types, pending.partial.args, pending.groups!)!.types
   })
@@ -85,15 +116,15 @@ export function useRelations() {
       return unresolved ? !!rules.value.connection(unresolved, next, groups) : applicable(next).length > 0
     }))
   })
-  const outerTypes = computed(() => selected.value ? applicable([selected.value]) : [])
   const reversible = computed(() => {
     const args = edit.value?.partial.args
     if (edit.value?.unresolved || !type.value?.ordered || args?.length !== 2) return false
     const reverse = args.slice().reverse()
     return rules.value.arrange(type.value, reverse, edit.value?.partial.id)?.every((arg, i) => arg === reverse[i])
   })
-  const related = computed(() => descendants(table.value.rows, edit.value?.partial.args ?? [selected.value]))
+  const related = computed(() => descendants(table.value.rows, edit.value?.partial.args ?? selection.value))
   const choices = computed(() => {
+    if (nextOptions.value) return [...selection.value, ...nextOptions.value]
     const i = position.value
     if (i < 0 || !edit.value || !type.value || locked.value) return
     if (edit.value.unresolved && !edit.value.partial.args[i]) return endpointChoices.value[i]
@@ -141,7 +172,9 @@ export function useRelations() {
     uncertain.value = undefined
     edit.value = undefined
     position.value = -1
-    selected.value = null
+    quick.value = false
+    focus.value = undefined
+    selection.value = []
     past.value = []
     future.value = []
     operation.value = undefined
@@ -191,7 +224,8 @@ export function useRelations() {
 
   function select(target: Ref | null) {
     if (deleting.value) cancel()
-    selected.value = target
+    if (edit.value) focus.value = target ?? undefined
+    else selection.value = target ? [target] : []
   }
 
   function refresh() {
@@ -285,7 +319,7 @@ export function useRelations() {
   }
 
   function connect(from: Ref, to: Ref, options: EndpointOptions = {}) {
-    if (locked.value || edit.value) return
+    if (locked.value || edit.value || quick.value) return
     const types = doc.value!.types
     const groups = [options.from ?? [from], options.to ?? [to]]
     const args = [from, to].map((hit, i) => hit.kind === 'P' || groups[i].length === 1 ? hit : null)
@@ -303,19 +337,19 @@ export function useRelations() {
     update(target.code, rules.value.arrange(target, next)!)
   }
 
-  function pick(item: Ref) {
+  function pick(item: Ref, shift = false) {
     const pending = edit.value
-    const previous = selected.value
-    if (!pending || locked.value) {
-      if (previous?.kind === 'P' && item.kind === 'P' && !locked.value) {
-        if (previous.id === item.id) return select(null)
-        select(item)
-        connect(previous, item)
-        return
-      }
-      select(item)
+    if (deleting.value) return select(item)
+    if (!pending) {
+      if (!quick.value && !shift) return select(item)
+      if (quick.value && !choices.value?.some(option => option.id === item.id)) return
+      const args = selectedIds.value.has(item.id)
+        ? selection.value.filter(arg => arg.id !== item.id)
+        : [...selection.value, item]
+      setSelection(!quick.value || viable(args) ? args : [])
       return
     }
+    if (locked.value) return
     const index = position.value
     if (index < 0 || !type.value) return select(item)
     if (!choices.value?.some(c => c.id === item.id)) return
@@ -346,7 +380,7 @@ export function useRelations() {
 
   function changeType(code: string) {
     const next = doc.value?.types.find(t => t.code === code)
-    if (!edit.value || !next || locked.value) return
+    if (!edit.value || !next || locked.value || !alternatives.value.includes(next)) return
     if (edit.value.unresolved) return openConnection([next], edit.value.partial.args, edit.value.groups!)
     const args = rules.value.arrange(next, edit.value.partial.args, edit.value.partial.id)
     if (!args) return
@@ -361,9 +395,7 @@ export function useRelations() {
   }
 
   function cancel() {
-    if (edit.value && !deleting.value && selected.value?.kind === 'P') {
-      select(edit.value.action === 'add' ? null : { kind: 'R', id: edit.value.partial.id })
-    }
+    focus.value = undefined
     invalidate()
     edit.value = undefined
     targetPosition(-1)
@@ -377,8 +409,14 @@ export function useRelations() {
     future.value = []
     table.value = { rows, roles, nextNumber: table.value.nextNumber + Number(action === 'add') }
     cancel()
-    if (action !== 'delete') select({ kind: 'R', id: partial.id })
-    else if (selected.value?.kind === 'R' && !rows.some(row => row.id === selected.value?.id)) select(null)
+    if (quick.value) select(null)
+    else if (action !== 'delete') select({ kind: 'R', id: partial.id })
+    else retainSelection()
+  }
+
+  function retainSelection() {
+    const remaining = selection.value.filter(item => item.kind === 'P' || table.value.rows.some(row => row.id === item.id))
+    selection.value = quick.value && !viable(remaining) ? [] : remaining
   }
 
   function history(redo: boolean) {
@@ -388,7 +426,7 @@ export function useRelations() {
     to.value = [...to.value, table.value]
     table.value = from.value.at(-1)!
     from.value = from.value.slice(0, -1)
-    if (selected.value?.kind === 'R' && !table.value.rows.some(row => row.id === selected.value?.id)) select(null)
+    retainSelection()
   }
 
   async function send(pending: PendingWrite) {
@@ -445,8 +483,9 @@ export function useRelations() {
   return reactive({
     documents, doc, table, selected, active, edit, deleting, preview, candidates, checking, diagnostics, operation, uncertain, error,
     conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
-    position, targetPosition, choices, alternatives, outerTypes, related, pick, reversible,
-    canCreate, canAppend, withoutArgument, canPickPair, ports, canConnect,
+    position, targetPosition, choices, alternatives, related, pick, reversible,
+    quick, setQuick, selection, selectedIds, creationTypes, createSelection,
+    canAppend, withoutArgument, ports, canConnect,
     connect, endpointChoices, chooseEndpoint,
     changeType, setArgs, cancel, apply, undo: () => history(false), redo: () => history(true), write,
     retry: () => uncertain.value && !operation.value && send(uncertain.value),

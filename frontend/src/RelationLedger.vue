@@ -11,7 +11,7 @@ const types = computed(() => new Map(w.doc!.types.map(t => [t.code, t])))
 const candidates = computed(() => w.choices && new Set(w.choices.map(c => c.id)))
 
 watch(() => w.selected, () => {
-  entries.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' })
+  entries.value?.querySelector(`[data-id="${w.selected?.id}"]`)?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
 </script>
 
@@ -21,10 +21,10 @@ watch(() => w.selected, () => {
     <div v-if="!w.table.rows.length" class="empty">暂无关系</div>
     <div v-else class="entries" ref="entries">
       <article v-for="row in w.table.rows" :key="row.id"
-               :class="{ selected: w.active?.id === row.id, related: w.related.has(row.id),
+               :class="{ selected: w.selectedIds.has(row.id), related: w.related.has(row.id),
                          unavailable: candidates && !candidates.has(row.id) }">
         <ToolButton class="entry" :data-id="row.id" :disabled="candidates && !candidates.has(row.id)"
-                    @click="w.pick({ kind: 'R', id: row.id })">
+                    @click="w.pick({ kind: 'R', id: row.id }, $event.shiftKey)">
           <span class="row"><b class="badge">{{ row.id }}</b>{{ types.get(row.type)?.name }}</span>
           <span class="formula">{{ expression(row) }}</span>
           <span v-if="w.active?.id === row.id && row.args.some(arg => arg.kind === 'R')" class="formula expanded">
@@ -32,7 +32,7 @@ watch(() => w.selected, () => {
           </span>
           <template #hint>{{ reading(row, w.table.rows, w.doc!.types) }}</template>
         </ToolButton>
-        <button v-if="!w.locked" class="icon remove" :aria-label="'删除 ' + row.id" :title="'删除 ' + row.id"
+        <button v-if="!w.locked && !w.quick" class="icon remove" :aria-label="'删除 ' + row.id" :title="'删除 ' + row.id"
                 :disabled="!!w.edit || !!w.operation"
                 @click="$event.detail <= 1 && w.start('delete', [], row)"><Trash2 /></button>
       </article>

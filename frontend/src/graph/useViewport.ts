@@ -15,7 +15,7 @@ export function useViewport(
   diagram: ShallowRef<Diagram>,
   pins: Ref<Map<string, Point>>,
   rebuild: () => void,
-  pick: (source: GraphTarget, anchor: Point, target?: GraphTarget) => void,
+  pick: (source: GraphTarget, anchor: Point, target?: GraphTarget, shift?: boolean) => void,
   clearSelection: () => void,
   canConnect: (source: GraphTarget, target: GraphTarget) => boolean,
 ) {
@@ -164,7 +164,7 @@ export function useViewport(
     drag(event)
     if (g.background && !pointer.value) clearSelection()
     if (g.source && (!pointer.value || target.value)) {
-      pick(g.source, { x: event.clientX, y: event.clientY }, target.value)
+      pick(g.source, { x: event.clientX, y: event.clientY }, target.value, event.shiftKey)
     }
     cancel()
   }

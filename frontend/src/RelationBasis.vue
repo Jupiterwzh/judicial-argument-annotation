@@ -30,7 +30,7 @@ const segments = computed(() => {
 
 function classes(id: string) {
   return {
-    selected: w.selected?.id === id,
+    selected: w.selectedIds.has(id),
     related: w.related.has(id),
     unavailable: candidates.value && !candidates.value.has(id),
   }
@@ -40,8 +40,8 @@ function title(item: Item) {
   return [item.id, ...item.labels.map(code => names.value.get(code)), w.table.roles[item.id]].filter(Boolean).join('　')
 }
 
-function pick(item?: Item) {
-  if (item?.number) w.pick({ kind: 'P', id: item.id })
+function pick(item: Item | undefined, event: MouseEvent | KeyboardEvent) {
+  if (item?.number) w.pick({ kind: 'P', id: item.id }, event.shiftKey)
 }
 
 function selectable(item?: Item) {
@@ -49,7 +49,7 @@ function selectable(item?: Item) {
 }
 
 watch([() => w.selected, source], () => {
-  const match = root.value?.querySelector('.selected') ?? root.value?.querySelector('.related')
+  const match = root.value?.querySelector(`[data-id="${w.selected?.id}"]`) ?? root.value?.querySelector('.related')
   const pane = match?.closest<HTMLElement>('.entries, .paper-scroll')
   if (!match || !pane) return
   // 窄屏下外层也可滚动，定位命题时须让论证图留在原位。
@@ -75,11 +75,11 @@ watch([() => w.selected, source], () => {
         :role="selectable(item) ? 'button' : undefined" :tabindex="selectable(item) ? 0 : undefined"
         :aria-label="item?.number ? item.id + ' ' + text : undefined"
         :title="item && title(item)" :class="item && classes(item.id)"
-        @click="pick(item)" @keydown.enter.prevent="pick(item)" @keydown.space.prevent="pick(item)">{{ text }}</span></div>
+        @click="pick(item, $event)" @keydown.enter.prevent="pick(item, $event)" @keydown.space.prevent="pick(item, $event)">{{ text }}</span></div>
     </div>
     <div v-else class="entries">
       <article v-for="p in w.propositions" :key="p.id" :class="classes(p.id)" :style="styles.get(p.label)">
-        <button class="entry" :data-id="p.id" :disabled="!selectable(p)" @click="pick(p)">
+        <button class="entry" :data-id="p.id" :disabled="!selectable(p)" @click="pick(p, $event)">
           <span class="row">
             <b class="badge">{{ p.id }}</b>
             <span class="tag" v-for="code in p.labels" :key="code">{{ names.get(code) }}</span>

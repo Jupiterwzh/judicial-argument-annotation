@@ -12,7 +12,7 @@ const props = defineProps<{
   explainOnClick?: boolean
   disabledReason?: string
 }>()
-const emit = defineEmits<{ click: [] }>()
+const emit = defineEmits<{ click: [event: MouseEvent] }>()
 const id = useId()
 const button = ref<HTMLButtonElement>()
 const tip = ref<HTMLElement>()
@@ -81,14 +81,14 @@ function hover(event: PointerEvent) {
   if (!event.buttons && event.pointerType !== 'touch') show(300)
 }
 
-function activate() {
+function activate(event: MouseEvent) {
   hide()
   if (props.explainOnClick) {
     show(0)
     pinned = true
     return
   }
-  if (!props.disabledReason) emit('click')
+  if (!props.disabledReason) emit('click', event)
 }
 
 watch(props, position, { flush: 'post' })

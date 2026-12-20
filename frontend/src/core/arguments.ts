@@ -181,7 +181,7 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     }
     return excluded
   }
-  function available(id: string) {
+  function available(id?: string) {
     const skip = blocked(id)
     return objects.filter(item => !skip.has(item.id))
   }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BookOpen, Check, ChevronDown, CloudCheck, CloudOff, Files, GripVertical,
-  Plus, Redo2, Save, Send, Undo2, UserRound, X } from '@lucide/vue'
+  MousePointer2, Plus, Redo2, Zap, Save, Send, Undo2, UserRound, X } from '@lucide/vue'
 import { useRelations } from './core/useRelations'
 import type { EndpointOptions } from './core/arguments'
 import type { Ref } from './core/relations'
@@ -53,9 +53,9 @@ function connect(from: Ref, to: Ref, point: Point, options?: EndpointOptions) {
   if (w.edit) anchor.value = point
 }
 
-function pick(item: Ref, point: Point) {
+function pick(item: Ref, point: Point, shift: boolean) {
   const editing = !!w.edit
-  w.pick(item)
+  w.pick(item, shift)
   if (!editing && w.edit) anchor.value = point
 }
 
@@ -94,19 +94,36 @@ function shortcut(e: KeyboardEvent) {
     return
   }
   if (modal.value || document.querySelector('dialog[open]') || e.defaultPrevented) return
+  if (e.isComposing || e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],.relation-choices')) return
   if (e.key === 'Escape') {
     if (w.edit) w.cancel()
-    else w.select(null)
+    else if (w.selection.length) w.select(null)
+    else w.setQuick(false)
+    return
   }
-  if (e.key === 'Enter' && w.edit && !w.deleting && !e.repeat && !e.isComposing &&
+  if (!w.edit && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    const key = e.key.toLowerCase()
+    if (key === 'v' || key === 'r') {
+      e.preventDefault()
+      w.setQuick(key === 'r')
+      return
+    }
+    if (key === 'enter' && w.creationTypes.length && !w.locked &&
+      !(e.target instanceof Element && e.target.closest('button:focus-visible, [role=button]:focus-visible') &&
+        !e.target.closest('.entry, .editing [aria-pressed=true]'))) {
+      e.preventDefault()
+      w.createSelection()
+      return
+    }
+  }
+  if (e.key === 'Enter' && w.edit && !w.deleting && !e.repeat &&
     (!(e.target instanceof Element) || !e.target.closest('button,select,[role=button]') ||
       e.target.closest('.kinds [aria-pressed=true]'))) {
     e.preventDefault()
     w.apply()
   }
-  if (e.key === 'Delete' && w.active && !e.repeat && !e.isComposing &&
-    !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
-    !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
+  if (e.key === 'Delete' && w.active && !w.edit && !e.repeat &&
+    !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     e.preventDefault()
     w.start('delete', [], w.active)
   }
@@ -195,8 +212,20 @@ onUnmounted(() => {
         <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
                     :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
         <i class="divider" />
-        <ToolButton v-if="w.canCreate" class="icon" label="新建关系" hint="选择命题或已有关系作为参数" :disabled-reason="block"
-                    @click="w.start('add', w.outerTypes.length && w.selected ? [w.selected] : [])"><Plus /></ToolButton>
+        <ToolButton class="icon" label="选择" shortcut="V" hint="单击选择，按住 Shift 增减选中对象"
+                    :aria-pressed="!w.quick" :disabled-reason="w.edit ? block : ''" @click="w.setQuick(false)"><MousePointer2 /></ToolButton>
+        <ToolButton class="icon" label="快速新建" shortcut="R" hint="按关系方向依次点选参数，再次点击移除"
+                    :aria-pressed="w.quick" :disabled-reason="block" @click="w.setQuick(true)"><Zap /></ToolButton>
+        <template v-if="w.quick">
+          <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
+                      :disabled-reason="block || (!w.creationTypes.length ? '请继续选择高亮对象' : '')"
+                      @click="w.createSelection"><Check /></ToolButton>
+          <ToolButton class="icon" label="清空选择" shortcut="Esc" hint="重新选取参数"
+                      :disabled-reason="block || (!w.selection.length ? '尚未选择参数' : '')"
+                      @click="w.select(null)"><X /></ToolButton>
+        </template>
+        <ToolButton v-else-if="w.creationTypes.length && !w.locked" class="icon" label="新建关系" shortcut="Enter"
+                    hint="使用选中对象建立关系" :disabled-reason="block" @click="w.createSelection"><Plus /></ToolButton>
       </div>
       <RelationTools :w="w" />
       <span class="row status push" role="status">
@@ -240,13 +269,19 @@ onUnmounted(() => {
       </div>
       <div class="board" ref="board">
         <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows"
-                       :types="w.doc.types" :selected="w.selected" :readonly="w.locked || !!w.edit"
+                       :types="w.doc.types" :selected="w.selected" :selection="w.edit && w.selected ? [w.selected] : w.selection"
+                       :quick="w.quick && !w.edit" :readonly="w.locked || !!w.edit || w.quick"
                        :ports="w.ports" :can-connect="w.canConnect"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
                        @select="pick" @connect="connect" @clear="clearSelection">
-          <div class="selection row" v-if="!w.edit && !w.locked && w.selected?.kind === 'P'">
-            <span role="status">已选 {{ w.selected.id }}{{ w.canPickPair ? '，再选一个命题建立关系' : '' }}</span>
-            <button class="push" @click="w.select(null)">取消选中<X /></button>
+          <div class="selection row" v-if="!w.edit && !w.locked && (w.quick || w.selection.length && !w.active)">
+            <span role="status">
+              <template v-if="w.selection.length">已选 {{ w.selection.map(item => item.id).join('、') }}，</template>
+              <template v-if="w.quick">{{ !w.choices?.length ? '暂无可用起点' : w.creationTypes.length
+                ? '继续点选或按 Enter 新建' : w.selection.length ? '按方向点选高亮对象' : '点选高亮对象作为起点' }}</template>
+              <template v-else>{{ w.creationTypes.length ? '按 Enter 新建关系' : '按住 Shift 增减选择' }}</template>
+            </span>
+            <button v-if="!w.quick" class="push" @click="w.select(null)">取消选中<X /></button>
           </div>
         </RelationGraph>
         <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :board="board!" :anchor="anchor" />
@@ -278,9 +313,10 @@ onUnmounted(() => {
     </template>
     <template v-else-if="modal === 'help'">
       <h3>从命题终版建立关系</h3>
-      <p>本次演示使用独立的只读命题终版。在列表、原文或图上依次点选两个命题，也可以在图上拖出连线。核对关系类型和方向后按 Enter 确认。点击已填位置后可重新选取。</p>
+      <p>本次演示使用独立的只读命题终版。选择工具（V）下，可在列表、原文或图上单击选择，按住 Shift 增减选择，点击空白清空。选好参数后点击加号或按 Enter 新建关系，也可以在图上拖出连线。</p>
+      <p>快速新建（R）会沿用顺序合法的选择。按方向点选高亮对象，再次点选可移除。可继续添加成员时，点击勾号或按 Enter 打开浮窗，否则自动打开。叉号清空选择。核对类型和参数后按 Enter 确认，点击已填位置可重新选取。按 Esc 依次取消编辑、清空选择、退出快速新建。</p>
       <p>合框时从具体命题编号拖出，或拖到相应编号。一个符号代表多条可引用的关系时，在浮窗中选定要引用的关系。</p>
-      <p>选中一条关系后，可在顶部工具栏添加成员、引用整条关系建立外层关系，或修改、删除。按 Delete 或点击关系列表的垃圾桶也可删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
+      <p>选中一条关系后，可在顶部工具栏添加成员、修改或删除。建立外层关系时，将已有关系整体选作参数。按 Delete 或点击关系列表的垃圾桶也可删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
       <h3>关系类型</h3>
       <p v-for="t in w.doc?.types" :key="t.code"><strong>{{ t.code }} {{ t.name }}</strong>　{{ t.description }}</p>
       <h3>保存和提交</h3>
@@ -320,6 +356,7 @@ onUnmounted(() => {
   position: absolute; inset: 0 0 auto; pointer-events: none;
   padding: 0 10px; color: var(--teal); background: var(--soft); font-size: 13px;
 }
+.selection span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 28px }
 .selection button { pointer-events: auto; min-height: 28px }
 .selection + :deep(.graph-preview.above) { top: 38px }
 @container (max-width: 350px) {

@@ -107,7 +107,7 @@ it('绑定版本允许时仍能从列表引用同一关系', async () => {
   expect(w.edit?.partial.args).toEqual([identity, c])
 })
 
-it('连续点选合框命题只引用选中的编号', async () => {
+it('按住 Shift 多选合框命题后手动新建，只引用选中的编号', async () => {
   const doc = sharedCopy()
   const d: Ref = { kind: 'P', id: 'P4' }
   doc.items.push({ ...doc.items[0], id: d.id, start: 3, end: 4 })
@@ -115,7 +115,9 @@ it('连续点选合框命题只引用选中的编号', async () => {
   doc.nextNumber++
   const { w } = await setup(doc)
   w.pick(c)
-  w.pick(d)
+  w.pick(d, true)
+  expect(w.edit).toBeUndefined()
+  w.createSelection()
   expect(w.edit?.partial.args).toEqual([c, d])
   expect(w.endpointChoices.flat()).toEqual([])
 })
@@ -171,16 +173,20 @@ it('联立两端后只剩唯一合法配对就直接预填，无可用配对则�
   expect(fetch).not.toHaveBeenCalled()
 })
 
-it('先选一般判断再点个别判断会按参数约束换位，切换类型保留所选对象', async () => {
+it('选择工具优先保持顺序，切换为匹配后按参数约束换位', async () => {
   const { w } = await setup({ ...matchingCopy(), rows: [] })
   w.pick(b)
   expect(w.edit).toBeUndefined()
-  w.pick(a)
+  w.pick(a, true)
+  expect(w.selection).toEqual([b, a])
+  w.createSelection()
+  expect(w.edit?.partial).toMatchObject({ type: 'group', args: [b, a] })
+  w.changeType('pair')
   expect(w.edit?.partial).toMatchObject({ type: 'pair', args: [a, b] })
   w.changeType('group')
   expect(w.edit?.partial.args).toEqual([a, b])
   w.cancel()
-  expect(w.selected).toBeNull()
+  expect(w.selection).toEqual([b, a])
 })
 
 it('连接点要求当前图有合法落点，允许从第二参数发起，按绑定规则排除不可引用的关系', async () => {
@@ -194,7 +200,8 @@ it('连接点要求当前图有合法落点，允许从第二参数发起，按�
   expect(w.edit?.partial).toMatchObject({ type: 'object', args: [a, match] })
   w.cancel()
   w.select(match)
-  expect(w.outerTypes.map(type => type.code)).toEqual(['object'])
+  w.pick(a, true)
+  expect(w.creationTypes.map(type => type.code)).toEqual(['object'])
 })
 
 it('共用符号跳过同址的引用，其他引用仍能直接连线', async () => {
@@ -215,8 +222,8 @@ it('同址的两命题仅定位，不打开编辑，不把已占用的参数对�
   w.pick(b)
   w.pick(a)
   expect(w.selected).toEqual(a)
-  expect(w.canPickPair).toBe(false)
-  expect(w.canCreate).toBe(false)
+  w.pick(b, true)
+  expect(w.creationTypes).toEqual([])
   w.start('add')
   expect(w.edit).toBeUndefined()
   expect(fetch).toHaveBeenCalledTimes(1)
@@ -262,7 +269,8 @@ it('推断外层目标位置，排除混合成员与含一般判断的组合，�
   const { w } = await setup(matchingCopy())
   const target: Ref = { kind: 'R', id: outer.id }
   w.select({ kind: 'R', id: inner.id })
-  expect(w.outerTypes).toEqual([])
+  w.pick(b, true)
+  expect(w.creationTypes).toEqual([])
   w.start('add', [target])
   w.pick(a)
   expect(w.edit?.partial).toMatchObject({ type: 'object', args: [a, target] })
@@ -500,4 +508,82 @@ it.each([403, 409])('迟到的 %i 响应使同一打开实例的后续预览失�
     expect(w.edit).toBeUndefined()
     expect(w.conflict).toBe(true)
   }
+})
+
+it('选择工具单击替换，Shift 跨命题和关系切换，清空后不能新建', async () => {
+  const { w } = await setup(sharedCopy())
+  w.pick(a)
+  w.pick(c)
+  expect(w.selection).toEqual([c])
+  w.pick(match, true)
+  expect(w.active).toBeUndefined()
+  expect(w.selection).toEqual([c, match])
+  expect(w.creationTypes.map(t => t.code)).toEqual(['reason'])
+  w.pick(c, true)
+  expect(w.active?.id).toBe(match.id)
+  w.select(null)
+  w.createSelection()
+  expect(w.edit).toBeUndefined()
+})
+
+it('快速新建限制起点，继承有序选择，无后续自动打开，取消恢复，确认后继续', async () => {
+  const doc = matchingCopy()
+  const { w } = await setup({ ...doc, types: [doc.types[0]], rows: [] })
+  w.pick(b)
+  w.setQuick(true)
+  expect(w.selection).toEqual([])
+  expect(w.choices).toEqual([a])
+  w.pick(b)
+  expect(w.selection).toEqual([])
+  w.setQuick(false)
+  w.pick(a)
+  w.setQuick(true)
+  expect(w.selection).toEqual([a])
+  w.pick(b)
+  expect(w.edit?.partial.args).toEqual([a, b])
+  expect(w.dirty).toBe(false)
+  w.cancel()
+  expect(w.selection).toEqual([a, b])
+  w.createSelection()
+  await tick()
+  w.apply()
+  expect(w.dirty).toBe(true)
+  expect(w.selection).toEqual([])
+  expect(w.quick).toBe(true)
+})
+
+it('快速新建按点选方向筛选匹配，允许无向多元扩展及增减', async () => {
+  const doc = sharedCopy()
+  doc.types[1].max = null
+  const { w } = await setup({ ...doc, rows: [] })
+  w.setQuick(true)
+  w.pick(b)
+  w.pick(a)
+  expect(w.creationTypes.map(t => t.code)).not.toContain('Y')
+  expect(w.edit).toBeUndefined()
+  w.createSelection()
+  expect(w.alternatives.map(t => t.code)).not.toContain('Y')
+  w.changeType('Y')
+  expect(w.edit?.partial.args).toEqual([b, a])
+  w.cancel()
+  w.pick(b)
+  w.pick(b)
+  expect(w.creationTypes.map(t => t.code)).toContain('Y')
+  w.pick(c)
+  expect(w.edit?.partial).toMatchObject({ type: 'X', args: [a, b, c] })
+})
+
+it('快速新建跳过同址结果，保留能够扩展成合法组合的前缀', async () => {
+  const doc = sharedCopy()
+  doc.types[1].max = null
+  const { w } = await setup(doc)
+  w.setQuick(true)
+  w.pick(a)
+  w.pick(b)
+  expect(w.creationTypes).toEqual([])
+  expect(w.choices).toEqual([a, b, c])
+  w.createSelection()
+  expect(w.edit).toBeUndefined()
+  w.pick(c)
+  expect(w.edit?.partial).toMatchObject({ type: 'X', args: [a, b, c] })
 })

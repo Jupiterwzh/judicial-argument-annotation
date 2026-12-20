@@ -15,6 +15,8 @@ const props = defineProps<{
   rows: Row[]
   types: RelationType[]
   selected: Ref | null
+  selection: Ref[]
+  quick: boolean
   readonly: boolean
   ports: (groups: Ref[][]) => Set<string>
   canConnect: (from: Ref[], to: Ref[]) => boolean
@@ -23,7 +25,7 @@ const props = defineProps<{
   unordered?: boolean
 }>()
 const emit = defineEmits<{
-  select: [item: Ref, anchor: Point]
+  select: [item: Ref, anchor: Point, shift: boolean]
   connect: [from: Ref, to: Ref, anchor: Point, options?: EndpointOptions]
   clear: []
 }>()
@@ -37,7 +39,7 @@ const { diagram, progress, error, retry, pins, reset: rebuild } = useDiagram(() 
   rows: props.rows,
   types: props.types.map(({ code, symbol }) => ({ code, symbol })),
 } : undefined)
-const choices = shallowRef<{ refs: Ref[], anchor: Point }>()
+const choices = shallowRef<{ refs: Ref[], anchor: Point, shift: boolean }>()
 const menu = useTemplateRef<HTMLElement>('menu')
 const ready = computed(() => !error.value && progress.value === 100)
 const {
@@ -48,6 +50,25 @@ const ports = computed(() => {
   if (props.readonly || !ready.value) return new Set<string>()
   return props.ports(endpoints.value)
 })
+const cursor = shallowRef<Point>()
+function trace(event: PointerEvent) {
+  if (!props.quick || gesture.value) return
+  const box = drawing.value!.getBoundingClientRect()
+  cursor.value = { x: event.clientX - box.left, y: event.clientY - box.top }
+}
+const guide = computed(() => {
+  if (!props.quick || gesture.value || !cursor.value || !props.selection.length) return
+  const first = props.selection[0]
+  for (const { node, parts } of shapes.value) {
+    const part = parts.find(p => p.refs.some(r => r.id === first.id))
+    if (part) return {
+      x: node.x + part.x, y: node.y,
+      endX: (cursor.value.x - pan.value.x) / scale.value,
+      endY: (cursor.value.y - pan.value.y) / scale.value,
+    }
+  }
+})
+const selectedIds = computed(() => new Set(props.selection.map(item => item.id)))
 const origin = computed(() => {
   const source = gesture.value?.source
   if (source && gesture.value?.mode === 'connect') {
@@ -88,7 +109,7 @@ const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
 }))
 const related = computed(() => {
   if (dropTargets.value) return new Set<string>()
-  const roots = inspecting.value?.refs ?? props.arguments ?? [props.selected]
+  const roots = inspecting.value?.refs ?? props.arguments ?? props.selection
   const ids = new Set(roots.map(item => item?.id))
   const direct = props.rows.filter(row => row.args.some(arg => ids.has(arg.id)))
   return descendants(props.rows, [...roots, ...direct.map((row): Ref => ({ kind: 'R', id: row.id }))])
@@ -99,6 +120,7 @@ function selectable(part: GraphTarget) {
 }
 const marks = computed(() => {
   const labels = new Map<string, string>()
+  if (props.quick) props.selection.forEach((item, i) => labels.set(item.id, i ? '第' + (i + 1) + '项' : '起点'))
   props.arguments?.forEach((item, index) => {
     if (item) labels.set(item.id, props.unordered ? '成员' : index ? '终点' : '起点')
   })
@@ -117,11 +139,11 @@ function describe(item: Ref) {
   return item.id + '  ' + descriptions.value.get(item.id)
 }
 function resolve(item: Ref) {
-  const anchor = choices.value!.anchor
+  const { anchor, shift } = choices.value!
   choices.value = undefined
-  emit('select', item, anchor)
+  emit('select', item, anchor, shift)
 }
-function pick(source: GraphTarget, anchor: Point, other?: GraphTarget) {
+function pick(source: GraphTarget, anchor: Point, other?: GraphTarget, shift = false) {
   if (other) {
     if (props.readonly) return
     const from = source.refs.length > 1 ? source.refs : undefined
@@ -129,9 +151,9 @@ function pick(source: GraphTarget, anchor: Point, other?: GraphTarget) {
     return emit('connect', source.refs[0], other.refs[0], anchor, from || to ? { from, to } : undefined)
   }
   const refs = props.candidates ? source.refs.filter(r => available.value.has(r.id)) : source.refs
-  if (refs.length === 1) return emit('select', refs[0], anchor)
+  if (refs.length === 1) return emit('select', refs[0], anchor, shift)
   if (!refs.length) return
-  choices.value = { refs, anchor }
+  choices.value = { refs, anchor, shift }
   // 原生 popover 在 pointerup 后判断是否点在外部，等发起点选的手势结束再展示。
   requestAnimationFrame(showChoices)
 }
@@ -148,7 +170,7 @@ function showChoices() {
 function activate(part: GraphTarget, event: KeyboardEvent) {
   if (gesture.value) return
   const box = (event.currentTarget as Element).getBoundingClientRect()
-  pick(part, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+  pick(part, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, undefined, event.shiftKey)
 }
 function focus(part: GraphTarget) {
   if (gesture.value) return
@@ -185,7 +207,7 @@ watch([ready, () => props.readonly], () => {
           <div>拖空白平移</div>
         </template>
       </ToolButton>
-      <span v-if="candidates?.length" class="available">点击高亮对象填入参数</span>
+      <span v-if="!quick && candidates?.length" class="available">点击高亮对象填入参数</span>
       <div class="row zoom push">
         <ToolButton class="icon" label="缩小论证图" hint="也可以在图上滚动鼠标滚轮" @click="zoom(0.8)"><Minus /></ToolButton>
         <span>{{ Math.round(scale * 100) }}%</span>
@@ -194,8 +216,8 @@ watch([ready, () => props.readonly], () => {
         <ToolButton class="icon" label="恢复自动布局" hint="取消节点位置调整并适配窗口" @click="reset"><RotateCcw /></ToolButton>
       </div>
     </header>
-    <div class="drawing" ref="drawing">
-      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, connecting: gesture?.mode === 'connect' }"
+    <div class="drawing" ref="drawing" @pointermove="trace" @pointerleave="cursor = undefined">
+      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, quick, connecting: gesture?.mode === 'connect' }"
            @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>
@@ -211,16 +233,17 @@ watch([ready, () => props.readonly], () => {
                       :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
             <polyline :points="link.points" class="link-hit" vector-effect="non-scaling-stroke" />
           </g>
+          <line v-if="guide" :x1="guide.x" :y1="guide.y" :x2="guide.endX" :y2="guide.endY" />
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
-             :class="{ active: !dropTargets && node.refs.some(r => r.id === selected?.id), merged: parts.length > 1,
+             :class="{ active: !dropTargets && node.refs.some(r => selectedIds.has(r.id)), merged: parts.length > 1,
                        related: node.refs.some(r => related.has(r.id)) }">
             <rect v-if="parts.length > 1" class="frame" :x="-node.width / 2" :y="-node.height / 2"
                   :width="node.width" :height="node.height" rx="5" />
             <g v-for="(part, index) in parts" :key="part.id" :data-ref="part.id" :transform="`translate(${part.x} 0)`"
-               :class="{ active: !dropTargets && part.refs.some(r => r.id === selected?.id), target: target === part,
+               :class="{ active: !dropTargets && part.refs.some(r => selectedIds.has(r.id)), target: target === part,
                          marked: marks.has(part.id), candidate: dropTargets ? dropTargets.has(part) : candidates && selectable(part) }"
                :role="selectable(part) ? 'button' : undefined" :tabindex="ready && selectable(part) ? 0 : -1"
                :aria-label="part.refs.map(describe).join('，')"
@@ -331,6 +354,7 @@ svg:not(.connecting) [data-ref][role]:hover, [data-ref]:focus-visible, .active, 
 [data-port] { fill: var(--teal); stroke: white; stroke-width: 1.6 }
 [data-port] path { fill: none; stroke-linecap: round; stroke-linejoin: round }
 [data-port]:hover { fill: var(--ink) }
+.quick [data-ref]:not(.candidate, .marked) { opacity: .32 }
 .connecting [data-link], .connecting [data-ref]:not(.candidate, .marked), .connecting .frame {
   opacity: .32;
   pointer-events: none;
