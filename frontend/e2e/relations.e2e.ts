@@ -173,6 +173,30 @@ test('快速新建继承选择、按序限定类型，支持增减多元成员�
   await expect(button('选择')).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('快速新建的虚线跟随最后一个选中项，撤选后回退且不改变参数顺序', async ({ page, workbench }) => {
+  const { button, part, editor } = workbench
+  await button('快速新建').click()
+  async function expectOrigin(id: string) {
+    await part('P9').hover()
+    const origin = await page.locator('svg.quick line').evaluate((line: SVGLineElement) => {
+      const point = new DOMPoint(line.x1.baseVal.value, line.y1.baseVal.value).matrixTransform(line.getScreenCTM()!)
+      return [point.x, point.y]
+    })
+    const box = (await part(id).locator('.face').boundingBox())!
+    expect(origin[0]).toBeCloseTo(box.x + box.width / 2, 1)
+    expect(origin[1]).toBeCloseTo(box.y + box.height / 2, 1)
+  }
+  for (const id of ['P5', 'P4', 'P8']) {
+    await part(id).click()
+    await expectOrigin(id)
+  }
+  await part('P8').click()
+  await expectOrigin('P4')
+  await expect(part('P5').locator('.role')).toHaveText('起点')
+  await button('确认选择').click()
+  await expect(editor.locator('header strong')).toHaveText('S(P5,P4)')
+})
+
 test('快速新建禁止从支持出发，无后续时只弹窗，已占用的二元选择仍可扩展', async ({ page, workbench }) => {
   const { button, entry, editor, part, create } = workbench
   await workbench.begin('P4', 'P5')

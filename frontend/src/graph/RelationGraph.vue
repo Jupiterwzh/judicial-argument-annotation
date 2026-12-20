@@ -57,10 +57,10 @@ function trace(event: PointerEvent) {
   cursor.value = { x: event.clientX - box.left, y: event.clientY - box.top }
 }
 const guide = computed(() => {
-  if (!props.quick || gesture.value || !cursor.value || !props.selection.length) return
-  const first = props.selection[0]
+  const last = props.selection.at(-1)
+  if (!props.quick || gesture.value || !cursor.value || !last) return
   for (const { node, parts } of shapes.value) {
-    const part = parts.find(p => p.refs.some(r => r.id === first.id))
+    const part = parts.find(p => p.refs.some(r => r.id === last.id))
     if (part) return {
       x: node.x + part.x, y: node.y,
       endX: (cursor.value.x - pan.value.x) / scale.value,
