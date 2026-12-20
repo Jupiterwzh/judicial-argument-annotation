@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CloudCheck, CloudOff,
-  Files, GripVertical, MousePointer2, Redo2, Save, Scissors, Send,
+import { BookOpen, CircleAlert, CloudCheck, CloudOff, GripVertical, MousePointer2, Redo2, Save, Scissors, Send,
   Trash2, Undo2, UserRound, X } from '@lucide/vue'
 import { useWorkbench } from './core'
+import DocumentNavigation from './DocumentNavigation.vue'
+import { rememberedDocument, rememberDocument } from './documentSession'
 import Annotations from './Annotations.vue'
 import Reader from './Reader.vue'
 import Modal from './Modal.vue'
@@ -40,8 +41,8 @@ const editBlock = computed(() => {
 })
 const writeBlock = computed(() => editBlock.value || navigationBlock.value)
 const blocked = computed(() => !!editBlock.value)
-const current = computed(() => w.documents.findIndex(d => d.id === w.doc?.id))
-const modal = ref<'help' | 'submit' | 'withdraw' | 'documents' | 'reload'>()
+const choosing = ref(false)
+const modal = ref<'help' | 'submit' | 'withdraw' | 'reload'>()
 const ratio = ref(62)
 const workspace = ref<HTMLElement>()
 const documentKey = 'annotation.currentDocument'
@@ -51,10 +52,10 @@ const status = computed(() => w.submitted && !w.busy && !w.error ? '已提交' :
   submitting: '提交中', withdrawing: '撤回中', dirty: '未保存',
 })[w.status])
 const titles = { help: '命题标注工作台使用帮助', submit: '提交标注', withdraw: '撤回提交',
-  documents: '切换文书', reload: '加载最新版本' }
+  reload: '加载最新版本' }
 
 // 从首次未保存的改动开始计时，连续编辑不会重新计时。
-watch(() => w.dirty && !w.busy && !w.submitted && !w.conflict && (!modal.value || modal.value === 'help'),
+watch(() => w.dirty && !w.busy && !w.submitted && !w.conflict && !choosing.value && (!modal.value || modal.value === 'help'),
   (pending, _, onCleanup) => {
     if (!pending) return
     const timer = window.setTimeout(() => w.autosave(), 30_000)
@@ -106,24 +107,14 @@ function drag(event: PointerEvent) {
 }
 
 async function open(id: string) {
-  modal.value = undefined
   if (!await w.open(id)) return
   select(null)
-  try {
-    sessionStorage.setItem(documentKey, id)
-  } catch {
-    // 浏览器禁用会话存储时仍允许切换文书。
-  }
+  rememberDocument(documentKey, id)
 }
 
 async function init() {
   if (!await w.init()) return
-  let id: string | null
-  try {
-    id = sessionStorage.getItem(documentKey)
-  } catch {
-    return
-  }
+  const id = rememberedDocument(documentKey)
   if (id && id !== w.doc?.id && w.documents.some(doc => doc.id === id)) await w.open(id)
 }
 
@@ -162,7 +153,7 @@ async function confirm() {
 }
 
 function shortcut(e: KeyboardEvent) {
-  if (modal.value) return
+  if (modal.value || choosing.value) return
   if (e.key === 'Escape') {
     if (adjusting.value) reader.value?.adjust(false)
     else if (tool.value === 'split') tool.value = 'select'
@@ -211,18 +202,8 @@ onUnmounted(() => {
       <CircleAlert /><span>{{ toast }}</span>
     </div>
     <div class="commands row">
-      <div class="row navigation">
-        <button class="outline" :disabled="!!navigationBlock" @click="modal = 'documents'">
-          <Files />切换文书<ChevronDown />
-        </button>
-        <ToolButton class="icon" label="上一篇" hint="切换到上一篇文书"
-                    :disabled-reason="navigationBlock || (current <= 0 ? '已是第一篇文书' : '')"
-                    @click="open(w.documents[current-1].id)"><ChevronLeft /></ToolButton>
-        <span>{{ current + 1 }} / {{ w.documents.length }}</span>
-        <ToolButton class="icon" label="下一篇" hint="切换到下一篇文书"
-                    :disabled-reason="navigationBlock || (current >= w.documents.length - 1 ? '已是最后一篇文书' : '')"
-                    @click="open(w.documents[current+1].id)"><ChevronRight /></ToolButton>
-      </div>
+      <DocumentNavigation v-model="choosing" :documents="w.documents" :current-id="w.doc.id"
+                          :disabled-reason="navigationBlock" @open="open" />
       <div class="row editing" role="group" aria-label="编辑工具">
         <i class="divider" />
         <ToolButton class="icon" label="撤销" shortcut="Ctrl+Z" hint="撤销上一次编辑"
@@ -276,13 +257,7 @@ onUnmounted(() => {
   </div>
 
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
-    <template v-if="modal === 'documents'">
-      <p>切换前会自动保存当前草稿。</p>
-      <button v-for="doc in w.documents" :key="doc.id" class="modal-choice" @click="open(doc.id)">
-        <Check v-if="doc.id === w.doc?.id" />{{ doc.title }}<span class="push">{{ doc.submitted ? '已提交' : '未提交' }}</span>
-      </button>
-    </template>
-    <template v-else-if="modal === 'help'">
+    <template v-if="modal === 'help'">
       <h3>划选和定位</h3>
       <p>在裁判理由中拖动鼠标，松开后新增一条标注。勾选“显示全文”可查看上下文，灰色文字不在可标注范围内。划选越界或与已有片段重叠时，选区会变红。</p>
       <p>点击高亮片段或列表条目可在两侧定位。点击空白处或按 Esc 取消选中。</p>

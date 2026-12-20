@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BookOpen, Check, ChevronDown, CloudCheck, CloudOff, Files, GripVertical, Hand,
+import { BookOpen, Check, CloudCheck, CloudOff, GripVertical, Hand,
   MousePointer2, Plus, Redo2, Zap, Save, Send, Undo2, UserRound, X } from '@lucide/vue'
 import { useRelations } from './core/useRelations'
 import type { EndpointOptions } from './core/arguments'
 import type { Ref } from './core/relations'
 import type { Point } from './graph/layout'
+import DocumentNavigation from './DocumentNavigation.vue'
+import { rememberedDocument, rememberDocument } from './documentSession'
 import RelationBasis from './RelationBasis.vue'
 import RelationLedger from './RelationLedger.vue'
 import RelationTools from './RelationTools.vue'
@@ -15,22 +17,20 @@ import RelationGraph from './graph/RelationGraph.vue'
 import StageNav from './StageNav.vue'
 import ToolButton from './ToolButton.vue'
 
-const w = useRelations()
+const documentKey = 'relations.currentDocument'
+const w = useRelations(rememberedDocument(documentKey))
+const choosing = ref(false)
 const panOverride = ref(false)
 const effectiveTool = computed(() => panOverride.value ? 'pan' : w.tool)
 const showCreate = computed(() => !w.locked && w.creationTypes.length > 0)
 const selectedRow = computed(() => w.deleting ? undefined : w.active)
 const block = computed(() => {
-  if (w.conflict) return '请核对最新版本'
-  if (w.uncertain) return '请核实写入结果'
+  if (!w.locked && !w.edit) return ''
   if (w.doc?.submitted) return '已提交的标注只可查看'
-  if (w.locked) return '请等待当前操作完成'
-  if (w.deleting) return '正在检查删除影响，按 Esc 取消'
-  if (w.edit) return '请先确认或取消正在编辑的关系'
-  return ''
+  return w.navigationBlock
 })
 const titles = { help: '关系标注工作台使用帮助', submit: '提交标注', withdraw: '撤回提交',
-  documents: '切换文书', reload: '加载最新版本', source: '裁判理由' }
+  reload: '加载最新版本', source: '裁判理由' }
 const modal = ref<keyof typeof titles>()
 const excludedFromDraft = ref<string>()
 const panels = ref<HTMLElement>()
@@ -78,12 +78,10 @@ function clickBackground(event: MouseEvent) {
   ) && window.getSelection()?.isCollapsed) clearSelection()
 }
 
-async function open(id: string) {
-  modal.value = undefined
-  if (id === w.doc?.id) return
-  if (w.dirty && !await w.write('draft')) return
-  if (!w.dirty && !w.edit) await w.load(id)
-}
+watch(() => w.doc?.id, id => {
+  choosing.value = false
+  if (id) rememberDocument(documentKey, id)
+})
 
 function confirm() {
   const action = modal.value
@@ -97,7 +95,7 @@ function shortcut(e: KeyboardEvent) {
     e.preventDefault()
     return
   }
-  if (modal.value || document.querySelector('dialog[open]') || e.defaultPrevented) return
+  if (modal.value || choosing.value || document.querySelector('dialog[open]') || e.defaultPrevented) return
   if (e.isComposing || e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],.relation-choices')) return
   if (e.key === 'Escape') {
     if (w.edit) w.cancel()
@@ -148,7 +146,7 @@ function unload(e: BeforeUnloadEvent) {
   }
 }
 
-watch(() => w.dirty && !w.operation && !w.error && !modal.value && !w.locked && !w.deleting,
+watch(() => w.dirty && !w.operation && !w.error && !modal.value && !choosing.value && !w.locked && !w.deleting,
   (pending, _, cleanup) => {
     if (!pending) return
     const timer = window.setTimeout(() => w.write('draft'), 30_000)
@@ -201,15 +199,11 @@ onUnmounted(() => {
   </header>
   <template v-if="w.doc">
     <div class="commands row">
-      <div class="navigation row">
-        <ToolButton v-if="w.documents.length > 1" label="切换文书" class="outline" hint="切换前自动保存草稿"
-                    :disabled-reason="w.edit ? '请先确认或取消正在编辑的关系' : w.operation || w.uncertain || w.conflict ? '请先处理当前操作' : ''"
-                    @click="modal = 'documents'"><Files />切换文书<ChevronDown /></ToolButton>
-        <ToolButton class="case-title" :class="{ outline: w.documents.length === 1 }"
-                    :label="w.doc.title" hint="查看裁判理由" @click="modal = 'source'">
-          <BookOpen /><span>{{ w.doc.title }}</span>
-        </ToolButton>
-      </div>
+      <DocumentNavigation v-model="choosing" :documents="w.documents" :current-id="w.doc.id"
+                          :disabled-reason="w.navigationBlock" @open="w.open" />
+      <ToolButton class="case-title" :label="w.doc.title" hint="查看裁判理由" @click="modal = 'source'">
+        <BookOpen /><span>{{ w.doc.title }}</span>
+      </ToolButton>
       <div class="relation-actions row">
         <div class="row editing" role="group" aria-label="编辑工具">
           <i class="divider" />
@@ -311,13 +305,7 @@ onUnmounted(() => {
     <button v-if="!w.operation" class="outline" @click="w.load()">重新加载</button>
   </div>
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
-    <template v-if="modal === 'documents'">
-      <p>切换前会自动保存当前草稿。</p>
-      <button v-for="doc in w.documents" :key="doc.id" class="modal-choice" @click="open(doc.id)">
-        <Check v-if="doc.id === w.doc?.id" />{{ doc.title }}<span class="push">{{ doc.submitted ? '已提交' : '未提交' }}</span>
-      </button>
-    </template>
-    <template v-else-if="modal === 'source' && w.doc">
+    <template v-if="modal === 'source' && w.doc">
       <strong>{{ w.doc.title }}</strong>
       <p class="source-text">{{ Array.from(w.doc.text).slice(w.doc.range.start,w.doc.range.end).join('') }}</p>
     </template>
@@ -345,7 +333,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.navigation, .case-title { min-width: 0 }
+.case-title { min-width: 0; color: #43596a }
 .commands { flex: none; position: relative }
 .draft-note {
   position: absolute; z-index: 3; right: var(--pad); top: 100%; pointer-events: none;
@@ -378,13 +366,15 @@ onUnmounted(() => {
 @media (min-width: 761px) {
   .handle { display: grid }
 }
-@media (max-width: 1000px) {
+@media (max-width: 1140px) {
   .commands { flex-wrap: wrap; padding-block: 6px; row-gap: 5px }
+  .case-title { flex: 1 1 0; justify-content: flex-start }
   .relation-actions { order: 1; width: 100%; gap: 4px }
   .relation-actions .editing { width: auto; gap: 4px }
   .relation-actions > .editing:first-child > .divider:first-child { display: none }
 }
 @media (max-width: 440px) {
+  .case-title { order: 1; flex-basis: 100% }
   .relation-actions .editing { gap: 2px }
   .relation-actions :deep(.icon) { width: 32px }
 }
@@ -396,6 +386,6 @@ onUnmounted(() => {
   .board { flex: none }
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
   .basis { flex: none; height: 50dvh }
-  .case-title:not(.outline) { padding-inline: 0 }
+  .case-title { padding-inline: 0 }
 }
 </style>
