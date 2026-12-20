@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test as base, type Page, type Route } from '@playwright/test'
+import { expect, test as base, type Locator, type Page, type Route } from '@playwright/test'
 import type { RelationCopy } from '../src/core/relations'
 
 function controls(page: Page) {
@@ -94,21 +94,16 @@ test.use({ viewport: { width: 1366, height: 768 } })
 
 test('内置和扩展关系的接口只提供图示策略，不指定颜色和线型', { tag: '@extension' }, async ({ request }) => {
   const copy: RelationCopy = await (await request.get('/api/relations/relation-01')).json()
-  expect(copy.types.map(type => type.code)).toEqual(expect.arrayContaining(['S', 'EX', 'PAR']))
+  expect(copy.types.map(type => type.code)).toEqual(expect.arrayContaining(['S', 'EX', 'PAR', 'TRI']))
   for (const type of copy.types) {
     expect(type).not.toHaveProperty('color')
     expect(type).not.toHaveProperty('dashed')
   }
 })
 
-test('新增并列关系可追加第三个成员，重载后保留所有连线和读法', { tag: '@extension' }, async ({ page, workbench }) => {
-  const { begin, button, create, entry, node } = workbench
-  const legend = page.getByLabel('图例').locator('span').filter({ hasText: '并列' }).locator('b')
-  await expect(legend).toContainText('PAR')
-  await expect(legend).toHaveCSS('color', graphInk)
+function groupLinks(page: Page) {
   const links = page.locator('[data-link="R1"] polyline:not(.link-hit)')
   async function expectMembers() {
-    await expect(node('R1')).toContainText('PAR')
     await expect(links).toHaveCount(3)
     for (const line of await links.all()) await expect(line).toHaveCSS('stroke', graphStroke)
     await expect(page.locator('[data-link="R1"] [marker-end]')).toHaveCount(0)
@@ -122,11 +117,21 @@ test('新增并列关系可追加第三个成员，重载后保留所有连线�
       }).sort()
     )).toEqual(['P4', 'P5', 'P8'])
   }
+  return { links, expectMembers }
+}
+
+test('新增并列关系可追加第三个成员，重载后保留所有连线和读法', { tag: '@extension' }, async ({ page, workbench }) => {
+  const { begin, button, create, entry, node } = workbench
+  const legend = page.getByLabel('图例').locator('span').filter({ hasText: '并列' }).locator('b')
+  await expect(legend).toContainText('PAR')
+  await expect(legend).toHaveCSS('color', graphInk)
+  const { links, expectMembers } = groupLinks(page)
   await begin('P4', 'P5')
   await button('并列').click()
   await button('添加成员').click()
   await entry('P8').click()
   await expect(node('R1')).toHaveAttribute('data-preview', /.*/)
+  await expect(node('R1')).toContainText('PAR')
   await expectMembers()
   await expect(links.first()).not.toHaveCSS('stroke-dasharray', 'none')
   await create('R1', 'PAR(P4,P5,P8)')
@@ -134,10 +139,56 @@ test('新增并列关系可追加第三个成员，重载后保留所有连线�
   await expect(page.locator('.commands .status')).toContainText('已保存')
   await page.reload()
   await expect(entry('R1')).toContainText('PAR(P4,P5,P8)')
+  await expect(node('R1')).toContainText('PAR')
   await expectMembers()
   await expect(links.first()).toHaveCSS('stroke-dasharray', 'none')
   await entry('R1').hover()
   await expect(page.getByRole('tooltip')).toHaveText('并列（成员 P4、P5、P8）')
+})
+
+test('固定三元关系只接受三个命题，图例、预览、确认与重载均绘制配置的圆圈减号', { tag: '@extension' }, async ({ page, workbench }) => {
+  const { begin, button, create, entry, node } = workbench
+  const { links, expectMembers } = groupLinks(page)
+  const legend = page.getByLabel('图例').locator('span').filter({ hasText: '三元' }).locator('img')
+  const icon = node('R1').locator('image')
+  async function expectMinus(image: Locator) {
+    await expect(image).toBeVisible()
+    await expect.poll(() => image.evaluate((element: HTMLImageElement | SVGImageElement) => {
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(element, 0, 0, 24, 24)
+      const ink = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[3] > 128
+      return [ink(12, 2), ink(2, 12), ink(12, 7), ink(8, 12), ink(12, 12), ink(16, 12)]
+    })).toEqual([true, true, false, true, true, true])
+  }
+  await expectMinus(legend)
+  await begin('P4', 'P5', 'P8', 'P6')
+  await expect(button('三元')).toHaveCount(0)
+  await button('取消').click()
+  await begin('P8', 'P4')
+  await button('三元').click()
+  await expect(button('确认新建')).toBeDisabled()
+  await expect(node('R1')).toHaveCount(0)
+  await button('参数 3').click()
+  await entry('P5').click()
+  await expect(button('添加成员')).toHaveCount(0)
+  await expect(button('调换方向')).toHaveCount(0)
+  await expect(node('R1')).toHaveAttribute('data-preview', /.*/)
+  await expectMinus(icon)
+  await expectMembers()
+  await expect(links.first()).not.toHaveCSS('stroke-dasharray', 'none')
+  await create('R1', 'TRI(P8,P4,P5)')
+  await page.keyboard.press('Escape')
+  await expectMinus(icon)
+  await expectMembers()
+  await expect(links.first()).toHaveCSS('stroke-dasharray', 'none')
+  await button('保存').click()
+  await expect(page.locator('.commands .status')).toContainText('已保存')
+  await page.reload()
+  await expect(entry('R1')).toContainText('TRI(P8,P4,P5)')
+  await expectMinus(legend)
+  await expectMinus(icon)
+  await expectMembers()
 })
 
 test('仅在规则中新增举例关系即可选参、预览、保存和重载', { tag: '@extension' }, async ({ page, workbench }) => {

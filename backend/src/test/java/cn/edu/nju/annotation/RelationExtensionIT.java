@@ -37,6 +37,15 @@ class RelationExtensionIT {
                       "slots":[{"name":"成员", "proposition":true, "individual":null, "relations":[]}]
                     }
                     """));
+            types.add(mapper.readTree("""
+                    {
+                      "code":"TRI", "name":"三元", "description":"三个命题共同参与，次序不限。",
+                      "symbol":"group", "ordered":false, "min":3, "max":3,
+                      "iconSvg":"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#172f44' stroke-width='2'><circle cx='12' cy='12' r='10'/><path d='M6 12H18'/></svg>",
+                      "homogeneous":false, "supporting":false,
+                      "slots":[{"name":"成员", "proposition":true, "individual":null, "relations":[]}]
+                    }
+                    """));
             return mapper.writeValueAsBytes(rules);
         }
     }
