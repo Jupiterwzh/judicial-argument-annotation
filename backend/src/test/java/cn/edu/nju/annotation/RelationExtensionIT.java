@@ -1,0 +1,60 @@
+package cn.edu.nju.annotation;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.core.io.ClassPathResource;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class RelationExtensionIT {
+    private byte[] extendedRules() throws Exception {
+        var mapper = new ObjectMapper();
+        try (var input = new ClassPathResource("rules.json").getInputStream()) {
+            var rules = mapper.readTree(input);
+            var types = (ArrayNode) rules.get(rules.size() - 1).get("types");
+            types.add(mapper.readTree("""
+                    {
+                      "code":"EX", "name":"举例", "description":"以个别判断举例说明一般判断。",
+                      "symbol":"directed", "template":"{0} 举例说明 {1}", "color":"#7234AB", "dashed":true,
+                      "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":false,
+                      "slots":[
+                        {"name":"实例", "proposition":true, "individual":true, "relations":[]},
+                        {"name":"通则", "proposition":true, "individual":false, "relations":[]}
+                      ]
+                    }
+                    """));
+            return mapper.writeValueAsBytes(rules);
+        }
+    }
+
+    @Test
+    void acceptsAnAdditionalRelationInTheBrowser() throws Exception {
+        var rules = extendedRules();
+        var thread = Thread.currentThread();
+        var original = thread.getContextClassLoader();
+        // 只替换本次启动读取的资源，生产规则与其他测试共用的编译输出保持不变。
+        thread.setContextClassLoader(new ClassLoader(original) {
+            @Override public InputStream getResourceAsStream(String name) {
+                return name.equals("rules.json") ? new ByteArrayInputStream(rules) : super.getResourceAsStream(name);
+            }
+        });
+        try (var context = new SpringApplicationBuilder(Application.class)
+                .run("--server.port=0", "--demo.temporary=true")) {
+            var browser = new ProcessBuilder("node", "node_modules/@playwright/test/cli.js",
+                    "test", "--grep", "@extension").directory(Path.of("../frontend").toFile()).redirectErrorStream(true);
+            browser.environment().put("E2E_BACKEND_PORT", context.getEnvironment().getRequiredProperty("local.server.port"));
+            browser.environment().put("E2E_EXTENSION", "true");
+            var process = browser.start();
+            process.getInputStream().transferTo(System.out);
+            assertThat(process.waitFor()).isZero();
+        } finally {
+            thread.setContextClassLoader(original);
+        }
+    }
+}

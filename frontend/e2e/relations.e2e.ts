@@ -89,6 +89,35 @@ const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
 
 test.use({ viewport: { width: 1366, height: 768 } })
 
+test('仅在规则中新增举例关系即可选参、预览、保存和重载', { tag: '@extension' }, async ({ page, workbench }) => {
+  const { begin, button, create, entry, node } = workbench
+  const legend = page.getByLabel('图例').locator('span').filter({ hasText: '举例' })
+  await expect(legend).toContainText('EX')
+  await expect(legend).toHaveAttribute('title', '以个别判断举例说明一般判断。')
+  await begin('P4', 'P5')
+  await expect(button('举例')).toHaveCount(0)
+  await button('取消').click()
+  await begin('P4', 'P2')
+  await button('举例').click()
+  await expect(button('参数 1')).toContainText('实例')
+  await expect(button('参数 2')).toContainText('通则')
+  await expect(node('R1')).toHaveAttribute('data-preview', /.*/)
+  await expect(node('R1')).toContainText('EX')
+  const arrow = page.locator('[data-link="R1"] polyline[marker-end]')
+  await expect(arrow).toBeVisible()
+  await create('R1', 'EX(P4,P2)')
+  await expect(arrow).toHaveCSS('stroke-dasharray', /[1-9]/)
+  await entry('R1').hover()
+  await expect(page.getByRole('tooltip')).toHaveText('P4 举例说明 P2')
+  await button('保存').click()
+  await expect(page.locator('.commands .status')).toContainText('已保存')
+  await page.reload()
+  await expect(entry('R1')).toContainText('EX(P4,P2)')
+  await expect(node('R1')).toContainText('EX')
+  await expect(arrow).toHaveCSS('stroke', 'rgb(114, 52, 171)')
+  await expect(arrow).toHaveCSS('stroke-dasharray', /[1-9]/)
+})
+
 test('命题列表、图上提示与原文只展示最具体的标签', async ({ page, workbench }) => {
   const { entry, part, button, source } = workbench
   await expect(entry('P3').locator('.tag')).toHaveText(['法律条文'])

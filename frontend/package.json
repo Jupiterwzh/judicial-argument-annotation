@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:extension": "mvn -f ../backend/pom.xml -Dtest=RelationExtensionIT test"
   },
   "dependencies": {
     "@dagrejs/dagre": "1.1.5",
