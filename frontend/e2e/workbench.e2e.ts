@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test as base, type Page } from '@playwright/test'
 import type { DocumentCopy, Summary } from '../src/core'
+import type { RelationCopy } from '../src/core/relations'
 
 // 只接受空白演示文书。清理使用测试实际写入的版本，避免覆盖并发编辑。
 const test = base.extend<{ sample: DocumentCopy[] }>({
@@ -104,14 +105,43 @@ async function save(page: Page) {
   return (await response).status()
 }
 
-test('帮助独立于标签规范，速览支持悬停、点击和键盘，选中后正常标注', async ({ page, sample }) => {
+test('两页帮助只讲工作台操作，桌面和窄屏均可读至末尾并关闭', async ({ page, sample, request }) => {
+  const copy: RelationCopy = await (await request.get('/api/relations/relation-01')).json()
+  await page.goto('/')
+  for (const stage of ['命题标注', '关系标注']) {
+    await page.getByRole('link', { name: stage }).click()
+    await expect(button(page, '切换文书')).toBeVisible()
+    const help = page.getByRole('dialog', { name: new RegExp(stage) })
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 760 })
+      await button(page, '帮助').click()
+      await expect(help).toBeInViewport({ ratio: 1 })
+      await expect(help).toContainText('Ctrl+S')
+      await expect(help).toContainText(stage === '命题标注' ? '标签速览' : '快速新建')
+      await expect(help).toContainText('提交')
+      if (width === 1440) {
+        const text = await help.innerText()
+        for (const rule of [...sample[0].labels, ...copy.types]) {
+          expect(text).not.toContain(rule.description)
+        }
+        expect(text).not.toContain(copy.title)
+        expect(text).not.toContain('SM-C')
+      }
+      const content = help.locator('.modal-content')
+      expect(await content.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      const end = content.locator('p').last()
+      await end.scrollIntoViewIfNeeded()
+      await expect(end).toBeInViewport({ ratio: 1 })
+      if (width === 1440) await page.keyboard.press('Escape')
+      else await help.getByRole('button', { name: '关闭' }).click()
+      await expect(help).toBeHidden()
+    }
+  }
+})
+
+test('速览支持悬停、点击和键盘，选中后正常标注', async ({ page, sample }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
-  await button(page, '帮助').click()
-  const help = page.getByRole('dialog', { name: '命题标注工作台使用帮助' })
-  await expect(help).toContainText('Ctrl+S')
-  await expect(help).not.toContainText('SM-C')
-  await page.keyboard.press('Escape')
   const tip = page.getByRole('tooltip')
   const labels = sample[0].labels
   const options = page.locator('.choices button')
