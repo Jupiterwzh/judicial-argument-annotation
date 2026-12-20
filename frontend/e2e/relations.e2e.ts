@@ -320,8 +320,8 @@ test('原文居中显示标题，切换全文保留命题和裁判理由前后�
 
 test('命题列表、图上提示与原文只展示最具体的标签', async ({ page, workbench }) => {
   const { entry, part, button, source } = workbench
-  await expect(entry('P3').locator('.tag')).toHaveText(['法律条文'])
-  await expect(entry('P4').locator('.tag')).toHaveText(['个别规范判断'])
+  await expect(entry('P3').locator('.tag')).toHaveText(['GM-L 法律条文'])
+  await expect(entry('P4').locator('.tag')).toHaveText(['SM 个别规范判断'])
   await part('P3').hover()
   await expect(part('P3')).toHaveAccessibleName(/^P3 GM-L /)
   const preview = page.locator('.graph-preview')
@@ -332,6 +332,8 @@ test('命题列表、图上提示与原文只展示最具体的标签', async ({
   await button('原文').click()
   await expect(source('P3')).toHaveAttribute('title', 'P3　法律条文')
   await expect(source('P4')).toHaveAttribute('title', 'P4　个别规范判断')
+  await button('下一篇').click()
+  await expect(page.locator('.basis .tag')).toContainText(['SM-C 合同及合同解释'])
 })
 
 test('选择工具单击替换、Shift 增减，允许逆序匹配并按选择顺序预填支持', async ({ page, workbench }) => {

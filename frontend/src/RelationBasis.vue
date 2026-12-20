@@ -72,7 +72,7 @@ watch([() => w.selected, source, full], () => {
         <button class="entry" :data-id="p.id" :disabled="!selectable(p)" @click="pick(p, $event)">
           <span class="row">
             <b class="badge">{{ p.id }}</b>
-            <span class="tag">{{ names.get(p.label) }}</span>
+            <span class="tag">{{ p.label }} {{ names.get(p.label) }}</span>
             <span v-if="w.table.roles[p.id]" class="role push">{{ w.table.roles[p.id] }}</span>
           </span>
           <span class="excerpt">{{ p.text }}</span>
