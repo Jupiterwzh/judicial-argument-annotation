@@ -18,6 +18,8 @@ import ToolButton from './ToolButton.vue'
 const w = useRelations()
 const panOverride = ref(false)
 const effectiveTool = computed(() => panOverride.value ? 'pan' : w.tool)
+const showCreate = computed(() => !w.locked && w.creationTypes.length > 0)
+const selectedRow = computed(() => w.deleting ? undefined : w.active)
 const block = computed(() => {
   if (w.conflict) return '请核对最新版本'
   if (w.uncertain) return '请核实写入结果'
@@ -222,6 +224,7 @@ onUnmounted(() => {
                       :aria-pressed="effectiveTool === 'quick'" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
           <ToolButton class="icon" label="平移" shortcut="H" hint="拖动画布或节点平移视图"
                       :aria-pressed="effectiveTool === 'pan'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('pan')"><Hand /></ToolButton>
+          <i v-if="w.quick || showCreate || selectedRow" class="divider" />
           <template v-if="w.quick">
             <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
                         :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
@@ -230,10 +233,10 @@ onUnmounted(() => {
                         :disabled-reason="block || (!w.selection.length ? '尚未选择参数' : '')"
                         @click="w.select(null)"><X /></ToolButton>
           </template>
-          <ToolButton v-else-if="w.creationTypes.length && !w.locked" class="icon" label="新建关系" shortcut="Enter"
+          <ToolButton v-else-if="showCreate" class="icon" label="新建关系" shortcut="Enter"
                       hint="使用选中对象建立关系" :disabled-reason="block" @click="w.createSelection"><Plus /></ToolButton>
+          <RelationTools v-if="selectedRow" :w="w" :row="selectedRow" />
         </div>
-        <RelationTools :w="w" />
       </div>
       <span class="row status push" role="status">
         <CloudOff v-if="w.error" /><CloudCheck v-else-if="!w.dirty && !w.operation && !w.deleting" />{{ w.status }}

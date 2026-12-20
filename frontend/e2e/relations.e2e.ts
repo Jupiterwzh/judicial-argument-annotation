@@ -461,6 +461,36 @@ for (const width of [1100, 390]) {
   })
 }
 
+test('常驻工具与专属操作只隔一条竖线，关系编号仅在横幅保留', async ({ page, workbench }) => {
+  const { button, entry, create } = workbench
+  const tools = page.getByRole('group', { name: '编辑工具' })
+  async function expectActions(...actions: string[]) {
+    const layout = await tools.locator('button, .divider:visible').evaluateAll(elements =>
+      elements.map(el => el.getAttribute('aria-label') ?? '|'))
+    expect(layout.slice(layout.indexOf('撤销'))).toEqual([
+      '撤销', '重做', '|', '选择', '快速新建', '平移', ...actions,
+    ])
+  }
+  await expectActions()
+  await entry('P4').click()
+  await expectActions()
+  await entry('P5').click({ modifiers: ['Shift'] })
+  await expectActions('|', '新建关系')
+  await button('新建关系').click()
+  await create('R1', 'S(P4,P5)')
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expectActions('|', '修改', '删除', '取消选中')
+    await expect(tools).not.toContainText('R1')
+    await expect(page.locator('.selection')).toContainText('已选 R1')
+    await button('快速新建').click()
+    await expectActions('|', '确认选择', '清空选择')
+    await button('选择').click()
+    await expectActions()
+    await entry('R1').click()
+  }
+})
+
 test('图和列表单选关系均显示选中横幅，可从横幅取消并保留关系工具', async ({ page, workbench }) => {
   const { button, command, part, entry, begin, create } = workbench
   const banner = page.locator('.selection')
