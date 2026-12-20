@@ -2,11 +2,14 @@ package cn.edu.nju.annotation;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.*;
 
 import static cn.edu.nju.annotation.Elements.Label;
@@ -21,15 +24,40 @@ final class RuleCatalog {
     }
 
     record Type(String code, String name, String description, String symbol, boolean ordered,
-                int min, Integer max, boolean homogeneous, boolean supporting, List<Slot> slots) {
+                int min, Integer max, boolean homogeneous, boolean supporting, List<Slot> slots,
+                String reading, String template, String color, Boolean dashed) {
         Type {
             slots = List.copyOf(slots);
             if (code.isBlank() || name.isBlank() || description.isBlank() || symbol.isBlank()
                     || min < 2 || max != null && max < min || slots.isEmpty() || slots.size() > min
                     || !ordered && slots.size() != 1
-                    || supporting && (!Objects.equals(max, 2) || !ordered || !slots.getLast().relations.isEmpty())) {
+                    || supporting && (!ordered || !slots.getLast().relations.isEmpty())) {
                 throw new IllegalArgumentException("关系定义无效：" + code);
             }
+            boolean binary = ordered && Objects.equals(max, 2);
+            boolean propositionsOnly = slots.getFirst().relations.isEmpty();
+            boolean validSymbol = switch (symbol) {
+                case "directed", "support", "attack", "match" -> binary;
+                case "group", "joint" -> !ordered;
+                case "identity" -> !ordered && propositionsOnly;
+                default -> false;
+            };
+            boolean validReading = switch (reading) {
+                case "generic" -> true;
+                case "support", "attack", "match" -> binary;
+                case "joint", "identity" -> !ordered;
+                default -> false;
+            };
+            if (!validSymbol || !validReading || color != null && !color.matches("#[0-9a-fA-F]{6}")
+                    || template != null && !validTemplate(template, ordered)) {
+                throw new IllegalArgumentException("关系图示或读法无效：" + code);
+            }
+        }
+
+        private static boolean validTemplate(String template, boolean ordered) {
+            String rest = template.replaceAll(ordered ? "\\{(name|args|0|1)}" : "\\{(name|args)}", "");
+            return !rest.contains("{") && !rest.contains("}") && (template.contains("{args}")
+                    || ordered && template.contains("{0}") && template.contains("{1}"));
         }
 
         Slot slot(int position) {
@@ -83,12 +111,32 @@ final class RuleCatalog {
 
     private static List<Definition> load(ObjectMapper mapper) throws IOException {
         try (var input = new ClassPathResource("rules.json").getInputStream()) {
-            return mapper.readerForListOf(Definition.class)
-                    .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
-                            DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
-                            DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                    .readValue(input);
+            return parse(mapper, input);
         }
+    }
+
+    static List<Definition> parse(ObjectMapper mapper, InputStream input) throws IOException {
+        JsonNode definitions = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
+                DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(input);
+        for (var definition : definitions) {
+            for (var node : definition.path("types")) {
+                if (!(node instanceof ObjectNode type)) continue;
+                // 仅展示字段可省略，规范和参数位仍须显式给出所有属性。
+                if (!type.has("reading")) type.put("reading", "generic");
+                for (String field : List.of("template", "color", "dashed")) {
+                    if (!type.has(field)) type.putNull(field);
+                }
+                if (!type.get("dashed").isNull() && !type.get("dashed").isBoolean()) {
+                    throw new IllegalArgumentException("关系 dashed 必须为布尔值：" + type.path("code").asText());
+                }
+            }
+        }
+        return mapper.readerForListOf(Definition.class)
+                .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                        DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
+                        DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                .readValue(definitions);
     }
 
     private static void validate(List<Label> labels) {

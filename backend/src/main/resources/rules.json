@@ -126,7 +126,7 @@
   "types": [
     {
       "code":"S", "name":"支持", "description":"前者为后者成立提供理由。",
-      "symbol":"support", "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":true,
+      "symbol":"support", "reading":"support", "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":true,
       "slots":[
         {"name":"理由", "proposition":true, "individual":null, "relations":["J","M"]},
         {"name":"结论", "proposition":true, "individual":null, "relations":[]}
@@ -134,7 +134,7 @@
     },
     {
       "code":"A", "name":"反对", "description":"反驳某个判断，或质疑一项理由对结论的支持效力。",
-      "symbol":"attack", "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":false,
+      "symbol":"attack", "reading":"attack", "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":false,
       "slots":[
         {"name":"反对理由", "proposition":true, "individual":null, "relations":[]},
         {"name":"反对对象", "proposition":true, "individual":null, "relations":["S"]}
@@ -142,12 +142,12 @@
     },
     {
       "code":"J", "name":"组合", "description":"至少两个命题或至少两条匹配须共同成立，不能混用。",
-      "symbol":"joint", "ordered":false, "min":2, "max":null, "homogeneous":true, "supporting":false,
+      "symbol":"joint", "reading":"joint", "ordered":false, "min":2, "max":null, "homogeneous":true, "supporting":false,
       "slots":[{"name":"成员", "proposition":true, "individual":null, "relations":["M"]}]
     },
     {
       "code":"M", "name":"匹配", "description":"将个别判断或全由个别判断组成的组合与一般判断对应。",
-      "symbol":"match", "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":false,
+      "symbol":"match", "reading":"match", "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":false,
       "slots":[
         {"name":"个别判断", "proposition":true, "individual":true, "relations":["J"]},
         {"name":"一般判断", "proposition":true, "individual":false, "relations":[]}
@@ -155,7 +155,7 @@
     },
     {
       "code":"I", "name":"同一", "description":"不同位置的命题表达语义相同的判断。",
-      "symbol":"identity", "ordered":false, "min":2, "max":null, "homogeneous":false, "supporting":false,
+      "symbol":"identity", "reading":"identity", "ordered":false, "min":2, "max":null, "homogeneous":false, "supporting":false,
       "slots":[{"name":"成员", "proposition":true, "individual":null, "relations":[]}]
     }
   ]
