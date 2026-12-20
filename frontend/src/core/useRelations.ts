@@ -17,7 +17,7 @@ function message(error: unknown) {
   return '请求未完成，请检查连接后重试。'
 }
 
-export function useRelations() {
+export function useRelations(preferredId?: string) {
   const documents = shallowRef<Summary[]>([])
   const doc = shallowRef<RelationCopy>()
   const table = shallowRef<Snapshot>({ rows: [], roles: {}, nextNumber: 1 })
@@ -140,6 +140,14 @@ export function useRelations() {
     })
   })
   const dirty = computed(() => saved.value !== table.value)
+  const navigationBlock = computed(() => {
+    if (conflict.value) return '请核对最新版本'
+    if (uncertain.value) return '请核实写入结果'
+    if (operation.value) return '请等待当前操作完成'
+    if (deleting.value) return '正在检查删除影响，按 Esc 取消'
+    if (edit.value) return '请先确认或取消正在编辑的关系'
+    return ''
+  })
   const locked = computed(() => !doc.value || doc.value.submitted || conflict.value ||
     (operation.value && operation.value !== 'draft') || !!uncertain.value)
   const graphPreview = computed(() => {
@@ -171,6 +179,10 @@ export function useRelations() {
     invalidate()
     instance++
     doc.value = copy
+    if (copy) {
+      const { id, title, submitted } = copy
+      documents.value = documents.value.map(item => item.id === id ? { id, title, submitted } : item)
+    }
     table.value = saved.value = copy ? { rows: copy.rows, roles: copy.roles, nextNumber: copy.nextNumber }
       : { rows: [], roles: {}, nextNumber: 1 }
     conflict.value = false
@@ -216,15 +228,25 @@ export function useRelations() {
     try {
       if (!id) {
         documents.value = await relationApi.list()
-        id = documents.value[0]?.id
+        id = documents.value.find(item => item.id === preferredId)?.id ?? documents.value[0]?.id
       }
       if (id) reset(await relationApi.load(id))
     } catch (e) {
-      if (!obsolete(e, origin, doc.value)) error.value = message(e)
+      if (doc.value && id !== doc.value.id) {
+        if (e instanceof ApiError && e.status === 403) documents.value = documents.value.filter(item => item.id !== id)
+        error.value = message(e)
+      } else if (!obsolete(e, origin, doc.value)) error.value = message(e)
     } finally {
       operation.value = undefined
       if (edit.value) refresh()
     }
+  }
+
+  async function open(id: string) {
+    if (navigationBlock.value || id === doc.value?.id || !documents.value.some(item => item.id === id)) return
+    if (dirty.value && !await write('draft')) return
+    // 草稿只确认发出时的快照，等待回执期间仍可撤销或开始另一项编辑。
+    if (!dirty.value && !navigationBlock.value) await load(id)
   }
 
   function selectMany(items: Ref[]) {
@@ -456,7 +478,6 @@ export function useRelations() {
       }
       if (instance !== origin || conflict.value) return false
       uncertain.value = undefined
-      documents.value = documents.value.map(item => item.id === copy.id ? { ...item, submitted: copy.submitted } : item)
       if (action === 'draft') {
         doc.value = copy
         saved.value = snapshot
@@ -492,7 +513,8 @@ export function useRelations() {
 
   return reactive({
     documents, doc, table, selected, active, edit, deleting, preview, graphPreview, candidates, checking, diagnostics, operation, uncertain, error,
-    conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, selectMany, refresh, start,
+    conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, open, navigationBlock,
+    select, selectMany, refresh, start,
     position, targetPosition, choices, alternatives, related, pick, reversible,
     quick, tool, setTool, selection, selectedIds, creationTypes, createSelection,
     canAppend, withoutArgument, ports, canConnect,

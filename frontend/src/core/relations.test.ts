@@ -29,6 +29,106 @@ async function setup(document = copy) {
 
 afterEach(() => vi.unstubAllGlobals())
 
+const second = { ...copy, id: 'second', title: '另一案件', rows: [], roles: {}, nextNumber: 1 }
+
+async function setupDocuments(preferredId?: string) {
+  const documents = [copy, second].map(({ id, title, submitted }) => ({ id, title, submitted }))
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json(documents))
+    .mockImplementation(async url => Response.json(String(url).endsWith('/second') ? second : copy))
+  vi.stubGlobal('fetch', fetch)
+  const w = useRelations(preferredId)
+  await w.load()
+  return { w, fetch }
+}
+
+it.each([['second', 'second'], ['removed', 'test']])('上次打开 %s 时，只请求本次分配中的 %s', async (preferred, id) => {
+  const { w, fetch } = await setupDocuments(preferred)
+  expect(w.doc?.id).toBe(id)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/relations', '/api/relations/' + id])
+})
+
+it('切换先保存已确认的关系，再加载目标并重置选择、历史和编号', async () => {
+  const { w, fetch } = await setupDocuments()
+  fetch.mockResolvedValueOnce(Response.json(empty))
+  w.start('delete', [], inner)
+  await tick()
+  await w.open(second.id)
+  expect(w.edit).toBeDefined()
+  expect(fetch).toHaveBeenCalledTimes(3)
+  w.apply()
+  w.select(a)
+  w.setTool('pan')
+  fetch.mockResolvedValueOnce(Response.json({ ...copy, ...empty, version: 3 }))
+  const switching = w.open(second.id)
+  await w.open(second.id)
+  await switching
+  expect(fetch.mock.calls.slice(3).map(([url]) => url)).toEqual(['/api/relations/test/draft', '/api/relations/second'])
+  expect(JSON.parse(String(fetch.mock.calls[3][1]?.body))).toMatchObject({ rows: [], nextNumber: 3 })
+  expect(w.doc?.id).toBe(second.id)
+  expect(w.table).toEqual({ rows: [], roles: {}, nextNumber: 1 })
+  expect(w.selection).toEqual([])
+  expect(w.tool).toBe('select')
+  expect(w.canUndo || w.canRedo || w.dirty).toBe(false)
+})
+
+it('切换保存失败或保存期间发生撤销时，保留当前文书和未保存的版本', async () => {
+  const { w, fetch } = await setupDocuments()
+  fetch.mockResolvedValueOnce(Response.json(empty))
+  w.start('delete', [], inner)
+  await tick()
+  w.apply()
+  fetch.mockResolvedValueOnce(Response.json({ message: '校验未通过' }, { status: 422 }))
+  await w.open(second.id)
+  expect(w.error).toBe('校验未通过')
+  expect(w.doc?.id).toBe(copy.id)
+  expect(w.dirty).toBe(true)
+  fetch.mockResolvedValueOnce(Response.json({ ...copy, ...empty, version: 3 }))
+  const switching = w.open(second.id)
+  w.undo()
+  await switching
+  expect(w.doc?.version).toBe(3)
+  expect(w.table.rows).toEqual(copy.rows)
+  expect(w.dirty).toBe(true)
+  expect(fetch).toHaveBeenCalledTimes(5)
+})
+
+it('提交后可直接切换，列表同步已提交状态和重新加载的结果', async () => {
+  const { w, fetch } = await setupDocuments()
+  fetch.mockResolvedValueOnce(Response.json({ ...copy, submitted: true }))
+  await w.write('submit')
+  expect(w.locked).toBe(true)
+  await w.open(second.id)
+  expect(w.doc?.id).toBe(second.id)
+  expect(w.documents.map(item => item.submitted)).toEqual([true, false])
+  await w.open(copy.id)
+  expect(w.documents[0].submitted).toBe(false)
+  expect(fetch).toHaveBeenCalledTimes(5)
+})
+
+it('目标文书失去权限时从列表移除，当前文书仍可编辑', async () => {
+  const { w, fetch } = await setupDocuments()
+  fetch.mockResolvedValueOnce(Response.json({ message: '不可访问' }, { status: 403 }))
+  await w.open(second.id)
+  expect(w.doc?.id).toBe(copy.id)
+  expect(w.documents.map(item => item.id)).toEqual([copy.id])
+  expect(w.error).toBe('不可访问')
+  expect(w.locked).toBe(false)
+})
+
+it('上一份文书迟到的权限错误不能影响已经切换的文书', async () => {
+  const { w, fetch } = await setupDocuments()
+  let resolve!: (response: Response) => void
+  fetch.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  w.start('delete', [], inner)
+  w.cancel()
+  await w.open(second.id)
+  resolve(Response.json({ message: '不可访问' }, { status: 403 }))
+  await tick()
+  expect(w.doc?.id).toBe(second.id)
+  expect(w.error).toBe('')
+})
+
 it('旧实例加载和保存返回的关系仍按原约定解释，新实例可显式改用通用读法', async () => {
   const legacy = { ...copy, types: copy.types.map(({ reading: _, ...type }) => type) }
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(legacy)))
