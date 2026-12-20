@@ -1,6 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { expression, reading, relationApi, type Ref, type RelationCopy, type RelationType, type Row } from './relations'
 import { useRelations } from './useRelations'
+import { describe, sourceSegments } from './annotations'
+
+it('切换关系原文全文时仅在裁判理由两侧补入上下文，保留命题位置', () => {
+  const text = '𠮷甲乙丙丁'
+  const range = { start: 1, end: 4 }
+  const items = describe([{ id: 'P1', start: 2, end: 3, labels: [], text: '乙' }], [])
+  const excerpt = sourceSegments(text, range, items, false)
+  expect(excerpt.map(part => part.text).join('')).toBe('甲乙丙')
+  expect(excerpt[1]).toMatchObject({ start: 2, item: items[0] })
+  expect(sourceSegments(text, range, items, true)).toEqual([
+    { start: 0, text: '𠮷', outside: true },
+    ...excerpt,
+    { start: 4, text: '丁', outside: true },
+  ])
+})
 
 const a: Ref = { kind: 'P', id: 'P1' }
 const b: Ref = { kind: 'P', id: 'P2' }

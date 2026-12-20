@@ -6,6 +6,25 @@ export interface Item extends Segment {
   complete: boolean
 }
 
+export function sourceSegments(text: string, range: Span, items: Item[], full: boolean) {
+  const points = Array.from(text)
+  const parts: { start: number, text: string, item?: Item, outside?: boolean }[] = []
+  let start = full ? 0 : range.start
+  function gap(end: number, outside = false) {
+    if (end > start) parts.push({ start, text: points.slice(start, end).join(''), outside })
+    start = end
+  }
+  gap(range.start, true)
+  for (const item of items) {
+    gap(item.start)
+    parts.push({ start, text: item.text, item })
+    start = item.end
+  }
+  gap(range.end)
+  if (full) gap(points.length, true)
+  return parts
+}
+
 export function inside(span: Span, range: Span) {
   return Number.isInteger(span.start) && Number.isInteger(span.end) &&
     range.start <= span.start && span.start < span.end && span.end <= range.end
