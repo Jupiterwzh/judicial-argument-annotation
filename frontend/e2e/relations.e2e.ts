@@ -484,6 +484,33 @@ test('编辑预览替换原图元，取消还原，确认后才更新列表', as
   await expect(entry('R1')).toContainText('A(P4,P5)')
 })
 
+test('修改支持引用的组合时仅显示合法类型，实际更换成员才提示复核', async ({ workbench }) => {
+  const { begin, button, command, create, editor, entry } = workbench
+  await begin('P4', 'P5')
+  await button('组合').click()
+  await create('R1', 'J(P4,P5)')
+  await begin('R1', 'P2')
+  await button('支持').click()
+  await create('R2', 'S(J(P4,P5),P2)')
+
+  await entry('R1').click()
+  await command('修改').click()
+  const types = editor.getByRole('group', { name: '关系类型' }).locator('[aria-pressed]')
+  await expect(types).toHaveText(['组合'])
+  await expect(editor).not.toContainText('保留，请复核')
+  await expect(button('确认修改')).toBeDisabled()
+  await button('参数 2').click()
+  await entry('P8').click()
+  await expect(editor).toContainText('保留，请复核')
+  await expect(editor).toContainText('S(J(P4,P8),P2)')
+  await expect(button('确认修改')).toBeEnabled()
+  await button('参数 2').click()
+  await entry('P5').click()
+  await expect(editor).toContainText('J(P4,P5)')
+  await expect(editor).not.toContainText('保留，请复核')
+  await expect(button('确认修改')).toBeDisabled()
+})
+
 test('快速新建禁止从支持出发，无后续时只弹窗，已占用的二元选择仍可扩展', async ({ page, workbench }) => {
   const { button, entry, editor, part, create } = workbench
   await workbench.begin('P4', 'P5')
@@ -1238,11 +1265,11 @@ test('嵌套组合、匹配、支持和反对，复核增员与删除影响，�
   await entry('R1').click()
   await command('添加成员').click()
   await source('P1').click()
-  await expect(editor).toContainText('R2 第 1 个参数')
+  await expect(editor.locator('header strong')).toHaveText('J(P4,P5,…)')
+  await expect(editor.locator('.problem')).toHaveCount(0)
   await expect(page.locator('svg [data-preview]')).toHaveCount(0)
   await expect(page.locator('[data-link="R1"]')).toHaveCount(2)
   await expect(button('确认修改')).toBeDisabled()
-  await button('参数 3').click()
   await source('P8').click()
   await expect(editor).toContainText('保留，请复核')
   await expect(editor).toContainText('A(P11,S(M(J(P4,P5,P8),P2),P6))')
