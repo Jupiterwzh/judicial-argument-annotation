@@ -25,6 +25,7 @@ export function useViewport(
   canConnect: (source: GraphTarget, target: GraphTarget) => boolean,
   tools: { hand: boolean, quick: boolean, arguments?: (Item | null)[], selection: Item[] },
   commitSelection: (items: Item[]) => void,
+  preview: () => Pick<Diagram, 'nodes' | 'links'> | undefined,
 ) {
   const canvas = useTemplateRef<SVGSVGElement>('canvas')
   const group = ref(-1)
@@ -39,10 +40,24 @@ export function useViewport(
   let fitting = true
   let rebuilding = false
 
+  // 正式图仍管理分组、缩放及视口，预览只替换当前渲染内容。
+  const displayed = computed(() => preview() ?? diagram.value)
   const visible = computed(() => {
     const part = diagram.value.groups[group.value]
     const ids = part && new Set(part)
-    return diagram.value.nodes.filter(node => !ids || ids.has(node.id))
+    const graph = displayed.value
+    if (!ids) return graph.nodes
+    if (graph !== diagram.value) {
+      const refs = new Set(diagram.value.nodes.filter(n => ids.has(n.id)).flatMap(n => n.refs.map(r => r.id)))
+      for (const node of graph.nodes) if (node.refs.some(r => refs.has(r.id))) ids.add(node.id)
+      const adjacent = new Map(graph.nodes.map(n => [n.id, new Set<string>()]))
+      for (const link of graph.links) {
+        adjacent.get(link.from)!.add(link.to)
+        adjacent.get(link.to)!.add(link.from)
+      }
+      for (const id of ids) for (const neighbour of adjacent.get(id) ?? []) ids.add(neighbour)
+    }
+    return graph.nodes.filter(node => ids.has(node.id))
   })
   const endpoints = computed(() => visible.value.flatMap(targetGroups))
   // 移动过程中只预览坐标。松开时统一写入固定位置，取消手势则保留原布局。
@@ -55,13 +70,13 @@ export function useViewport(
     return positions
   })
   const nodes = computed(() => visible.value.map(node => {
-    const point = movement.value?.get(node.id) ?? pins.value.get(node.id)
+    const point = movement.value?.get(node.id) ?? (displayed.value === diagram.value && pins.value.get(node.id))
     return point ? { ...node, ...point } : node
   }))
   const links = computed(() => {
     const byId = new Map(nodes.value.map(n => [n.id, n]))
     const moved = (id: string) => movement.value?.has(id) || pins.value.has(id)
-    return diagram.value.links.filter(link => byId.has(link.from)).map(link => {
+    return displayed.value.links.filter(link => byId.has(link.from) && byId.has(link.to)).map(link => {
       const bends = moved(link.from) || moved(link.to) ? [] : link.bends
       return { ...link, bends, points: route(byId.get(link.from)!, byId.get(link.to)!, bends) }
     })
@@ -111,7 +126,7 @@ export function useViewport(
     zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX - rect.left, event.clientY - rect.top)
   }
   function locate(id: string) {
-    const node = diagram.value.nodes.find(n => n.refs.some(arg => arg.id === id))
+    const node = displayed.value.nodes.find(n => n.refs.some(arg => arg.id === id))
     if (!node || !canvas.value) return
     if (!nodes.value.some(n => n.id === node.id)) {
       group.value = -1

@@ -334,7 +334,10 @@ it('嵌套支持的两次候选查询与预览同时断网只提示一次，重�
   await tick()
   expect(w.diagnostics).toEqual([])
   expect(w.edit?.partial).toEqual(row)
+  expect(w.graphPreview).toEqual({ id: row.id, rows: [...doc.rows, row] })
+  expect(w.table.rows).toEqual(doc.rows)
   w.apply()
+  expect(w.graphPreview).toBeUndefined()
   expect(w.table.rows.at(-1)).toEqual(row)
 })
 
@@ -351,6 +354,7 @@ it('候选诊断按位置和内容去重，预览成功仍禁止应用', async (
     { id: 'R1', message: '同址冲突' }, { id: 'R1', message: '重复关系' }, { id: 'R2', message: '同址冲突' },
   ])
   expect(w.preview).toBeDefined()
+  expect(w.graphPreview).toBeUndefined()
   w.apply()
   expect(w.dirty).toBe(false)
 })

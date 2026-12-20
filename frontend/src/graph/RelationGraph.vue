@@ -7,12 +7,14 @@ import { expression, reading, type Ref, type RelationType, type Row } from '../c
 import { descendants, type EndpointOptions } from '../core/arguments'
 import type { GraphTarget } from './geometry'
 import type { Point } from './layout'
+import { previewLayout } from './placement'
 import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
 
 const props = defineProps<{
   propositions: Item[]
   rows: Row[]
+  draft?: { id: string, rows: Row[] }
   types: RelationType[]
   selected: Ref | null
   selection: Ref[]
@@ -49,7 +51,12 @@ const {
   group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets, panning, marquee,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
 } = useViewport(diagram, pins, rebuild, pick, () => emit('clear'), (a, b) => props.canConnect(a.refs, b.refs),
-  props, commitSelection)
+  props, commitSelection, () => {
+    if (!props.draft || !ready.value || !diagram.value.nodes.length) return
+    return previewLayout({
+      propositions: props.propositions.map(p => p.id), rows: props.draft.rows, types: props.types,
+    }, { diagram: diagram.value, pins: pins.value })
+  })
 
 // 框内或刚拖动的节点已在当前视口，不能因最后一项靠近边缘而自动平移。
 let keepView = false
@@ -75,10 +82,11 @@ const origin = computed(() => {
   }
 })
 
+const renderedRows = computed(() => props.draft?.rows ?? props.rows)
 const descriptions = computed(() => {
   const items = new Map(props.propositions.map(p => [p.id, [p.label, p.text].join('　')]))
   const names = new Map(props.types.map(t => [t.code, t.name]))
-  for (const row of props.rows) items.set(row.id, names.get(row.type) + '　' + expression(row))
+  for (const row of renderedRows.value) items.set(row.id, names.get(row.type) + '　' + expression(row))
   return items
 })
 const hovered = shallowRef<GraphTarget | { row: string, above: boolean }>()
@@ -101,28 +109,28 @@ const inspecting = computed(() => {
     if (props.candidates && !available.value.has(item.row)) return
     return { id: undefined, refs: [{ kind: 'R', id: item.row } as Ref], above: item.above }
   }
-  const refs = selectableRefs(item)
+  const refs = item.refs.filter(canPick)
   if (!refs.length) return
   return { id: item.id, refs, above: item.node.y * scale.value + pan.value.y > height.value / 2 }
 })
 const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
-  const row = kind === 'R' && props.rows.find(r => r.id === id)
-  return { id, detail: row && reading(row, props.rows, props.types) }
+  const row = kind === 'R' && renderedRows.value.find(r => r.id === id)
+  return { id, detail: row && reading(row, renderedRows.value, props.types) }
 }))
 const related = computed(() => {
   if (marquee.value || dropTargets.value || (props.candidates && !inspecting.value)) return new Set<string>()
   const roots = inspecting.value?.refs ?? props.arguments ?? props.selection
   const ids = new Set(roots.map(item => item?.id))
-  const direct = props.rows.filter(row => row.args.some(arg => ids.has(arg.id)))
-  const all = descendants(props.rows, [...roots, ...direct.map((row): Ref => ({ kind: 'R', id: row.id }))])
+  const direct = renderedRows.value.filter(row => row.args.some(arg => ids.has(arg.id)))
+  const all = descendants(renderedRows.value, [...roots, ...direct.map((row): Ref => ({ kind: 'R', id: row.id }))])
   return props.candidates ? new Set([...all].filter(id => available.value.has(id))) : all
 })
 const available = computed(() => new Set(props.candidates?.map(arg => arg.id)))
-function selectableRefs(part: GraphTarget) {
-  return props.candidates ? part.refs.filter(r => available.value.has(r.id)) : part.refs
+function canPick(r: Ref) {
+  return r.id !== props.draft?.id && (!props.candidates || available.value.has(r.id))
 }
 function selectable(part: GraphTarget) {
-  return !props.candidates || part.refs.some(r => available.value.has(r.id))
+  return part.refs.some(canPick)
 }
 const marks = computed(() => {
   const labels = new Map<string, string>()
@@ -156,7 +164,7 @@ function pick(source: GraphTarget, anchor: Point, other?: GraphTarget, shift = f
     const to = other.refs.length > 1 ? other.refs : undefined
     return emit('connect', source.refs[0], other.refs[0], anchor, from || to ? { from, to } : undefined)
   }
-  const refs = selectableRefs(source)
+  const refs = source.refs.filter(canPick)
   if (refs.length === 1) return emit('select', refs[0], anchor, shift)
   if (!refs.length) return
   choices.value = { refs, anchor, shift }
@@ -187,7 +195,7 @@ function focus(part: GraphTarget) {
 watch([() => props.selected, ready], ([item, loaded]) => {
   if (item && loaded && !keepView) locate(item.id)
 }, { flush: 'post' })
-watch([group, gesture, ready], () => {
+watch([group, gesture, ready, () => props.draft], () => {
   hovered.value = focused.value = undefined
 })
 watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => {
@@ -234,25 +242,27 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
           </marker>
         </defs>
         <g v-if="!error" :transform="`translate(${pan.x} ${pan.y}) scale(${scale})`">
-          <g v-for="(link, i) in links" :key="i" :data-link="link.row"
+          <g v-for="(link, i) in links" :key="i" :data-link="link.row" :data-preview="link.row === draft?.id || undefined"
              @pointermove="hoverLink(link.row, $event)" @pointerleave="hovered = undefined">
-            <polyline :points="link.points" :class="{ active: related.has(link.row) }"
+            <polyline :points="link.points" :class="{ active: link.row !== draft?.id && related.has(link.row) }"
                       :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
             <polyline :points="link.points" class="link-hit" vector-effect="non-scaling-stroke" />
           </g>
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
+             :data-preview="node.refs.some(r => r.id === draft?.id) || undefined"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
              :class="{ active: !dropTargets && node.refs.some(r => selectedIds.has(r.id)), merged: parts.length > 1,
-                       related: node.refs.some(r => related.has(r.id)) }">
+                       related: node.refs.some(r => related.has(r.id)), inert: node.refs.length === 1 && node.id === draft?.id }">
             <rect v-if="parts.length > 1" class="frame" :x="-node.width / 2" :y="-node.height / 2"
                   :width="node.width" :height="node.height" rx="5" />
             <g v-for="(part, index) in parts" :key="part.id" :data-ref="part.id" :transform="`translate(${part.x} 0)`"
                :class="{ active: !dropTargets && part.refs.some(r => selectedIds.has(r.id)), target: target === part,
                          marked: marks.has(part.id) && target !== part, candidate: dropTargets ? dropTargets.has(part) : candidates && selectable(part) }"
                :role="selectable(part) ? 'button' : undefined" :tabindex="ready && selectable(part) ? 0 : -1"
-               :aria-label="part.refs.map(describe).join('，')"
+               :aria-label="part.refs.filter(r => r.id !== draft?.id).map(describe).join('，')"
+               :aria-hidden="part.refs.every(r => r.id === draft?.id) || undefined"
                :aria-describedby="inspecting?.id === part.id ? tooltip : undefined"
                @keydown.enter.prevent="ready && activate(part, $event)" @keydown.space.prevent="ready && activate(part, $event)"
                @pointermove="hovered = part" @pointerleave="hovered = undefined"
@@ -340,6 +350,9 @@ svg.boxing, svg.boxing [data-ref] { cursor: crosshair }
 svg.connecting, [data-port] { cursor: crosshair }
 [data-node] { stroke: #52697d; color: var(--ink); fill: white; stroke-width: 1.6 }
 polyline { stroke: #52697d; stroke-width: 1.8; fill: none; stroke-linejoin: round }
+[data-preview][data-link], [data-node].inert { pointer-events: none; opacity: .65 }
+[data-preview] > polyline, [data-preview] > .frame, [data-preview] circle:not(.hit) { stroke-dasharray: 5 3 }
+[data-preview] > .frame { opacity: .7 }
 .link-hit { stroke: transparent; stroke-width: 10 }
 text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .solid { fill: currentColor }

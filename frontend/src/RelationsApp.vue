@@ -275,7 +275,7 @@ onUnmounted(() => {
         <GripVertical />
       </div>
       <div class="board" ref="board">
-        <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows"
+        <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows" :draft="w.graphPreview"
                        :types="w.doc.types" :selected="w.selected" :selection="w.edit && w.selected ? [w.selected] : w.selection"
                        :hand="w.tool === 'pan' && !w.edit" :quick="w.quick && !w.edit" :readonly="w.locked || !!w.edit || w.quick"
                        :ports="w.ports" :can-connect="w.canConnect"

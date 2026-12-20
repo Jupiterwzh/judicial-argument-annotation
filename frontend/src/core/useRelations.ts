@@ -142,6 +142,10 @@ export function useRelations() {
   const dirty = computed(() => saved.value !== table.value)
   const locked = computed(() => !doc.value || doc.value.submitted || conflict.value ||
     (operation.value && operation.value !== 'draft') || !!uncertain.value)
+  const graphPreview = computed(() => {
+    if (!edit.value || deleting.value || !preview.value || checking.value || diagnostics.value.length || locked.value) return
+    return { id: edit.value.partial.id, rows: preview.value.rows }
+  })
   const canUndo = computed(() => !locked.value && !edit.value && !!past.value.length)
   const canRedo = computed(() => !locked.value && !edit.value && !!future.value.length)
   const status = computed(() => {
@@ -486,7 +490,7 @@ export function useRelations() {
   }
 
   return reactive({
-    documents, doc, table, selected, active, edit, deleting, preview, candidates, checking, diagnostics, operation, uncertain, error,
+    documents, doc, table, selected, active, edit, deleting, preview, graphPreview, candidates, checking, diagnostics, operation, uncertain, error,
     conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, selectMany, refresh, start,
     position, targetPosition, choices, alternatives, related, pick, reversible,
     quick, tool, setTool, selection, selectedIds, creationTypes, createSelection,
