@@ -193,8 +193,6 @@ dialog::backdrop { background: #12273c70 }
 .modal footer { justify-content: flex-end; border-top: 1px solid var(--line) }
 .modal-content { padding: 20px; line-height: 1.85 }
 .modal p + p, .modal h3 + p { margin-top: 8px }
-.modal-choice { border-color: var(--line); white-space: normal; text-align: left; width: 100%; justify-content: flex-start; padding: 11px; margin-top: 10px; overflow-wrap: anywhere }
-.modal-choice .push, .modal-choice b { font-size: 13px; color: var(--teal); flex: none }
 @media (min-width: 826px) and (max-height: 825px) {
   .choices { gap: 6px }
   .choices button { min-height: 34px; padding-block: 3px }
