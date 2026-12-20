@@ -15,6 +15,11 @@ const partial = computed(() => w.edit!.partial)
 const args = computed(() => partial.value.args)
 const body = ref<HTMLElement>()
 const mayAdd = computed(() => w.canAppend(partial.value))
+const previewReading = computed(() => {
+  const draft = w.graphPreview
+  const row = draft?.rows.find(r => r.id === draft.id)
+  return draft && row ? reading(row, draft.rows, w.doc!.types) : undefined
+})
 const options = computed(() => args.value.map((arg, i) => {
   const slot = slotAt(w.type!, i)
   const name = slot.name + (w.type!.ordered ? '' : i + 1)
@@ -110,7 +115,7 @@ const effects = computed(() => {
             @pointerdown="startDrag" @pointermove="drag">
       <GripHorizontal />
       <h2>{{ verbs[w.edit.action] }} {{ partial.id }}</h2>
-      <strong>{{ expression(partial, w.table.rows) }}</strong>
+      <strong :title="previewReading">{{ expression(partial, w.table.rows) }}</strong>
     </header>
     <div ref="body" class="editor-body">
       <div class="row kinds" role="group" aria-label="关系类型">

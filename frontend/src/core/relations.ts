@@ -1,4 +1,5 @@
 import { request, type DocumentCopy, type Summary } from './api'
+import { slotAt } from './arguments'
 
 export interface Ref {
   kind: 'P' | 'R'
@@ -19,6 +20,8 @@ export interface RelationType {
   max: number | null
   ordered: boolean
   homogeneous?: boolean
+  reading: 'support' | 'attack' | 'joint' | 'match' | 'identity' | 'generic'
+  template?: string | null
   symbol: 'support' | 'attack' | 'joint' | 'match' | 'identity'
   slots: {
     name: string
@@ -65,24 +68,44 @@ export function reading(row: Row, rows: Row[], types: RelationType[]): string {
   const relations = new Map(rows.map(r => [r.id, r]))
   const definitions = new Map(types.map(t => [t.code, t]))
   const inner = (arg: Ref) => arg.kind === 'R' ? relations.get(arg.id) : undefined
-  const symbol = (r?: Row) => r && definitions.get(r.type)?.symbol
+  const strategy = (r?: Row) => r && definitions.get(r.type)?.reading
+
+  function argument(arg: Ref): string {
+    const nested = inner(arg)
+    return nested ? arg.id + '「' + explain(nested) + '」' : arg.id
+  }
+
+  function generic(r: Row, type: RelationType) {
+    const args = r.args.map(argument)
+    if (type.template) {
+      return type.template.replace(/\{(name|args|0|1)\}/g, (_, key) => {
+        if (key === 'name') return type.name
+        if (key === 'args') return args.join('、')
+        return args[Number(key)]
+      })
+    }
+    const detail = type.ordered
+      ? args.map((arg, i) => slotAt(type, i).name + ' ' + arg).join('，')
+      : type.slots[0].name + ' ' + args.join('、')
+    return type.name + '（' + detail + '）'
+  }
 
   function members(r: Row) {
-    const ids = r.args.map(a => a.id)
+    const ids = r.args.map(argument)
     return ids.slice(0, -1).join('、') + ' 和 ' + ids.at(-1)
   }
 
   function premise(arg: Ref): string {
     const nested = inner(arg)
     if (!nested) return arg.id + ' '
-    if (symbol(nested) === 'match') return explain(nested) + '，匹配结果'
-    if (symbol(nested) === 'joint') return joint(nested)
-    return nested.id + ' '
+    if (strategy(nested) === 'match') return explain(nested) + '，匹配结果'
+    if (strategy(nested) === 'joint' && !definitions.get(nested.type)?.template) return joint(nested)
+    return argument(arg) + ' '
   }
 
   function joint(r: Row): string {
     const matches = r.args.map(inner)
-    if (matches.every(m => symbol(m) === 'match')) {
+    if (matches.every(m => strategy(m) === 'match')) {
       return matches.map(m => explain(m!)).join('，') + '，这些匹配结果共同'
     }
     return members(r) + ' 共同'
@@ -90,18 +113,21 @@ export function reading(row: Row, rows: Row[], types: RelationType[]): string {
 
   function explain(r: Row): string {
     const [from, to] = r.args
-    switch (symbol(r)) {
-      case 'support': return premise(from) + '支持 ' + to.id
-      case 'match': return premise(from) + '匹配 ' + to.id
+    const type = definitions.get(r.type)
+    if (!type) return expression(r)
+    if (type.template) return generic(r, type)
+    switch (type.reading) {
+      case 'support': return premise(from) + '支持 ' + argument(to)
+      case 'match': return premise(from) + '匹配 ' + argument(to)
       case 'attack': {
         const target = inner(to)
-        return target && symbol(target) === 'support'
-          ? from.id + ' 质疑「' + explain(target) + '」这条支持关系'
-          : from.id + ' 反对 ' + to.id
+        return target && strategy(target) === 'support'
+          ? argument(from) + ' 质疑「' + explain(target) + '」这条支持关系'
+          : argument(from) + ' 反对 ' + argument(to)
       }
       case 'joint': return joint(r) + '成立，缺一不可'
       case 'identity': return members(r) + ' 表达同一判断'
-      default: return members(r) + ' 构成' + (definitions.get(r.type)?.name ?? r.type) + '关系'
+      default: return generic(r, type)
     }
   }
   return explain(row)

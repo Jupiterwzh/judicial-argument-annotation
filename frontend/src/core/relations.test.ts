@@ -12,7 +12,7 @@ const copy: RelationCopy = {
   rows: [inner, outer], roles: { P2: '结论' }, nextNumber: 3, submitted: false, canWithdraw: false,
   types: ['X', 'Y'].map(code => ({
     code, name: code, description: '', min: 2, max: code === 'X' ? null : 2, ordered: code === 'Y',
-    symbol: 'joint', slots: [{ name: '成员', proposition: true, individual: null, relations: [] }],
+    symbol: 'joint', reading: 'generic', slots: [{ name: '成员', proposition: true, individual: null, relations: [] }],
   })),
 }
 const empty = { rows: [], roles: {}, cascaded: ['R2'], review: [] }
@@ -29,12 +29,12 @@ async function setup(document = copy) {
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('按图示语义读出嵌套关系，反对支持关系与反对结论的含义不同', () => {
+it('相同图示可独立指定各层读法，反对支持关系与反对结论的含义不同', () => {
   const types: RelationType[] = [
-    { ...copy.types[0], code: 'X', symbol: 'joint' },
-    { ...copy.types[1], code: 'Y', symbol: 'match' },
-    { ...copy.types[1], code: 'Z', symbol: 'support' },
-    { ...copy.types[1], code: 'W', symbol: 'attack' },
+    { ...copy.types[0], code: 'X', reading: 'joint' },
+    { ...copy.types[1], code: 'Y', reading: 'match' },
+    { ...copy.types[1], code: 'Z', reading: 'support' },
+    { ...copy.types[1], code: 'W', reading: 'attack' },
   ]
   const match: Row = { ...outer, args: [outer.args[0], { kind: 'P', id: 'P3' }] }
   const support: Row = { id: 'R3', type: 'Z', args: [{ kind: 'R', id: 'R2' }, { kind: 'P', id: 'P4' }] }
@@ -43,6 +43,19 @@ it('按图示语义读出嵌套关系，反对支持关系与反对结论的含�
   expect(reading(support, rows, types)).toBe('P1 和 P2 共同匹配 P3，匹配结果支持 P4')
   expect(reading(attack, rows, types)).toBe('P5 质疑「P1 和 P2 共同匹配 P3，匹配结果支持 P4」这条支持关系')
   expect(reading({ ...attack, args: [attack.args[0], support.args[1]] }, rows, types)).toBe('P5 反对 P4')
+})
+
+it('自定义读法优先使用模板，缺省时保留名称、槽位和全部嵌套参数', () => {
+  const slot = copy.types[0].slots[0]
+  const group = { ...copy.types[0], name: '并列' }
+  const edge = { ...copy.types[1], name: '举例', slots: [{ ...slot, name: '例子' }, { ...slot, name: '对象' }] }
+  const members = { ...inner, args: [a, b, c] }
+  const rows = [members, outer]
+  expect(reading(outer, rows, [group, edge])).toBe('举例（例子 R1「并列（成员 P1、P2、P3）」，对象 P2）')
+  expect(reading(outer, rows, [
+    { ...group, reading: 'joint', template: '{args} 构成{name}' },
+    { ...edge, reading: 'support', template: '{1} 以 {0} 为例' },
+  ])).toBe('P2 以 R1「P1、P2、P3 构成并列」 为例')
 })
 
 function matchingCopy(): RelationCopy {
