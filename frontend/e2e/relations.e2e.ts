@@ -279,7 +279,7 @@ test('箭头和列表切换文书时分别保存同号关系，刷新、提交�
   await expect(node('P13')).toBeVisible()
   await expect(button('提交')).toBeEnabled()
   await button('切换文书').click()
-  const second = page.getByRole('dialog').getByRole('button', { name: /陈某与林某/ })
+  const second = page.getByRole('listbox').getByRole('option', { name: /陈某与林某/ })
   await expect(second).toContainText('已提交')
   await second.click()
   await expect(entry('R1')).toContainText('S(P5,P6)')
@@ -289,6 +289,33 @@ test('箭头和列表切换文书时分别保存同号关系，刷新、提交�
   await expect(button('提交')).toBeEnabled()
   await previous.click()
   await expect(entry('R1')).toContainText('S(P4,P5)')
+})
+
+test('原文居中显示标题，切换全文保留命题和裁判理由前后文', async ({ page, workbench, request }) => {
+  const { button, source } = workbench
+  const copy: RelationCopy = await (await request.get('/api/relations/relation-01')).json()
+  const text = page.locator('#source')
+  const full = page.getByRole('checkbox', { name: '显示全文' })
+  const heading = page.getByRole('heading', { level: 1, name: copy.title })
+  await expect(page.locator('.commands')).not.toContainText(copy.title)
+  await button('原文').click()
+  await expect(heading).toHaveCSS('text-align', 'center')
+  await expect(full).not.toBeChecked()
+  const reasons = Array.from(copy.text).slice(copy.range.start, copy.range.end).join('')
+  await expect(text).toHaveText(reasons)
+  await full.check()
+  await expect(text).toHaveText(copy.text)
+  await source('P4').click()
+  await expect(workbench.node('P4')).toHaveClass(/active/)
+  await button('命题列表').click()
+  await button('原文').click()
+  await expect(full).toBeChecked()
+  await full.uncheck()
+  await expect(text).toHaveText(reasons)
+  await button('下一篇').click()
+  await button('原文').click()
+  await expect(page.locator('h1')).toContainText('陈某与林某')
+  await expect(text).not.toContainText('余某')
 })
 
 test('命题列表、图上提示与原文只展示最具体的标签', async ({ page, workbench }) => {
@@ -668,17 +695,15 @@ test('新建和修改关系时，浮窗可移动，选参不挤压画布', async
   await create('R2', 'M(J(P4,P5),P2)')
 })
 
-test('选中关系后各屏宽仍能使用文书导航、标题和提交按钮', async ({ page, workbench }) => {
+test('选中关系后各屏宽仍能使用文书导航、编辑和提交按钮', async ({ page, workbench }) => {
   const { begin, create, entry, command } = workbench
   await begin('P4', 'P5')
   await create('R1', 'S(P4,P5)')
   await entry('R1').click()
   await expect(command('删除')).toBeVisible()
-  for (const width of [390, 441, 760, 1141, 1280]) {
+  for (const width of [390, 441, 760, 900, 901, 1141, 1280]) {
     await page.setViewportSize({ width, height: 844 })
-    const title = page.locator('.case-title span')
-    expect.soft(await title.evaluate(el => el.clientWidth), `${width}px 标题`).toBeGreaterThan(0)
-    for (const name of ['切换文书', '上一篇', '下一篇', '提交']) {
+    for (const name of ['切换文书', '上一篇', '下一篇', '提交', '删除']) {
       await expect(command(name)).toBeInViewport({ ratio: 1 })
     }
   }
