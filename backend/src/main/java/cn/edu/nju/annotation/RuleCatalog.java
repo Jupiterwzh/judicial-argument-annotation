@@ -25,7 +25,7 @@ final class RuleCatalog {
 
     record Type(String code, String name, String description, String symbol, boolean ordered,
                 int min, Integer max, boolean homogeneous, boolean supporting, List<Slot> slots,
-                String reading, String template, String color, Boolean dashed) {
+                String reading, String template) {
         Type {
             slots = List.copyOf(slots);
             if (code.isBlank() || name.isBlank() || description.isBlank() || symbol.isBlank()
@@ -48,8 +48,7 @@ final class RuleCatalog {
                 case "joint", "identity" -> !ordered;
                 default -> false;
             };
-            if (!validSymbol || !validReading || color != null && !color.matches("#[0-9a-fA-F]{6}")
-                    || template != null && !validTemplate(template, ordered)) {
+            if (!validSymbol || !validReading || template != null && !validTemplate(template, ordered)) {
                 throw new IllegalArgumentException("关系图示或读法无效：" + code);
             }
         }
@@ -121,14 +120,9 @@ final class RuleCatalog {
         for (var definition : definitions) {
             for (var node : definition.path("types")) {
                 if (!(node instanceof ObjectNode type)) continue;
-                // 仅展示字段可省略，规范和参数位仍须显式给出所有属性。
+                // 仅读法和模板可省略，规范和参数位仍须显式给出所有属性。
                 if (!type.has("reading")) type.put("reading", "generic");
-                for (String field : List.of("template", "color", "dashed")) {
-                    if (!type.has(field)) type.putNull(field);
-                }
-                if (!type.get("dashed").isNull() && !type.get("dashed").isBoolean()) {
-                    throw new IllegalArgumentException("关系 dashed 必须为布尔值：" + type.path("code").asText());
-                }
+                if (!type.has("template")) type.putNull("template");
             }
         }
         return mapper.readerForListOf(Definition.class)

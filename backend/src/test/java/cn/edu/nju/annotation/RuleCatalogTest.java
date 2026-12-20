@@ -33,17 +33,15 @@ class RuleCatalogTest {
     }
 
     @Test
-    void defaultsToGenericReadingAndPreservesStyles() throws IOException {
+    void defaultsToGenericReadingAndPreservesTemplates() throws IOException {
         var edge = load("{}").types().getLast();
         assertThat(edge.reading()).isEqualTo("generic");
         assertThat(edge.template()).isNull();
         var group = load("""
                 {"symbol":"group","ordered":false,"max":null,
-                 "template":"{name}（{args}）","color":"#0a8FC0","dashed":true}
+                 "template":"{name}（{args}）"}
                 """).types().getLast();
         assertThat(group.template()).isEqualTo("{name}（{args}）");
-        assertThat(group.color()).isEqualTo("#0a8FC0");
-        assertThat(group.dashed()).isTrue();
     }
 
     @ParameterizedTest
@@ -53,7 +51,7 @@ class RuleCatalogTest {
                     "{'name':'成员','proposition':true,'individual':null,'relations':['S']}]}",
             "{'template':'{0} 举例'}", "{'template':'{0} 举例 {1} {2}'}",
             "{'symbol':'group','ordered':false,'template':'{0}、{1}'}",
-            "{'color':'red'}", "{'dashed':'true'}", "{'dash':true}"
+            "{'unknown':true}"
     })
     void rejectsIncompatibleDefinitionsBeforeServingThem(String extra) {
         assertThatThrownBy(() -> load(extra.replace('\'', '"')))

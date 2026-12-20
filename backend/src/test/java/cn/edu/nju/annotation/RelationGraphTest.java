@@ -68,7 +68,7 @@ class RelationGraphTest {
         types.add(new RuleCatalog.Type("E", "举例", "举出例证", "support", true, 2, 2, false, false,
                 List.of(new RuleCatalog.Slot("实例", true, true, List.of()),
                         new RuleCatalog.Slot("规则", true, false, List.of())),
-                "generic", "{0} 举例说明 {1}", null, null));
+                "generic", "{0} 举例说明 {1}"));
         var newer = new RuleCatalog.Definition("new", "2", rules.entries(), types);
         var catalog = new RuleCatalog(List.of(rules, newer));
         assertThat(catalog.find(rules.guideVersion(), "2")).isEmpty();
