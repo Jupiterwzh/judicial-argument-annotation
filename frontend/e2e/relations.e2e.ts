@@ -326,6 +326,24 @@ test('新建和修改关系时，浮窗可移动，选参不挤压画布', async
   await create('R2', 'M(J(P4,P5),P2)')
 })
 
+test('论证图在窄屏纵向与宽屏横向均排在命题和关系列表之间', async ({ page, workbench }) => {
+  for (const width of [390, 760, 761, 1100]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const view of ['命题列表', '原文']) {
+      await workbench.button(view).click()
+      const [basis, graph, ledger] = await Promise.all(['命题终版', '论证图', '关系列表'].map(name =>
+        page.getByRole('region', { name, exact: true }).evaluate(el => el.getBoundingClientRect().toJSON())))
+      if (width <= 760) {
+        expect(basis.bottom).toBeLessThanOrEqual(graph.top)
+        expect(graph.bottom).toBeLessThanOrEqual(ledger.top)
+      } else {
+        expect(basis.right).toBeLessThanOrEqual(graph.left)
+        expect(graph.right).toBeLessThanOrEqual(ledger.left)
+      }
+    }
+  }
+})
+
 for (const width of [1100, 390]) {
   test(`${width}px 下添加成员和新建嵌套关系时画布位置和尺寸保持不变`, async ({ page, workbench }) => {
     const { entry, button, command, create } = workbench

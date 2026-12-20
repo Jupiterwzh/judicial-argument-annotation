@@ -4,6 +4,7 @@ import { ListTree, Trash2 } from '@lucide/vue'
 import { expression, reading } from './core/relations'
 import type { RelationWorkbench } from './core/useRelations'
 import ToolButton from './ToolButton.vue'
+import { revealInPane } from './revealInPane'
 
 const { w } = defineProps<{ w: RelationWorkbench }>()
 const entries = ref<HTMLElement>()
@@ -11,7 +12,7 @@ const types = computed(() => new Map(w.doc!.types.map(t => [t.code, t])))
 const candidates = computed(() => w.choices && new Set(w.choices.map(c => c.id)))
 
 watch(() => w.selected, () => {
-  entries.value?.querySelector(`[data-id="${w.selected?.id}"]`)?.scrollIntoView({ block: 'nearest' })
+  revealInPane(entries.value?.querySelector(`[data-id="${w.selected?.id}"]`))
 }, { flush: 'post' })
 </script>
 

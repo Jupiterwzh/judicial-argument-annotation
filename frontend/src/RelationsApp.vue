@@ -392,7 +392,7 @@ onUnmounted(() => {
   .relation-panels { display: flex; flex-direction: column; overflow: auto; border-width: 8px; gap: 8px }
   .board { flex: none }
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
-  .basis { order: 2; flex: none; height: 50dvh }
+  .basis { flex: none; height: 50dvh }
   .case-title:not(.outline) { padding-inline: 0 }
 }
 </style>
