@@ -87,6 +87,9 @@ const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
   },
 })
 
+const graphStroke = 'rgb(82, 105, 125)'
+const graphInk = 'rgb(23, 47, 68)'
+
 test.use({ viewport: { width: 1366, height: 768 } })
 
 test('内置和扩展关系的接口只提供图示策略，不指定颜色和线型', { tag: '@extension' }, async ({ request }) => {
@@ -102,12 +105,12 @@ test('新增并列关系可追加第三个成员，重载后保留所有连线�
   const { begin, button, create, entry, node } = workbench
   const legend = page.getByLabel('图例').locator('span').filter({ hasText: '并列' }).locator('b')
   await expect(legend).toContainText('PAR')
-  const color = await legend.evaluate(el => getComputedStyle(el).color)
+  await expect(legend).toHaveCSS('color', graphInk)
   const links = page.locator('[data-link="R1"] polyline:not(.link-hit)')
   async function expectMembers() {
     await expect(node('R1')).toContainText('PAR')
     await expect(links).toHaveCount(3)
-    for (const line of await links.all()) await expect(line).toHaveCSS('stroke', color)
+    for (const line of await links.all()) await expect(line).toHaveCSS('stroke', graphStroke)
     await expect(page.locator('[data-link="R1"] [marker-end]')).toHaveCount(0)
     await expect.poll(() => links.evaluateAll((lines: SVGPolylineElement[]) =>
       lines.map(line => {
@@ -142,7 +145,7 @@ test('仅在规则中新增举例关系即可选参、预览、保存和重载',
   const legend = page.getByLabel('图例').locator('span').filter({ hasText: '举例' })
   await expect(legend).toContainText('EX')
   await expect(legend).toHaveAttribute('title', '以个别判断举例说明一般判断。')
-  const color = await legend.locator('b').evaluate(el => getComputedStyle(el).color)
+  await expect(legend.locator('b')).toHaveCSS('color', graphInk)
   await begin('P4', 'P5')
   await expect(button('举例')).toHaveCount(0)
   await button('取消').click()
@@ -154,10 +157,11 @@ test('仅在规则中新增举例关系即可选参、预览、保存和重载',
   await expect(node('R1')).toContainText('EX')
   const arrow = page.locator('[data-link="R1"] polyline[marker-end]')
   await expect(arrow).toBeVisible()
-  await expect(arrow).toHaveCSS('stroke', color)
+  await expect(arrow).toHaveCSS('stroke', graphStroke)
   await expect(arrow).not.toHaveCSS('stroke-dasharray', 'none')
   await create('R1', 'EX(P4,P2)')
-  await expect(arrow).toHaveCSS('stroke', color)
+  await page.keyboard.press('Escape')
+  await expect(arrow).toHaveCSS('stroke', graphStroke)
   await expect(arrow).toHaveCSS('stroke-dasharray', 'none')
   await entry('R1').hover()
   await expect(page.getByRole('tooltip')).toHaveText('P4 举例说明 P2')
@@ -166,7 +170,7 @@ test('仅在规则中新增举例关系即可选参、预览、保存和重载',
   await page.reload()
   await expect(entry('R1')).toContainText('EX(P4,P2)')
   await expect(node('R1')).toContainText('EX')
-  await expect(arrow).toHaveCSS('stroke', color)
+  await expect(arrow).toHaveCSS('stroke', graphStroke)
   await expect(arrow).toHaveCSS('stroke-dasharray', 'none')
 })
 
@@ -307,20 +311,28 @@ test('快速新建无跟随鼠标的虚线，撤选后按原顺序预览', async
   await expect(page.locator('[data-link="R1"][data-preview]')).toHaveCount(2)
 })
 
-test('五种内置关系按类型区分颜色，连线和同一合框与图例一致', async ({ page, workbench }) => {
-  const { begin, button, node } = workbench
+test('内置关系使用蓝灰连线和墨色箭头与图例，预览为虚线，合框保留选中高亮', async ({ page, workbench }) => {
+  const { begin, button, node, create } = workbench
   await begin('P4', 'P2')
-  const colors = new Set<string>()
+  await expect(page.locator('svg marker path')).toHaveCSS('fill', graphInk)
   for (const name of ['支持', '反对', '匹配', '组合', '同一']) {
-    await button(name).click()
     const mark = page.getByLabel('图例').locator('span').filter({ hasText: name }).locator('b')
-    const color = await mark.evaluate(el => getComputedStyle(el).color)
-    colors.add(color)
-    const stroke = name === '同一' ? node('R1').locator('.frame')
-      : page.locator('[data-link="R1"] polyline:not(.link-hit)').first()
-    await expect(stroke).toHaveCSS('stroke', color)
+    await expect(mark).toHaveCSS('color', graphInk)
   }
-  expect(colors.size).toBe(5)
+  for (const name of ['支持', '反对', '匹配', '组合']) {
+    await button(name).click()
+    const stroke = page.locator('[data-link="R1"] polyline:not(.link-hit)').first()
+    await expect(stroke).toHaveCSS('stroke', graphStroke)
+    await expect(stroke).not.toHaveCSS('stroke-dasharray', 'none')
+  }
+  await button('同一').click()
+  const frame = node('R1').locator('.frame')
+  await expect(frame).toHaveCSS('stroke', 'rgb(8, 111, 105)')
+  await expect(frame).not.toHaveCSS('stroke-dasharray', 'none')
+  await create('R1', 'I(P4,P2)')
+  await page.keyboard.press('Escape')
+  await expect(frame).toHaveCSS('stroke', graphStroke)
+  await expect(frame).toHaveCSS('stroke-dasharray', 'none')
 })
 
 test('新建预览复用正式图形，随方向和类型更新，参数不全时移除', async ({ page, workbench }) => {
