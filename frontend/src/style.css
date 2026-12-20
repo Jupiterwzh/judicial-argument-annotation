@@ -51,7 +51,7 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 .mast button:enabled:hover { background: #ffffff14; color: white }
 .user, .stage { color: #d4e1ea }
 .user .lucide { padding: 5px; width: 29px; height: 29px; background: #ffffff21; border-radius: 50% }
-.commands { background: white; border-bottom: 1px solid var(--line); padding: 0 var(--pad); min-height: 62px }
+.commands { flex: none; position: relative; background: white; border-bottom: 1px solid var(--line); padding: 0 var(--pad); min-height: 62px }
 .navigation, .editing { gap: 4px; color: #43596a }
 .navigation { font-variant-numeric: tabular-nums }
 .navigation .outline { margin-right: 6px; color: var(--ink) }
@@ -60,7 +60,7 @@ button:enabled:where(:not([aria-disabled=true])):hover { background: #edf3f5; co
 .editing .icon[aria-pressed=true] { color: var(--teal); background: var(--soft); border-color: #a2d3cb }
 .editing .icon[aria-pressed=true] .lucide { stroke-width: 2.2 }
 .remove:enabled:not([aria-disabled=true]):hover { color: #b03526; background: #fceae8 }
-.status { gap: 6px; color: var(--gray); padding-right: 6px; font-size: 13px }
+.status { flex: none; white-space: nowrap; gap: 6px; color: var(--gray); padding-right: 6px; font-size: 13px }
 .status .lucide { color: var(--teal); width: 19px; height: 19px }
 .alert { padding: 8px var(--pad); background: #fff0e9; color: #993421 }
 .alert span { max-height: 15vh; overflow: auto }
@@ -206,6 +206,12 @@ dialog::backdrop { background: #12273c70 }
   .editing .icon { width: 32px; height: 32px }
   .outline, .primary { padding: 0 9px }
 }
+@media (max-width: 900px) {
+  .commands { flex-wrap: wrap; padding-block: 6px; row-gap: 5px; min-height: auto }
+  .editing { order: 1; width: 100%; justify-content: center; gap: 6px }
+  .editing > .divider:first-child { display: none }
+  .editing .icon { width: 36px }
+}
 @media (max-width: 825px) {
   .workspace { display: flex; flex-direction: column; padding: 8px; gap: 8px }
   .reader { flex: 5 }
@@ -224,17 +230,15 @@ dialog::backdrop { background: #12273c70 }
   .mast img { width: 29px; height: 29px }
   .mast .divider, .user { display: none }
   .stage { font-size: 13px; margin-left: 6px }
-  .commands { flex-wrap: wrap; padding: 6px 10px; min-height: auto; font-size: 13px }
+  .commands { padding-inline: 10px; font-size: 13px }
   .commands .outline, .commands .primary { min-height: 31px; padding: 0 6px }
   .commands .outline svg, .commands .primary svg { display: none }
   .choices { gap: 4px; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)) }
   .choices button { min-height: 30px; padding: 2px; font-size: 12px }
   .palette-head { flex-wrap: wrap; gap: 0 }
 }
-@media (max-width: 700px) {
-  .editing { order: 1; width: 100%; justify-content: center; gap: 10px }
-  .editing .divider:first-child { display: none }
-  .editing .icon { width: 38px }
+@media (min-width: 381px) and (max-width: 825px) {
+  .navigation .outline svg.chevron { display: block }
 }
 @media (max-width: 600px) {
   .navigation .outline { margin-right: 0 }
@@ -249,12 +253,16 @@ dialog::backdrop { background: #12273c70 }
   .paper h1 { font-size: 18px }
   .annotations { grid-template-columns: minmax(0, 1fr) minmax(158px, 45%) }
 }
+@media (max-width: 440px) {
+  .editing { gap: 2px }
+  .editing .icon { width: 32px }
+}
 @media (max-width: 360px) {
   .mast { padding: 0 8px }
   .mast strong { font-size: 15px; letter-spacing: .02em }
   .mast button { padding-inline: 2px }
   .commands { padding-inline: 4px }
-  .editing { gap: 4px }
+  .editing .icon { width: 28px }
   .navigation .icon { width: 19px }
 }
 @container (max-width: 510px) {

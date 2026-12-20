@@ -30,7 +30,7 @@ const block = computed(() => {
   return w.navigationBlock
 })
 const titles = { help: '关系标注工作台使用帮助', submit: '提交标注', withdraw: '撤回提交',
-  reload: '加载最新版本', source: '裁判理由' }
+  reload: '加载最新版本' }
 const modal = ref<keyof typeof titles>()
 const excludedFromDraft = ref<string>()
 const panels = ref<HTMLElement>()
@@ -201,36 +201,31 @@ onUnmounted(() => {
     <div class="commands row">
       <DocumentNavigation v-model="choosing" :documents="w.documents" :current-id="w.doc.id"
                           :disabled-reason="w.navigationBlock" @open="w.open" />
-      <ToolButton class="case-title" :label="w.doc.title" hint="查看裁判理由" @click="modal = 'source'">
-        <BookOpen /><span>{{ w.doc.title }}</span>
-      </ToolButton>
-      <div class="relation-actions row">
-        <div class="row editing" role="group" aria-label="编辑工具">
-          <i class="divider" />
-          <ToolButton class="icon" label="撤销" shortcut="Ctrl+Z" hint="撤销上一次关系编辑"
-                      :disabled-reason="block || (!w.canUndo ? '暂无可撤销的编辑' : '')" @click="w.undo"><Undo2 /></ToolButton>
-          <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
-                      :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
-          <i class="divider" />
-          <ToolButton class="icon" label="选择" shortcut="V" hint="单击或拖空白框选，按住 Shift 增减点选或追加框选"
-                      :aria-pressed="effectiveTool === 'select'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('select')"><MousePointer2 /></ToolButton>
-          <ToolButton class="icon" label="快速新建" shortcut="R" hint="按关系方向依次点选参数，再次点击移除"
-                      :aria-pressed="effectiveTool === 'quick'" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
-          <ToolButton class="icon" label="平移" shortcut="H" hint="拖动画布或节点平移视图"
-                      :aria-pressed="effectiveTool === 'pan'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('pan')"><Hand /></ToolButton>
-          <i v-if="w.quick || showCreate || selectedRow" class="divider" />
-          <template v-if="w.quick">
-            <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
-                        :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
-                        @click="w.createSelection"><Check /></ToolButton>
-            <ToolButton class="icon" label="清空选择" shortcut="Esc" hint="重新选取参数"
-                        :disabled-reason="block || (!w.selection.length ? '尚未选择参数' : '')"
-                        @click="w.select(null)"><X /></ToolButton>
-          </template>
-          <ToolButton v-else-if="showCreate" class="icon" label="新建关系" shortcut="Enter"
-                      hint="使用选中对象建立关系" :disabled-reason="block" @click="w.createSelection"><Plus /></ToolButton>
-          <RelationTools v-if="selectedRow" :w="w" :row="selectedRow" />
-        </div>
+      <div class="row editing" role="group" aria-label="编辑工具">
+        <i class="divider" />
+        <ToolButton class="icon" label="撤销" shortcut="Ctrl+Z" hint="撤销上一次关系编辑"
+                    :disabled-reason="block || (!w.canUndo ? '暂无可撤销的编辑' : '')" @click="w.undo"><Undo2 /></ToolButton>
+        <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
+                    :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
+        <i class="divider" />
+        <ToolButton class="icon" label="选择" shortcut="V" hint="单击或拖空白框选，按住 Shift 增减点选或追加框选"
+                    :aria-pressed="effectiveTool === 'select'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('select')"><MousePointer2 /></ToolButton>
+        <ToolButton class="icon" label="快速新建" shortcut="R" hint="按关系方向依次点选参数，再次点击移除"
+                    :aria-pressed="effectiveTool === 'quick'" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
+        <ToolButton class="icon" label="平移" shortcut="H" hint="拖动画布或节点平移视图"
+                    :aria-pressed="effectiveTool === 'pan'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('pan')"><Hand /></ToolButton>
+        <i v-if="w.quick || showCreate || selectedRow" class="divider" />
+        <template v-if="w.quick">
+          <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
+                      :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
+                      @click="w.createSelection"><Check /></ToolButton>
+          <ToolButton class="icon" label="清空选择" shortcut="Esc" hint="重新选取参数"
+                      :disabled-reason="block || (!w.selection.length ? '尚未选择参数' : '')"
+                      @click="w.select(null)"><X /></ToolButton>
+        </template>
+        <ToolButton v-else-if="showCreate" class="icon" label="新建关系" shortcut="Enter"
+                    hint="使用选中对象建立关系" :disabled-reason="block" @click="w.createSelection"><Plus /></ToolButton>
+        <RelationTools v-if="selectedRow" :w="w" :row="selectedRow" />
       </div>
       <span class="row status push" role="status">
         <CloudOff v-if="w.error" /><CloudCheck v-else-if="!w.dirty && !w.operation && !w.deleting" />{{ w.status }}
@@ -305,11 +300,7 @@ onUnmounted(() => {
     <button v-if="!w.operation" class="outline" @click="w.load()">重新加载</button>
   </div>
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
-    <template v-if="modal === 'source' && w.doc">
-      <strong>{{ w.doc.title }}</strong>
-      <p class="source-text">{{ Array.from(w.doc.text).slice(w.doc.range.start,w.doc.range.end).join('') }}</p>
-    </template>
-    <template v-else-if="modal === 'help'">
+    <template v-if="modal === 'help'">
       <h3>从命题终版建立关系</h3>
       <p>本次演示使用独立的只读命题终版。选择工具（V）下，可在列表、原文或图上单击选择，按住 Shift 增减选择，拖动图中空白框选，按住 Shift 框选追加。点击空白清空。选好参数后点击加号或按 Enter 新建关系，也可以在图上拖出连线。</p>
       <p>快速新建（R）会沿用顺序合法的选择。按方向点选下一项，再次点选可移除。可继续添加成员时，点击勾号或按 Enter 打开浮窗，否则自动打开。叉号清空选择。核对类型和参数后按 Enter 确认，点击已填位置可重新选取。按 Esc 依次取消编辑、清空选择、退出快速新建。</p>
@@ -333,14 +324,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.case-title { min-width: 0; color: #43596a }
-.commands { flex: none; position: relative }
 .draft-note {
   position: absolute; z-index: 3; right: var(--pad); top: 100%; pointer-events: none;
   padding: 5px 10px; border-radius: 6px; color: #96580b; background: #fff3d9;
 }
-.relation-actions, .status { flex: none; white-space: nowrap }
-.case-title span { overflow: hidden; text-overflow: ellipsis }
 .relation-panels {
   flex: 1; min-height: 0; display: grid; border: solid transparent; border-width: var(--gap) var(--pad);
   --side-space: calc(100% - 2 * var(--gap) - 360px);
@@ -362,30 +349,13 @@ onUnmounted(() => {
   .selection { padding: 0 4px; gap: 4px; font-size: 12px }
   .selection button { padding: 0 3px }
 }
-.source-text { font-size: 17px; padding-top: 12px }
 @media (min-width: 761px) {
   .handle { display: grid }
-}
-@media (max-width: 1140px) {
-  .commands { flex-wrap: wrap; padding-block: 6px; row-gap: 5px }
-  .case-title { flex: 1 1 0; justify-content: flex-start }
-  .relation-actions { order: 1; width: 100%; gap: 4px }
-  .relation-actions .editing { width: auto; gap: 4px }
-  .relation-actions > .editing:first-child > .divider:first-child { display: none }
-}
-@media (max-width: 440px) {
-  .case-title { order: 1; flex-basis: 100% }
-  .relation-actions .editing { gap: 2px }
-  .relation-actions :deep(.icon) { width: 32px }
-}
-@media (max-width: 360px) {
-  .relation-actions :deep(.icon) { width: 28px }
 }
 @media (max-width: 760px) {
   .relation-panels { display: flex; flex-direction: column; overflow: auto; border-width: 8px; gap: 8px }
   .board { flex: none }
   .relation-graph { flex: none; height: 44dvh; min-height: 290px }
   .basis { flex: none; height: 50dvh }
-  .case-title { padding-inline: 0 }
 }
 </style>
