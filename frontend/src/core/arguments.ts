@@ -26,7 +26,7 @@ export function descendants(rows: Row[], roots: Args) {
   return ids
 }
 
-export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]) {
+export function argumentRules(labels: Label[], propositions: Item[], rows: Row[], types: RelationType[]) {
   const categories = new Map(labels.map(l => [l.code, l.individual]))
   const individual = new Map(propositions.map(p => [p.id, categories.get(p.label)]))
   const byId = new Map(rows.map(row => [row.id, row]))
@@ -37,11 +37,22 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     const owner = sites.get(site(args))
     return owner !== undefined && owner !== id
   }
-  const parents = new Map<string, Ref[]>()
+  function unchanged(row: PartialRow, type: RelationType) {
+    const original = byId.get(row.id)
+    if (original?.type !== row.type || original.args.length !== row.args.length) return false
+    return type.ordered
+      ? row.args.every((arg, i) => arg?.id === original.args[i].id)
+      : !row.args.includes(null) && sites.get(site(row.args as Ref[])) === row.id
+  }
+  type Slot = RelationType['slots'][number]
+  const parents = new Map<string, { id: string, slot: Slot }[]>()
   for (const row of rows) {
-    for (const arg of row.args) {
+    const type = types.find(t => t.code === row.type)
+    if (!type) continue
+    for (const [i, arg] of row.args.entries()) {
+      if (arg.kind !== 'R') continue
       if (!parents.has(arg.id)) parents.set(arg.id, [])
-      parents.get(arg.id)!.push({ kind: 'R', id: row.id })
+      parents.get(arg.id)!.push({ id: row.id, slot: slotAt(type, i) })
     }
   }
   const objects: Ref[] = [
@@ -49,12 +60,15 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     ...rows.map(({ id }) => ({ kind: 'R' as const, id })),
   ]
 
+  function matches(slot: Slot, p: Ref) {
+    return p.kind === 'P' && (slot.individual === null || individual.get(p.id) === slot.individual)
+  }
+
   function accepts(type: RelationType, arg: Ref, i: number) {
     const slot = slotAt(type, i)
-    const matches = (p: Ref) => p.kind === 'P' && (slot.individual === null || individual.get(p.id) === slot.individual)
-    if (arg.kind === 'P') return individual.has(arg.id) && slot.proposition && matches(arg)
+    if (arg.kind === 'P') return individual.has(arg.id) && slot.proposition && matches(slot, arg)
     const inner = byId.get(arg.id)
-    return inner && slot.relations.includes(inner.type) && (slot.individual === null || inner.args.every(matches))
+    return inner && slot.relations.includes(inner.type) && (slot.individual === null || inner.args.every(p => matches(slot, p)))
   }
 
   function placeArgs(type: RelationType, input: Args) {
@@ -96,6 +110,11 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     const args = placeArgs(type, input)
     if (!args) return
     const filled = args.filter((item): item is Ref => !!item)
+    // 引用槽只约束直接子关系的类型和成员，更外层的直接参数没有变化。
+    const references = id && parents.get(id) || []
+    if (references.some(({ slot }) => !slot.relations.includes(type.code))) return
+    const allowed = (item: Ref) => references.every(({ slot }) => slot.individual === null || matches(slot, item))
+    if (references.length && !filled.every(allowed)) return
     if (filled.length === args.length) {
       if (!occupied(filled, id)) return args
       // 显式添加成员时，已占用的集合仍可能是更大组合的真子集。
@@ -113,7 +132,7 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
       const options = pool(type, position)
       for (let i = start; i < options.length; i++) {
         const item = options[i]
-        if (excluded.has(item.id) || used.has(item.id) ||
+        if (excluded.has(item.id) || used.has(item.id) || !allowed(item) ||
             type.homogeneous && filled.length && filled[0].kind !== item.kind) continue
         used.add(item.id)
         filled.push(item)
@@ -185,5 +204,5 @@ export function argumentRules(labels: Label[], propositions: Item[], rows: Row[]
     const skip = blocked(id)
     return objects.filter(item => !skip.has(item.id))
   }
-  return { available, arrange, connection, ports, occupied }
+  return { available, arrange, connection, ports, occupied, unchanged }
 }

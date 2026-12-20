@@ -219,7 +219,8 @@ header strong { overflow-wrap: anywhere; font: 600 15px/1.45 Consolas, monospace
 .icon svg { width: 15px }
 footer { font-size: 13px; color: var(--gray); gap: 4px }
 footer .primary { min-height: 32px }
-.problem, .impact { margin-top: 5px; color: #983624; font-size: 13px }
+.problem, .impact { margin-top: 5px; color: var(--gray); font-size: 13px }
+.problem { color: #983624 }
 .problem button { display: inline-flex; text-decoration: underline }
 .impact { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px }
 .impact button { text-align: left; overflow-wrap: anywhere; white-space: normal; padding: 0 4px; min-height: 26px }

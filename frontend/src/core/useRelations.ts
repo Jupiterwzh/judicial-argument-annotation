@@ -47,7 +47,7 @@ export function useRelations() {
   const labels = computed(() => doc.value?.labels ?? [])
   const items = computed(() => describe(doc.value?.items ?? [], labels.value))
   const propositions = computed(() => items.value.filter(p => p.number !== null))
-  const rules = computed(() => argumentRules(labels.value, propositions.value, table.value.rows))
+  const rules = computed(() => argumentRules(labels.value, propositions.value, table.value.rows, doc.value?.types ?? []))
   const type = computed(() => doc.value?.types.find(t => t.code === edit.value?.partial.type))
   const applicable = (args: PartialRow['args'], id?: string, extend = false) =>
     doc.value?.types.filter(t => rules.value.arrange(t, args, id, extend)) ?? []
@@ -247,7 +247,8 @@ export function useRelations() {
     const origin = instance
     const token = revision
     const { id, args } = partial
-    const ready = action === 'delete' || args.every(Boolean)
+    const ready = action === 'delete' || args.every(Boolean) &&
+      (action !== 'replace' || !rules.value.unchanged(partial, type.value!))
     checking.value = true
 
     async function run<T>(request: Promise<T>, accept: (result: T) => void) {

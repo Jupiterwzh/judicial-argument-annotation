@@ -291,6 +291,52 @@ it('修改时保留原关系自身的位置，排除与其他关系同址的替�
   expect(w.edit?.partial.args).toEqual([a, b])
 })
 
+it('修改组合须满足每个引用槽，缺位时也只允许能补全的类型和成员', async () => {
+  const doc = sharedCopy()
+  doc.types[1].max = null
+  const group = { ...inner, args: [a, c] }
+  const support = { id: 'R3', type: 'reason', args: [joint, a] }
+  const { w } = await setup({ ...doc, rows: [group, outer, support] })
+  expect(w.canAppend(group)).toBe(false)
+  w.start('replace', [], group)
+  expect(w.alternatives.map(t => t.code)).toEqual(['X'])
+  w.changeType('same')
+  expect(w.type?.code).toBe('X')
+  w.setArgs([a, null])
+  expect(w.alternatives.map(t => t.code)).toEqual(['X'])
+  expect(w.choices).toEqual([c])
+  w.pick(b)
+  expect(w.edit?.partial.args).toEqual([a, null])
+})
+
+it('未修改和恢复无序成员时不预览，合法换型仍预览上层影响', async () => {
+  const doc = sharedCopy()
+  const { w, fetch } = await setup({ ...doc, rows: [inner, { ...outer, type: 'reason' }] })
+  const previews = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('preview'))
+  w.start('replace', [], inner)
+  await tick()
+  expect(previews()).toHaveLength(0)
+  expect(w.alternatives.map(t => t.code)).toEqual(['X', 'Y'])
+  w.changeType('Y')
+  await tick()
+  expect(previews()).toHaveLength(1)
+  w.changeType('X')
+  w.setArgs([b, a])
+  await tick()
+  expect(previews()).toHaveLength(1)
+  expect(w.preview).toBeUndefined()
+  w.apply()
+  expect(w.dirty).toBe(false)
+})
+
+it('有向关系调换方向仍触发修改预览', async () => {
+  const row = { ...inner, type: 'reason' }
+  const { w, fetch } = await setup({ ...sharedCopy(), rows: [row] })
+  w.start('replace', [], row)
+  w.setArgs([b, a])
+  expect(fetch.mock.calls.at(-1)![0]).toMatch(/preview$/)
+})
+
 it('推断外层目标位置，排除混合成员与含一般判断的组合，替换时拒绝重复项', async () => {
   const { w } = await setup(matchingCopy())
   const target: Ref = { kind: 'R', id: outer.id }
