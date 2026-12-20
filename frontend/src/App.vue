@@ -8,6 +8,7 @@ import { rememberedDocument, rememberDocument } from './documentSession'
 import Annotations from './Annotations.vue'
 import Reader from './Reader.vue'
 import Modal from './Modal.vue'
+import WorkbenchHelp from './WorkbenchHelp.vue'
 import ToolButton from './ToolButton.vue'
 import StageNav from './StageNav.vue'
 
@@ -257,20 +258,7 @@ onUnmounted(() => {
   </div>
 
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
-    <template v-if="modal === 'help'">
-      <h3>划选和定位</h3>
-      <p>在裁判理由中拖动鼠标，松开后新增一条标注。勾选“显示全文”可查看上下文，灰色文字不在可标注范围内。划选越界或与已有片段重叠时，选区会变红。</p>
-      <p>点击高亮片段或列表条目可在两侧定位。点击空白处或按 Esc 取消选中。</p>
-      <h3>查看和选择标签</h3>
-      <p>悬停在标签上或用 Tab 聚焦可查看说明。未选中片段时，点击标签也能查看说明，按 Esc 关闭。</p>
-      <p>选中片段后，点击标签即可标注。若出现必选子类型，请继续选择。改选上一级会清除原有的下级选择。</p>
-      <h3>修改片段和范围</h3>
-      <p>拖动选中片段的左边缘或右边缘修改起止位置。点击剪刀后，在片段内的字符之间点击，可连续拆分并保留标签。按 Esc 退出拆分模式。</p>
-      <p>按 Delete 删除选中的片段。用 Ctrl+Z 撤销，Ctrl+Y 重做。</p>
-      <p>点击“调整裁判理由范围”，拖动起点或终点。范围必须覆盖所有标注。“还原”恢复进入调整时的范围，“应用范围”确认改动。</p>
-      <h3>保存和提交</h3>
-      <p>有改动时每 30 秒自动保存草稿，也可按 Ctrl+S 立即保存。点击列表上方的待补全数量逐条核对。确认没有漏标后提交，提交后只读，允许撤回时可撤回再修改。</p>
-    </template>
+    <WorkbenchHelp v-if="modal === 'help'" />
     <p v-else-if="modal === 'submit'">确认提交《{{ w.doc?.title }}》的 {{ w.items.length }} 条标注？提交后内容只读，阶段结束后无法撤回。</p>
     <p v-else-if="modal === 'withdraw'">撤回后可继续编辑。修改完成后请重新提交。</p>
     <p v-else>将丢弃本页尚未保存的修改，并载入服务器上的最新内容。此操作无法撤销。</p>

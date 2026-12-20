@@ -12,6 +12,7 @@ import RelationBasis from './RelationBasis.vue'
 import RelationLedger from './RelationLedger.vue'
 import RelationTools from './RelationTools.vue'
 import Modal from './Modal.vue'
+import WorkbenchHelp from './WorkbenchHelp.vue'
 import RelationEditor from './RelationEditor.vue'
 import RelationGraph from './graph/RelationGraph.vue'
 import StageNav from './StageNav.vue'
@@ -300,19 +301,7 @@ onUnmounted(() => {
     <button v-if="!w.operation" class="outline" @click="w.load()">重新加载</button>
   </div>
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
-    <template v-if="modal === 'help'">
-      <h3>从命题终版建立关系</h3>
-      <p>本次演示使用独立的只读命题终版。选择工具（V）下，可在列表、原文或图上单击选择，按住 Shift 增减选择，拖动图中空白框选，按住 Shift 框选追加。点击空白清空。选好参数后点击加号或按 Enter 新建关系，也可以在图上拖出连线。</p>
-      <p>快速新建（R）会沿用顺序合法的选择。按方向点选下一项，再次点选可移除。可继续添加成员时，点击勾号或按 Enter 打开浮窗，否则自动打开。叉号清空选择。核对类型和参数后按 Enter 确认，点击已填位置可重新选取。按 Esc 依次取消编辑、清空选择、退出快速新建。</p>
-      <p>拖动已选节点可以整体移动选中内容。使用平移工具（H）拖动视图。也可右键拖动，或按住空格左键拖动，暂时平移视图。</p>
-      <p>合框时从具体命题编号拖出，或拖到相应编号。一个符号代表多条可引用的关系时，在浮窗中选定要引用的关系。</p>
-      <p>选中一条关系后，可在顶部工具栏添加成员、修改或删除。建立外层关系时，将已有关系整体选作参数。按 Delete 或点击关系列表的垃圾桶也可删除。删除不影响其他关系时立即生效，有影响时会弹窗请你确认。按 Esc 取消当前编辑，Ctrl+Z 撤销，Ctrl+Y 重做。</p>
-      <h3>关系类型</h3>
-      <p v-for="t in w.doc?.types" :key="t.code"><strong>{{ t.code }} {{ t.name }}</strong>　{{ t.description }}</p>
-      <h3>保存和提交</h3>
-      <p>已确认的关系有改动时，每 30 秒自动保存，也可按 Ctrl+S 保存。请先确认或取消正在编辑的关系，再提交。阶段结束后不能撤回。</p>
-      <p v-if="w.doc">指南 {{ w.doc.guideVersion }}　标签体系 {{ w.doc.labelVersion }}</p>
-    </template>
+    <WorkbenchHelp v-if="modal === 'help'" relations />
     <p v-else-if="modal === 'submit'">确认提交《{{ w.doc?.title }}》的关系标注？{{ w.table.rows.length ? '共 ' + w.table.rows.length + ' 条关系。' : '本次结果不含关系。' }}提交后内容只读，阶段结束后无法撤回。</p>
     <p v-else-if="modal === 'withdraw'">撤回后可继续编辑。修改完成后请重新提交。</p>
     <p v-else>将丢弃本页尚未保存的修改，并载入服务器上的最新内容。此操作无法撤销。</p>
