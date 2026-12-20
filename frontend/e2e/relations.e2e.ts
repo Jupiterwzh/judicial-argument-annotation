@@ -128,6 +128,44 @@ test('选择工具单击替换、Shift 增减，允许逆序匹配并按选择�
   await create('R1', 'M(P4,P2)')
 })
 
+test('快速新建悬停可选命题和关系时沿用选择工具反馈，移开即恢复', async ({ page, workbench }) => {
+  const { button, part, entry, begin, create } = workbench
+  await begin('P4', 'P5')
+  await create('R1', 'S(P4,P5)')
+  await page.keyboard.press('Escape')
+  const face = part('P6').locator('.face')
+  const hit = part('R1').locator(':scope > circle.hit')
+  const preview = page.locator('.graph-preview')
+  const blank = () => page.locator('.drawing svg').hover({ position: { x: 5, y: 5 } })
+  await blank()
+  const normalP = await face.evaluate(el => getComputedStyle(el).fill)
+  const normalR = await hit.evaluate(el => getComputedStyle(el).fill)
+  await part('P6').hover()
+  const hoverP = await face.evaluate(el => getComputedStyle(el).fill)
+  await part('R1').hover()
+  const hoverR = await hit.evaluate(el => getComputedStyle(el).fill)
+  expect(hoverP).not.toBe(normalP)
+  expect(hoverR).not.toBe(normalR)
+
+  await button('快速新建').click()
+  await part('R1').hover()
+  await expect(part('R1')).toHaveCSS('opacity', /^0\./)
+  await expect(hit).toHaveCSS('fill', normalR)
+  await expect(preview).toHaveCount(0)
+  await part('P6').hover()
+  await expect(face).toHaveCSS('fill', hoverP)
+  await expect(preview).toContainText('P6')
+  await blank()
+  await expect(face).toHaveCSS('fill', normalP)
+  await entry('P6').click()
+  await part('R1').hover()
+  await expect(hit).toHaveCSS('fill', hoverR)
+  await expect(preview).toContainText('S(P4,P5)')
+  await blank()
+  await expect(hit).toHaveCSS('fill', normalR)
+  await expect(preview).toHaveCount(0)
+})
+
 test('快速新建继承选择、按序限定类型，支持增减多元成员和分层取消', async ({ page, workbench }) => {
   const { button, part, entry, editor, create } = workbench
   const confirm = button('确认选择')
@@ -452,7 +490,7 @@ test('拖线到空白时仅灰显不可选终点，合框分别排除同址命�
   const box = (await part('P13').boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await expect(part('P13').locator('.role')).toHaveText('终点')
-  await expect(face).toHaveCSS('fill', normal)
+  await expect(face).not.toHaveCSS('fill', normal)
   await expect(part('P4')).toHaveClass(/candidate/)
   await expect(part('P13').locator('[data-port]')).toHaveCSS('opacity', '0')
   await page.mouse.up()

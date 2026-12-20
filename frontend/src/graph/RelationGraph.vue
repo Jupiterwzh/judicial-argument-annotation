@@ -99,22 +99,29 @@ const inspecting = computed(() => {
     : hovered.value ?? focused.value
   if (!item) return
   if ('row' in item) {
+    if (props.candidates && !available.value.has(item.row)) return
     return { id: undefined, refs: [{ kind: 'R', id: item.row } as Ref], above: item.above }
   }
-  return { id: item.id, refs: item.refs, above: item.node.y * scale.value + pan.value.y > height.value / 2 }
+  const refs = selectableRefs(item)
+  if (!refs.length) return
+  return { id: item.id, refs, above: item.node.y * scale.value + pan.value.y > height.value / 2 }
 })
 const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
   const row = kind === 'R' && props.rows.find(r => r.id === id)
   return { id, detail: row && reading(row, props.rows, props.types) }
 }))
 const related = computed(() => {
-  if (dropTargets.value || props.candidates) return new Set<string>()
+  if (dropTargets.value || (props.candidates && !inspecting.value)) return new Set<string>()
   const roots = inspecting.value?.refs ?? props.arguments ?? props.selection
   const ids = new Set(roots.map(item => item?.id))
   const direct = props.rows.filter(row => row.args.some(arg => ids.has(arg.id)))
-  return descendants(props.rows, [...roots, ...direct.map((row): Ref => ({ kind: 'R', id: row.id }))])
+  const all = descendants(props.rows, [...roots, ...direct.map((row): Ref => ({ kind: 'R', id: row.id }))])
+  return props.candidates ? new Set([...all].filter(id => available.value.has(id))) : all
 })
 const available = computed(() => new Set(props.candidates?.map(arg => arg.id)))
+function selectableRefs(part: GraphTarget) {
+  return props.candidates ? part.refs.filter(r => available.value.has(r.id)) : part.refs
+}
 function selectable(part: GraphTarget) {
   return !props.candidates || part.refs.some(r => available.value.has(r.id))
 }
@@ -150,7 +157,7 @@ function pick(source: GraphTarget, anchor: Point, other?: GraphTarget, shift = f
     const to = other.refs.length > 1 ? other.refs : undefined
     return emit('connect', source.refs[0], other.refs[0], anchor, from || to ? { from, to } : undefined)
   }
-  const refs = props.candidates ? source.refs.filter(r => available.value.has(r.id)) : source.refs
+  const refs = selectableRefs(source)
   if (refs.length === 1) return emit('select', refs[0], anchor, shift)
   if (!refs.length) return
   choices.value = { refs, anchor, shift }
@@ -335,19 +342,18 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .cross { stroke: currentColor; stroke-width: 2 }
 .related { stroke: var(--teal); color: var(--teal) }
 .candidate { cursor: pointer }
-svg:not(.connecting, .guiding) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .marked {
+svg:not(.connecting) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .target, .marked {
   color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
 }
-svg:not(.connecting, .guiding) [data-ref][role]:hover > .face, [data-ref]:is(:focus-visible, .active) > .face { fill: var(--soft) }
-svg:not(.connecting, .guiding) [data-ref][role]:hover > circle.hit, [data-ref]:is(:focus-visible, .active) > circle.hit { fill: #53bcaa4a }
+svg:not(.connecting) [data-ref][role]:hover > .face, [data-ref]:is(:focus-visible, .active, .target) > .face { fill: var(--soft) }
+svg:not(.connecting) [data-ref][role]:hover > circle.hit, [data-ref]:is(:focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
 [data-ref].marked > .face, [data-ref].marked > circle.hit { fill: var(--tint); stroke: var(--tag) }
 .frame, .slash { pointer-events: none }
 .slash { fill: #52697d }
 .merged [data-ref] { color: var(--ink) }
 .merged [data-ref]:not(.active) > .face { stroke-width: 1.6 }
-.merged [data-ref]:not([role]:hover, :focus-visible, .active, .marked) .face,
-:is(.guiding, .connecting) .merged [data-ref]:not(:focus-visible, .active, .marked) .face { stroke: none }
-svg:not(.connecting, .guiding) .merged [data-ref][role]:hover, .merged [data-ref]:is(:focus-visible, .active) { color: var(--teal) }
+.merged [data-ref]:not([role]:hover, :focus-visible, .active, .marked, .target) .face { stroke: none }
+svg:not(.connecting) .merged [data-ref][role]:hover, .merged [data-ref]:is(:focus-visible, .active, .target) { color: var(--teal) }
 .merged [data-ref].marked { color: var(--tag) }
 .role { pointer-events: none; fill: var(--tag); stroke: none }
 .role text { fill: white; font-size: 12px }
