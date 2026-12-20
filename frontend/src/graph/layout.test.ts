@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { layout, type GraphInput } from './layout'
+import { previewLayout } from './placement'
 import { marqueeSelection, nodeTargets, portOffsets } from './geometry'
 import type { Row } from '../core/relations'
 
@@ -21,6 +22,34 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('预览复用正式投影，不改动正式坐标和手工位置，嵌套外层随内层重新连接', () => {
+    const diagram = layout(input(6, 'J P1 P2', 'M R1 P3', 'S R2 P4'))
+    const pins = new Map([['P6', { x: 182, y: 65 }]])
+    const snapshot = structuredClone({ diagram, pins })
+    const draft = input(6, 'J P1 P2', 'M P5 P3', 'S R2 P4')
+    const view = previewLayout(draft, { diagram, pins })
+    expect(view.links.map(({ bends: _, ...link }) => link))
+      .toEqual(layout(draft).links.map(({ bends: _, ...link }) => link))
+    expect(view.nodes.find(node => node.id === 'R2')?.shape).toBe('plus')
+    for (const { id, x, y } of diagram.nodes) {
+      expect(view.nodes.find(node => node.id === id)).toMatchObject(pins.get(id) ?? { x, y })
+    }
+    expect({ diagram, pins }).toEqual(snapshot)
+  })
+
+  it('预览合框和拆框只调整受影响图元，新关系符号避开命题', () => {
+    const diagram = layout(input(6))
+    const pins = new Map()
+    const merged = previewLayout(input(6, 'I P1 P2'), { diagram, pins })
+    expect(merged.nodes.find(n => n.id === 'P1')?.label).toBe('P1/P2')
+    const split = previewLayout(input(6, 'S P2 P1'), { diagram: { ...merged, groups: [] }, pins })
+    expect(split.nodes).toHaveLength(7)
+    for (const a of split.nodes) for (const b of split.nodes) {
+      if (a !== b) expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 ||
+        Math.abs(a.y - b.y) >= (a.height + b.height) / 2).toBe(true)
+    }
+  })
+
   it('框选命中普通命题边缘、区分合框热区，反向框选并集保留原顺序', () => {
     const { nodes } = layout(input(3, 'I P2 P3'))
     const [single, pair] = nodes.map(node => nodeTargets(node, { x: 0, y: 0 }))

@@ -1,5 +1,6 @@
 import { bounds } from './geometry'
-import type { Diagram, GraphNode, Link, Point } from './layout'
+import { project } from './projection'
+import type { Diagram, GraphInput, GraphNode, Link, Point } from './layout'
 
 interface Rect extends Point { width: number, height: number }
 export interface Block {
@@ -49,14 +50,14 @@ function intersects(a: Rect, b: Rect, padding = gap) {
 }
 
 // 沿两个坐标轴分别寻找最近的空位。每个区间都是一个障碍物投影到中心坐标的禁区。
-function nearest(rect: Rect, obstacles: Rect[], frame: Rect, vacancies: Point[] = []) {
+function nearest(rect: Rect, obstacles: Rect[], frame: Rect, vacancies: Point[] = [], padding = gap) {
   function options(axis: 'x' | 'y', size: 'width' | 'height') {
     const cross = axis === 'x' ? 'y' : 'x'
     const breadth = size === 'width' ? 'height' : 'width'
     const intervals = obstacles
-      .filter(b => Math.abs(b[cross] - rect[cross]) < (b[breadth] + rect[breadth]) / 2 + gap)
+      .filter(b => Math.abs(b[cross] - rect[cross]) < (b[breadth] + rect[breadth]) / 2 + padding)
       .map(b => {
-        const extent = (b[size] + rect[size]) / 2 + gap
+        const extent = (b[size] + rect[size]) / 2 + padding
         return { min: b[axis] - extent, max: b[axis] + extent }
       }).sort((a, b) => a.min - b.min)
     let before = rect[axis], after = rect[axis]
@@ -69,10 +70,10 @@ function nearest(rect: Rect, obstacles: Rect[], frame: Rect, vacancies: Point[] 
     const dy = Math.max(0, Math.abs(b.y - frame.y) + (b.height - frame.height) / 2)
     return Math.hypot(rect.x - b.x, rect.y - b.y) + 3 * (dx + dy)
   }
-  if (!obstacles.some(b => intersects(rect, b))) return rect
+  if (!obstacles.some(b => intersects(rect, b, padding))) return rect
   const free = vacancies.map(({ x, y }) => ({ ...rect, x, y }))
   const choices = [...options('x', 'width'), ...options('y', 'height'), ...free]
-  return choices.sort((a, b) => score(a) - score(b)).find(p => !obstacles.some(b => intersects(p, b)))!
+  return choices.sort((a, b) => score(a) - score(b)).find(p => !obstacles.some(b => intersects(p, b, padding)))!
 }
 
 export function incremental({ diagram, pins }: Previous) {
@@ -157,4 +158,43 @@ export function incremental({ diagram, pins }: Previous) {
     }
   }
   return { reuse, place }
+}
+
+/** 仅投影已通过校验的草稿。坐标来自正式图，合框、拆框和新增符号的临时位置不写入布局历史。 */
+export function previewLayout(input: GraphInput, { diagram, pins }: Previous) {
+  const { nodes, links } = project(input)
+  const previous = new Map<string, GraphNode>()
+  for (const node of diagram.nodes) {
+    const placed = { ...node, ...pins.get(node.id) }
+    for (const item of node.refs) previous.set(item.id, placed)
+  }
+  const occupied: GraphNode[] = []
+  const pending: GraphNode[] = []
+  for (const node of nodes.values()) {
+    const old = previous.get(node.id)
+    if (old?.id === node.id && old.width === node.width) {
+      node.x = old.x
+      node.y = old.y
+      occupied.push(node)
+    } else pending.push(node)
+  }
+
+  const frame = bounds(diagram.nodes, [])
+  for (const node of pending) {
+    const old = previous.get(node.id)
+    const neighbours = links.filter(l => l.from === node.id || l.to === node.id)
+      .map(l => nodes.get(l.from === node.id ? l.to : l.from)!)
+    const points = old ? [old] : neighbours.length ? neighbours : [frame]
+    node.x = points.reduce((sum, p) => sum + p.x, 0) / points.length
+    node.y = points.reduce((sum, p) => sum + p.y, 0) / points.length
+    Object.assign(node, nearest(node, occupied, frame, [], 4))
+    occupied.push(node)
+  }
+  const key = (link: Link) => [link.row, link.from, link.to].join(',')
+  const bends = new Map(diagram.links.map(l => [key(l), l.bends]))
+  const changed = new Set(pending.map(node => node.id))
+  for (const link of links) {
+    if (!changed.has(link.from) && !changed.has(link.to)) link.bends = bends.get(key(link)) ?? []
+  }
+  return { nodes: [...nodes.values()], links }
 }
