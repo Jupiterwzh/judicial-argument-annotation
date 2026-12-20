@@ -22,7 +22,9 @@ export interface RelationType {
   homogeneous?: boolean
   reading: 'support' | 'attack' | 'joint' | 'match' | 'identity' | 'generic'
   template?: string | null
-  symbol: 'support' | 'attack' | 'joint' | 'match' | 'identity'
+  symbol: 'support' | 'attack' | 'joint' | 'match' | 'identity' | 'directed' | 'group'
+  color?: string | null
+  dashed?: boolean | null
   slots: {
     name: string
     proposition: boolean

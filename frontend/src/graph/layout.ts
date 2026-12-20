@@ -14,7 +14,7 @@ export interface Point { x: number, y: number }
 export interface GraphNode extends Point {
   id: string
   refs: Ref[]
-  shape: 'box' | 'plus' | 'solid' | 'hollow'
+  shape: 'box' | 'plus' | 'solid' | 'hollow' | 'tag'
   label: string
   width: number
   height: number

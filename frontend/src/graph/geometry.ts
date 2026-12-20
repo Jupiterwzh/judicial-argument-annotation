@@ -6,6 +6,10 @@ export function boxWidth(ids: string[]) {
   return ids.length * Math.max(ids.length === 1 ? 60 : 46, longest * 10 + 20)
 }
 
+function rectangular(node: GraphNode) {
+  return node.shape === 'box' || node.shape === 'tag'
+}
+
 export interface GraphTarget {
   node: GraphNode
   id: string
@@ -39,7 +43,7 @@ export function marqueeSelection(parts: Iterable<GraphTarget>, start: Point, end
     const cx = node.x + offset
     const dx = Math.max(x - cx, 0, cx - x - width)
     const dy = Math.max(y - node.y, 0, node.y - y - height)
-    const intersects = node.shape === 'box'
+    const intersects = rectangular(node)
       ? dx <= partWidth / 2 && dy <= node.height / 2
       : Math.hypot(dx, dy) <= node.width / 2
     if (intersects) for (const item of refs) items.set(item.id, item)
@@ -57,7 +61,7 @@ export function bounds(nodes: GraphNode[], bends: Point[]) {
 
 function boundary(node: GraphNode, toward: Point) {
   const x = toward.x - node.x, y = toward.y - node.y
-  const factor = node.shape === 'box'
+  const factor = rectangular(node)
     ? Math.max(Math.abs(x) / node.width, Math.abs(y) / node.height) * 2
     : Math.hypot(x, y) * 2 / node.width
   return factor ? { x: node.x + x / factor, y: node.y + y / factor } : node
@@ -83,7 +87,7 @@ export function portOffsets(nodes: GraphNode[], links: Link[]) {
     let best = { x: radius, y: 0 }
     if (!points.length) return best
     let clearance = -1
-    for (const step of node.shape === 'box' ? [0, 4] : [0, 1, -1, 2, -2, 3, -3, 4]) {
+    for (const step of rectangular(node) ? [0, 4] : [0, 1, -1, 2, -2, 3, -3, 4]) {
       const angle = step * Math.PI / 4
       const x = radius * Math.cos(angle), y = radius * Math.sin(angle)
       let distance = radius

@@ -6,8 +6,9 @@ import type { Item } from '../core/annotations'
 import { expression, reading, type Ref, type RelationType, type Row } from '../core/relations'
 import { descendants, type EndpointOptions } from '../core/arguments'
 import type { GraphTarget } from './geometry'
-import type { Point } from './layout'
+import type { GraphNode, Point } from './layout'
 import { previewLayout } from './placement'
+import { legend } from './projection'
 import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
 
@@ -34,8 +35,9 @@ const emit = defineEmits<{
   panOverride: [active: boolean]
   selectMany: [items: Ref[]]
 }>()
-const legend = { support: '●→', attack: '○→', joint: '─⊕─', match: '⊕→', identity: 'P/P' }
 const arrow = useId()
+const colors = computed(() => new Set(['', ...props.types.map(t => t.color ?? '')]))
+const marker = (color = '') => arrow + color.slice(1)
 const tooltip = useId()
 const drawing = useTemplateRef<HTMLElement>('drawing')
 const { diagram, progress, error, retry, pins, reset: rebuild } = useDiagram(() => drawing.value ? {
@@ -83,6 +85,17 @@ const origin = computed(() => {
 })
 
 const renderedRows = computed(() => props.draft?.rows ?? props.rows)
+const decorations = computed(() => {
+  const styles = new Map(props.types.map(type => [type.code, {
+    style: { '--relation-color': type.color ?? undefined, '--relation-dash': type.dashed ? '7 4' : undefined },
+    arrow: 'url(#' + marker(type.color ?? '') + ')',
+  }]))
+  return new Map(renderedRows.value.map(row => [row.id, styles.get(row.type)]))
+})
+function nodeStyle(node: GraphNode) {
+  const id = node.shape === 'box' ? node.refs.find(r => r.kind === 'R')?.id : node.id
+  return id ? decorations.value.get(id)?.style : undefined
+}
 const descriptions = computed(() => {
   const items = new Map(props.propositions.map(p => [p.id, [p.label, p.text].join('　')]))
   const names = new Map(props.types.map(t => [t.code, t.name]))
@@ -236,21 +249,23 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
            @contextmenu.prevent @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>
-          <marker :id="arrow" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse"
+          <marker v-for="color in colors" :key="color" :id="marker(color)" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse"
                   refX="9" refY="5" orient="auto">
-            <path d="M0 0 L10 5 L0 10 L2 5 Z" fill="var(--ink)" />
+            <path d="M0 0 L10 5 L0 10 L2 5 Z" :fill="color || 'var(--ink)'" />
           </marker>
         </defs>
         <g v-if="!error" :transform="`translate(${pan.x} ${pan.y}) scale(${scale})`">
           <g v-for="(link, i) in links" :key="i" :data-link="link.row" :data-preview="link.row === draft?.id || undefined"
+             :style="decorations.get(link.row)?.style"
              @pointermove="hoverLink(link.row, $event)" @pointerleave="hovered = undefined">
             <polyline :points="link.points" :class="{ active: link.row !== draft?.id && related.has(link.row) }"
-                      :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
+                      :marker-end="link.arrow ? decorations.get(link.row)?.arrow : undefined" />
             <polyline :points="link.points" class="link-hit" vector-effect="non-scaling-stroke" />
           </g>
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
+             :style="nodeStyle(node)"
              :data-preview="node.refs.some(r => r.id === draft?.id) || undefined"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
              :class="{ active: !dropTargets && node.refs.some(r => selectedIds.has(r.id)), merged: parts.length > 1,
@@ -274,6 +289,11 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
                       :width="part.width - 12" :height="node.height - 8" rx="4" />
                 <text v-if="index" class="slash" :x="-part.width / 2" text-anchor="middle" dy=".34em">/</text>
                 <text text-anchor="middle" dy=".34em">{{ part.id }}</text>
+              </template>
+              <template v-else-if="node.shape === 'tag'">
+                <rect class="face tag" :x="-node.width / 2" :y="-node.height / 2"
+                      :width="node.width" :height="node.height" rx="8" />
+                <text class="code" text-anchor="middle" dy=".34em">{{ node.label }}</text>
               </template>
               <template v-else>
                 <circle class="hit" r="17" />
@@ -311,7 +331,7 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
     </div>
     <footer class="legend row" aria-label="图例">
       <span v-for="type in types" :key="type.code" :title="type.description">
-        <b>{{ legend[type.symbol] }}</b>{{ type.name }}
+        <b :style="{ color: type.color ?? undefined }" :class="{ dashed: type.dashed }">{{ legend(type) }}</b>{{ type.name }}
       </span>
     </footer>
     <div v-if="choices" ref="menu" popover="auto" class="relation-choices" role="group" aria-label="选择关系"
@@ -348,10 +368,12 @@ svg.dragging, svg.dragging [data-ref] { cursor: grabbing }
 .marquee { stroke: var(--teal); fill: var(--teal); fill-opacity: .12; stroke-width: 1.5; pointer-events: none }
 svg.boxing, svg.boxing [data-ref] { cursor: crosshair }
 svg.connecting, [data-port] { cursor: crosshair }
-[data-node] { stroke: #52697d; color: var(--ink); fill: white; stroke-width: 1.6 }
-polyline { stroke: #52697d; stroke-width: 1.8; fill: none; stroke-linejoin: round }
+[data-node] { stroke: var(--relation-color, #52697d); color: var(--relation-color, var(--ink)); fill: white; stroke-width: 1.6 }
+polyline { stroke: var(--relation-color, #52697d); stroke-width: 1.8; fill: none; stroke-linejoin: round }
+polyline:not(.link-hit), .tag, .frame, .solid, .hollow, .plus { stroke-dasharray: var(--relation-dash, none) }
+.code { font-size: 13px }
 [data-preview][data-link], [data-node].inert { pointer-events: none; opacity: .65 }
-[data-preview] > polyline, [data-preview] > .frame, [data-preview] circle:not(.hit) { stroke-dasharray: 5 3 }
+[data-preview] > polyline, [data-preview] > .frame, [data-preview] .tag, [data-preview] circle:not(.hit) { stroke-dasharray: 5 3 }
 [data-preview] > .frame { opacity: .7 }
 .link-hit { stroke: transparent; stroke-width: 10 }
 text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
@@ -361,7 +383,7 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .related { stroke: var(--teal); color: var(--teal) }
 .candidate { cursor: pointer }
 svg:not(.connecting, .panning) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .target, .marked {
-  color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
+  color: var(--teal); stroke: var(--relation-color, var(--teal)); stroke-width: 2.6;
 }
 svg:not(.connecting, .panning) [data-ref][role]:hover > .face, [data-ref]:is(:focus-visible, .active, .target) > .face { fill: var(--soft) }
 svg:not(.connecting, .panning) [data-ref][role]:hover > circle.hit, [data-ref]:is(:focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
@@ -420,9 +442,10 @@ line { stroke: var(--teal); stroke-width: 2; stroke-dasharray: 6 4; pointer-even
 }
 .relation-choices button { width: 100%; justify-content: start; text-align: left; white-space: normal; overflow-wrap: anywhere }
 .relation-choices b { color: var(--teal); flex: none }
-.legend { justify-content: center; gap: 2px 16px; padding: 9px 8px }
+.legend { justify-content: center; gap: 2px 16px; padding: 9px 8px; max-height: 24%; overflow: auto; overflow-wrap: anywhere }
 .legend span { display: flex; align-items: center; gap: 4px }
 .legend b { color: var(--ink); font-weight: 600 }
+.legend b.dashed { border-bottom: 1px dashed }
 @container (max-width: 580px) {
   .pane-head { position: relative }
   .available {

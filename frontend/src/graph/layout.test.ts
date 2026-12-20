@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { layout, type GraphInput } from './layout'
 import { previewLayout } from './placement'
-import { marqueeSelection, nodeTargets, portOffsets } from './geometry'
+import { marqueeSelection, nodeTargets, portOffsets, route } from './geometry'
+import { legend } from './projection'
 import type { Row } from '../core/relations'
 
 const types: GraphInput['types'] = [
@@ -22,6 +23,36 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('通用有向边和多元节点均以类型代号区分，预览与正式图共用方向和嵌套锚点', () => {
+    const data = input(5, 'EX R2 P5', '集合 R3 P3 P4', 'REF P1 P2')
+    data.types = [
+      { code: 'EX', symbol: 'directed' },
+      { code: '集合', symbol: 'group' },
+      { code: 'REF', symbol: 'directed' },
+    ]
+    expect(data.types.map(legend)).toEqual(['EX→', '─集合─', 'REF→'])
+    const previous = { diagram: layout(input(5)), pins: new Map() }
+    for (const graph of [previewLayout(data, previous), layout(data)]) {
+      expect(graph.nodes.filter(n => n.shape === 'tag').map(n => n.label)).toEqual(['EX', '集合', 'REF'])
+      expect(graph.links.map(l => l.from + (l.arrow ? '→' : '—') + l.to)).toEqual([
+        'R2—R1', 'R1→P5', 'R3—R2', 'P3—R2', 'P4—R2', 'P1—R3', 'R3→P2',
+      ])
+    }
+  })
+
+  it('通用关系标签按矩形边缘连线和框选，保留关系热区', () => {
+    const data = input(2, 'REFERENCE P1 P2')
+    data.types = [{ code: 'REFERENCE', symbol: 'directed' }]
+    const { nodes, links } = layout(data)
+    const node = nodes.find(n => n.id === 'R1')!
+    const parts = nodeTargets(node, portOffsets(nodes, links).get(node.id)!)
+    const edge = { x: node.x, y: node.y - node.height / 2 }
+    expect(marqueeSelection(parts, edge, edge, []).selection).toEqual([{ kind: 'R', id: 'R1' }])
+    const outside = { x: edge.x, y: edge.y - 1 }
+    expect(marqueeSelection(parts, outside, outside, []).selection).toEqual([])
+    expect(route(node, { ...node, y: node.y - 100 }, []).split(' ')[0]).toBe(edge.x + ',' + edge.y)
+  })
+
   it('预览复用正式投影，不改动正式坐标和手工位置，嵌套外层随内层重新连接', () => {
     const diagram = layout(input(6, 'J P1 P2', 'M R1 P3', 'S R2 P4'))
     const pins = new Map([['P6', { x: 182, y: 65 }]])
