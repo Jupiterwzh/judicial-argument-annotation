@@ -6,9 +6,9 @@ import type { Item } from '../core/annotations'
 import { expression, reading, type Ref, type RelationType, type Row } from '../core/relations'
 import { descendants, type EndpointOptions } from '../core/arguments'
 import type { GraphTarget } from './geometry'
-import type { GraphNode, Point } from './layout'
+import type { Point } from './layout'
 import { previewLayout } from './placement'
-import { legend, relationColor } from './projection'
+import { legend } from './projection'
 import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
 
@@ -36,15 +36,6 @@ const emit = defineEmits<{
   selectMany: [items: Ref[]]
 }>()
 const arrow = useId()
-const styles = computed(() => new Map(props.types.map((type, index) => {
-  const color = relationColor(type)
-  const marker = arrow + '-' + index
-  return [type.code, { color, marker, style: { '--relation-color': color } }]
-})))
-const markers = computed(() => [
-  { marker: arrow, color: 'var(--ink)' },
-  ...styles.value.values(),
-])
 const tooltip = useId()
 const drawing = useTemplateRef<HTMLElement>('drawing')
 const { diagram, progress, error, retry, pins, reset: rebuild } = useDiagram(() => drawing.value ? {
@@ -92,12 +83,6 @@ const origin = computed(() => {
 })
 
 const renderedRows = computed(() => props.draft?.rows ?? props.rows)
-const decorations = computed(() => new Map(renderedRows.value.map(row => [row.id, styles.value.get(row.type)])))
-function nodeStyle(node: GraphNode) {
-  // 合框继承首条同一关系的颜色，共用符号继承锚点关系的颜色。每条连线仍归各自的关系。
-  const id = node.shape === 'box' ? node.refs.find(r => r.kind === 'R')?.id : node.id
-  return id ? decorations.value.get(id)?.style : undefined
-}
 const descriptions = computed(() => {
   const items = new Map(props.propositions.map(p => [p.id, [p.label, p.text].join('　')]))
   const names = new Map(props.types.map(t => [t.code, t.name]))
@@ -251,23 +236,21 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
            @contextmenu.prevent @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>
-          <marker v-for="{ marker, color } in markers" :key="marker" :id="marker" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse"
+          <marker :id="arrow" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse"
                   refX="9" refY="5" orient="auto">
-            <path d="M0 0 L10 5 L0 10 L2 5 Z" :fill="color" />
+            <path d="M0 0 L10 5 L0 10 L2 5 Z" fill="var(--ink)" />
           </marker>
         </defs>
         <g v-if="!error" :transform="`translate(${pan.x} ${pan.y}) scale(${scale})`">
           <g v-for="(link, i) in links" :key="i" :data-link="link.row" :data-preview="link.row === draft?.id || undefined"
-             :style="decorations.get(link.row)?.style"
              @pointermove="hoverLink(link.row, $event)" @pointerleave="hovered = undefined">
             <polyline :points="link.points" :class="{ active: link.row !== draft?.id && related.has(link.row) }"
-                      :marker-end="link.arrow ? 'url(#' + (decorations.get(link.row)?.marker ?? arrow) + ')' : undefined" />
+                      :marker-end="link.arrow ? 'url(#' + arrow + ')' : undefined" />
             <polyline :points="link.points" class="link-hit" vector-effect="non-scaling-stroke" />
           </g>
           <line v-if="origin && pointer" :x1="origin.x" :y1="origin.y"
                 :x2="pointer.x" :y2="pointer.y" :marker-end="'url(#' + arrow + ')'" />
           <g v-for="{ node, parts } in shapes" :key="node.id" :data-node="node.id"
-             :style="nodeStyle(node)"
              :data-preview="node.refs.some(r => r.id === draft?.id) || undefined"
              :data-refs="node.refs.map(r => r.id).join(' ')" :transform="`translate(${node.x} ${node.y})`"
              :class="{ active: !dropTargets && node.refs.some(r => selectedIds.has(r.id)), merged: parts.length > 1,
@@ -333,7 +316,7 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
     </div>
     <footer class="legend row" aria-label="图例">
       <span v-for="type in types" :key="type.code" :title="type.description">
-        <b :style="{ color: styles.get(type.code)?.color }">{{ legend(type) }}</b>{{ type.name }}
+        <b>{{ legend(type) }}</b>{{ type.name }}
       </span>
     </footer>
     <div v-if="choices" ref="menu" popover="auto" class="relation-choices" role="group" aria-label="选择关系"
@@ -370,8 +353,8 @@ svg.dragging, svg.dragging [data-ref] { cursor: grabbing }
 .marquee { stroke: var(--teal); fill: var(--teal); fill-opacity: .12; stroke-width: 1.5; pointer-events: none }
 svg.boxing, svg.boxing [data-ref] { cursor: crosshair }
 svg.connecting, [data-port] { cursor: crosshair }
-[data-node] { stroke: var(--relation-color, #52697d); color: var(--relation-color, var(--ink)); fill: white; stroke-width: 1.6 }
-polyline { stroke: var(--relation-color, #52697d); stroke-width: 1.8; fill: none; stroke-linejoin: round }
+[data-node] { stroke: #52697d; color: var(--ink); fill: white; stroke-width: 1.6 }
+polyline { stroke: #52697d; stroke-width: 1.8; fill: none; stroke-linejoin: round }
 .code { font-size: 13px }
 [data-preview][data-link], [data-node].inert { pointer-events: none; opacity: .65 }
 [data-preview] > polyline, [data-preview] > .frame, [data-preview] .tag, [data-preview] circle:not(.hit) { stroke-dasharray: 5 3 }
@@ -381,10 +364,10 @@ text { fill: currentColor; stroke: none; font: 600 16px "Segoe UI", sans-serif }
 .solid { fill: currentColor }
 .hit { stroke: none; fill: transparent }
 .cross { stroke: currentColor; stroke-width: 2 }
-.related { stroke: var(--relation-color, var(--teal)); color: var(--teal) }
+.related { stroke: var(--teal); color: var(--teal) }
 .candidate { cursor: pointer }
 svg:not(.connecting, .panning) [data-ref][role]:hover, [data-ref]:focus-visible, .active, .target, .marked {
-  color: var(--teal); stroke: var(--relation-color, var(--teal)); stroke-width: 2.6;
+  color: var(--teal); stroke: var(--teal); stroke-width: 2.6;
 }
 svg:not(.connecting, .panning) [data-ref][role]:hover > .face, [data-ref]:is(:focus-visible, .active, .target) > .face { fill: var(--soft) }
 svg:not(.connecting, .panning) [data-ref][role]:hover > circle.hit, [data-ref]:is(:focus-visible, .active, .target) > circle.hit { fill: #53bcaa4a }
