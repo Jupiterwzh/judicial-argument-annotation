@@ -34,15 +34,27 @@ class DemoTask implements ApplicationRunner {
                     task, rules.guideVersion(), rules.labelVersion());
         }
         laborCase();
-        add(TASK, "02", "陈某与林某房屋租赁合同纠纷案（模拟）",
-                "民事判决书（教学模拟）\n\n原告陈某诉请返还租赁押金。被告林某辩称需从押金中扣除维修费。\n\n本院认为，",
-                "本案争议焦点是林某是否有权扣除维修费。\n双方在租赁合同中约定，承租人交还房屋后，出租人应在七日内退还押金。"
-                + "陈某于四月二日交付钥匙，林某当日签收。双方在交接单上注明房屋设施完好。\n"
-                + "林某提交的照片拍摄于交接后一个月，无法据此认定陈某曾损坏房屋设施。因此，对林某要求扣除维修费的抗辩，本院不予采纳。林某应当全额返还押金。",
-                "综上，判决如下：\n林某返还陈某押金 3000 元。");
+        rentalCase();
         add(TASK, "03", "青禾公司与云川公司买卖合同纠纷案（模拟长文）",
                 "民事判决书（教学模拟）\n\n青禾公司请求云川公司支付分批交付的货款。云川公司认为部分货物短缺、受损，并提出抵扣请求。\n\n本院认为，",
                 deliveries(), "综上，判决如下：\n云川公司支付剩余货款，驳回青禾公司的其他诉讼请求。");
+    }
+
+    private record Fragment(String text, String label) {}
+
+    private void rentalCase() throws com.fasterxml.jackson.core.JsonProcessingException {
+        addCase("02", "陈某与林某房屋租赁合同纠纷案（模拟）",
+                "民事判决书（教学模拟）\n\n原告陈某诉请返还租赁押金。被告林某辩称需从押金中扣除维修费。\n\n本院认为，",
+                "综上，判决如下：\n林某返还陈某押金 3000 元。",
+                List.of(
+                        new Fragment("本案争议焦点是林某是否有权扣除维修费。\n", "IS"),
+                        new Fragment("双方在租赁合同中约定，承租人交还房屋后，出租人应在七日内退还押金。", "SM-C"),
+                        new Fragment("陈某于四月二日交付钥匙，林某当日签收。", "SF"),
+                        new Fragment("双方在交接单上注明房屋设施完好。\n", "SF"),
+                        new Fragment("林某提交的照片拍摄于交接后一个月，", "SF"),
+                        new Fragment("无法据此认定陈某曾损坏房屋设施。", "SF"),
+                        new Fragment("因此，对林某要求扣除维修费的抗辩，本院不予采纳。", "SM"),
+                        new Fragment("林某应当全额返还押金。", "SM")));
     }
 
     private void laborCase() throws com.fasterxml.jackson.core.JsonProcessingException {
@@ -50,11 +62,7 @@ class DemoTask implements ApplicationRunner {
         String before = "江苏省南京市鼓楼区人民法院\n（2023）苏 0106 民初 18909 号\n（标注规范示例，裁判理由以外的段落为模拟内容）\n\n"
                 + "原告余某请求被告徐某支付劳务报酬。双方对尚欠数额存在争议。\n\n本院认为，";
         String after = "综上所述，依照有关规定，判决如下：\n被告向原告支付劳务报酬 11000 元，驳回原告的其他诉讼请求。";
-        int start = before.codePointCount(0, before.length());
-        var items = new ArrayList<Elements.Item>();
-        var reasons = new StringBuilder();
-        record Fragment(String text, String label) {}
-        for (var fragment : List.of(
+        addCase("01", title, before, after, List.of(
                 new Fragment("依法成立的合同，自成立时生效。", "GM-L"),
                 new Fragment("当事人应当按照约定全面履行自己的义务。", "GM-L"),
                 new Fragment("当事人一方未支付价款、报酬、租金、利息，或者不履行其他金钱债务的，对方可以请求其支付。", "GM-L"),
@@ -67,19 +75,32 @@ class DemoTask implements ApplicationRunner {
                 new Fragment("原告主张另有劳务报酬 600 元，", "SF"),
                 new Fragment("但其提供的证据不足以证明其主张，", "SF"),
                 new Fragment("对其主张被告支付该 600 元劳务报酬的请求，", "SM"),
-                new Fragment("本院不予支持。", "SM"))) {
+                new Fragment("本院不予支持。", "SM")));
+    }
+
+    private void addCase(String id, String title, String before, String after, List<Fragment> fragments)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        int start = before.codePointCount(0, before.length());
+        var items = new ArrayList<Elements.Item>();
+        var reasons = new StringBuilder();
+        for (var fragment : fragments) {
             int offset = start + reasons.codePointCount(0, reasons.length());
             reasons.append(fragment.text);
-            var labels = fragment.label.equals("GM-L") ? List.of("GM", "GM-L") : List.of(fragment.label);
+            var labels = switch (fragment.label) {
+                case "GM-L" -> List.of("GM", "GM-L");
+                case "SM-C" -> List.of("SM", "SM-C");
+                default -> List.of(fragment.label);
+            };
             items.add(new Elements.Item("P" + (items.size() + 1), offset,
                     start + reasons.codePointCount(0, reasons.length()), fragment.text, labels));
         }
-        add(TASK, "01", title, before, reasons.toString(), after);
-        add(RELATIONS, "relation-01", title, before, reasons.toString(), after);
+        String relationId = "relation-" + id;
+        add(TASK, id, title, before, reasons.toString(), after);
+        add(RELATIONS, relationId, title, before, reasons.toString(), after);
         jdbc.update("""
                 insert into relation_basis(document_id, version, range_start, range_end, items)
-                values ('relation-01','1',?,?,?::jsonb) on conflict do nothing
-                """, start, items.getLast().end(), mapper.writeValueAsString(items));
+                values (?,'1',?,?,?::jsonb) on conflict do nothing
+                """, relationId, start, items.getLast().end(), mapper.writeValueAsString(items));
     }
 
     private void add(String task, String id, String title, String before, String reasons, String after) {

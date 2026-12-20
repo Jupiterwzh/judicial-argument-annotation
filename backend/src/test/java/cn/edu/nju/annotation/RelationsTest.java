@@ -48,7 +48,11 @@ class RelationsTest {
         try (var context = start()) {
             var api = client(context);
             var original = get(api);
-            assertThat(api.get().uri("/relations").retrieve().body(Assignments.Summary[].class)).hasSize(1);
+            assertThat(api.get().uri("/relations").retrieve().body(Assignments.Summary[].class))
+                    .extracting(Assignments.Summary::id).containsExactly("relation-01", "relation-02");
+            var rental = api.get().uri("/relations/relation-02").retrieve().body(Copy.class);
+            assertThat(rental.text()).isEqualTo(api.get().uri("/documents/02").retrieve().body(Documents.Copy.class).text());
+            assertThat(rental.items()).isNotEmpty();
             assertThat(api.get().uri("/documents").retrieve().body(Assignments.Summary[].class)).hasSize(3);
             assertThat(status(api.get().uri("/documents/relation-01"))).isEqualTo(403);
             assertThat(status(api.get().uri("/relations/01"))).isEqualTo(403);
@@ -72,6 +76,7 @@ class RelationsTest {
             assertThat(get(api)).isEqualTo(original);
 
             draft = new Change(0L, binding, plan.rows(), 6);
+            assertThat(status(api.put().uri("/relations/relation-02/draft").body(draft))).isEqualTo(409);
             try (var threads = Executors.newFixedThreadPool(2)) {
                 var start = new CountDownLatch(1);
                 Callable<Integer> write = () -> {
@@ -88,6 +93,7 @@ class RelationsTest {
             assertThat(saved.version()).isOne();
             assertThat(saved.nextNumber()).isEqualTo(6);
             assertThat(saved.rows()).isEqualTo(plan.rows());
+            assertThat(api.get().uri("/relations/relation-02").retrieve().body(Copy.class)).isEqualTo(rental);
             assertThat(status(api.post().uri(CASE + "/candidates").body(query))).isEqualTo(409);
             assertThat(status(api.post().uri(CASE + "/preview").body(preview))).isEqualTo(409);
             assertThat(api.get().uri("/documents/01").retrieve().body(Documents.Copy.class).items()).isEmpty();
