@@ -216,11 +216,21 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
       <ToolButton class="icon" label="论证图操作提示" explain-on-click>
         <CircleQuestionMark />
         <template #hint>
-          <div v-if="ports.size">拖动连接点连线</div>
-          <div v-if="ports.size">同框时，从对应编号下方拖到目标编号</div>
-          <div v-if="!hand">拖节点移动，选中多个节点可一起移动</div>
-          <div v-if="!hand && !quick && !props.arguments">拖空白框选，Shift 追加</div>
-          <div>右键拖动或按住空格拖动平移</div>
+          <div class="graph-hints">
+            <template v-if="hand">
+              <div><b>平移</b>　按住左键拖动整张图。</div>
+              <div>点“选择”（V）继续选取对象。</div>
+            </template>
+            <template v-else>
+              <div v-if="props.arguments"><b>换参数</b>　点浮窗中的参数，再点图中可选的对象。</div>
+              <div v-else-if="quick"><b>快速新建</b>　按顺序点选，再点移除。</div>
+              <div v-else><b>框选</b>　从空白处拖动。按住 Shift 可追加选择。</div>
+              <div v-if="ports.size"><b>连线</b>　从连接点拖到目标。同框时，对准具体编号。</div>
+              <div><b>移动节点</b>　多选后，拖动任一已选节点即可整体移动。</div>
+              <div><b>平移</b>　右键拖动，或按住空格再用左键拖动。</div>
+            </template>
+            <div><b>缩放</b>　用鼠标滚轮。看不全时点“适配窗口”。</div>
+          </div>
         </template>
       </ToolButton>
       <span v-if="!quick && candidates?.length" class="available">点击可选对象填入参数</span>
@@ -334,6 +344,8 @@ watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => 
 </template>
 
 <style scoped>
+.graph-hints { display: grid; gap: 4px }
+.graph-hints b { color: white; font-weight: 600 }
 .relation-graph { container-type: inline-size; min-width: 0; min-height: 0 }
 .pane-head { gap: 8px; white-space: nowrap; min-height: 48px; flex: none; border-bottom: none }
 select { border: 1px solid var(--line); padding: 4px 6px; border-radius: 5px; color: var(--ink); font: inherit; background: white }
