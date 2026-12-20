@@ -29,6 +29,14 @@ class RelationExtensionIT {
                       ]
                     }
                     """));
+            types.add(mapper.readTree("""
+                    {
+                      "code":"PAR", "name":"并列", "description":"若干命题并列陈述。",
+                      "symbol":"group", "ordered":false, "min":2, "max":null,
+                      "homogeneous":false, "supporting":false,
+                      "slots":[{"name":"成员", "proposition":true, "individual":null, "relations":[]}]
+                    }
+                    """));
             return mapper.writeValueAsBytes(rules);
         }
     }

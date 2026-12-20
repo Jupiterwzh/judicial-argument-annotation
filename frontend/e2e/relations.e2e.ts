@@ -89,6 +89,39 @@ const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
 
 test.use({ viewport: { width: 1366, height: 768 } })
 
+test('新增并列关系可追加第三个成员，重载后保留所有连线和读法', { tag: '@extension' }, async ({ page, workbench }) => {
+  const { begin, button, create, entry, node } = workbench
+  const links = page.locator('[data-link="R1"] polyline:not(.link-hit)')
+  async function expectMembers() {
+    await expect(node('R1')).toContainText('PAR')
+    await expect(links).toHaveCount(3)
+    await expect(page.locator('[data-link="R1"] [marker-end]')).toHaveCount(0)
+    await expect.poll(() => links.evaluateAll((lines: SVGPolylineElement[]) =>
+      lines.map(line => {
+        const point = line.points.getItem(0).matrixTransform(line.getScreenCTM()!)
+        return Array.from(document.querySelectorAll('[data-ref] .face')).find(face => {
+          const box = face.getBoundingClientRect()
+          return Math.max(box.left - point.x, point.x - box.right, box.top - point.y, point.y - box.bottom) < 1
+        })?.closest('[data-ref]')?.getAttribute('data-ref')
+      }).sort()
+    )).toEqual(['P4', 'P5', 'P8'])
+  }
+  await begin('P4', 'P5')
+  await button('并列').click()
+  await button('添加成员').click()
+  await entry('P8').click()
+  await expect(node('R1')).toHaveAttribute('data-preview', /.*/)
+  await expectMembers()
+  await create('R1', 'PAR(P4,P5,P8)')
+  await button('保存').click()
+  await expect(page.locator('.commands .status')).toContainText('已保存')
+  await page.reload()
+  await expect(entry('R1')).toContainText('PAR(P4,P5,P8)')
+  await expectMembers()
+  await entry('R1').hover()
+  await expect(page.getByRole('tooltip')).toHaveText('并列（成员 P4、P5、P8）')
+})
+
 test('仅在规则中新增举例关系即可选参、预览、保存和重载', { tag: '@extension' }, async ({ page, workbench }) => {
   const { begin, button, create, entry, node } = workbench
   const legend = page.getByLabel('图例').locator('span').filter({ hasText: '举例' })
