@@ -1,6 +1,7 @@
 import type { RelationType, Row } from '../core/relations'
 import type { GraphInput, GraphNode, Link } from './layout'
 import { boxWidth } from './geometry'
+import { codeHue } from '../codeHue'
 
 const symbols = {
   support: { shape: 'solid', mode: 'directed' },
@@ -13,6 +14,10 @@ const symbols = {
 } as const satisfies Record<RelationType['symbol'], {
   shape: GraphNode['shape'], mode: 'directed' | 'group' | 'merge'
 }>
+
+export function relationColor({ code, symbol }: GraphInput['types'][number]) {
+  if (symbols[symbol]?.shape === 'tag') return `oklch(45% 0.13 ${codeHue(code)})`
+}
 
 export function legend({ code, symbol }: GraphInput['types'][number]) {
   if (!Object.hasOwn(symbols, symbol)) return code

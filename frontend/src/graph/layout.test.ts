@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { layout, type GraphInput } from './layout'
 import { previewLayout } from './placement'
 import { marqueeSelection, nodeTargets, portOffsets, route } from './geometry'
-import { legend } from './projection'
+import { legend, relationColor } from './projection'
 import type { Row } from '../core/relations'
 
 const types: GraphInput['types'] = [
@@ -23,6 +23,17 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('原有图示沿用默认配色，通用图示按代码稳定分色', () => {
+    expect(types.every(type => relationColor(type) === undefined)).toBe(true)
+    const edge = { code: 'EX', symbol: 'directed' } as const
+    const group = { code: 'PAR', symbol: 'group' } as const
+    const colors = [edge, group].map(relationColor)
+    expect(colors.every(Boolean)).toBe(true)
+    expect(colors[0]).not.toBe(colors[1])
+    expect([group, edge].map(relationColor)).toEqual([colors[1], colors[0]])
+    expect(relationColor({ ...edge, symbol: 'group' })).toBe(colors[0])
+  })
+
   it('通用有向边和多元节点均以类型代号区分，预览与正式图共用方向和嵌套锚点', () => {
     const data = input(5, 'EX R2 P5', '集合 R3 P3 P4', 'REF P1 P2')
     data.types = [

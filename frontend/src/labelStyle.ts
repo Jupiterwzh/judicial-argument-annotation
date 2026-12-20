@@ -1,12 +1,10 @@
 import { computed } from 'vue'
 import type { Workbench } from './core'
 import { labelPath } from './core/annotations'
+import { codeHue } from './codeHue'
 
-// 使用一级代码确定色相，重排、改名或新增同级标签不会改变已有配色。
 function style(root: string) {
-  let hash = 2166136261
-  for (const char of root) hash = Math.imul(hash ^ char.codePointAt(0)!, 127)
-  const hue = (hash >>> 0) % 360
+  const hue = codeHue(root)
   return { '--tag': `oklch(45% 0.13 ${hue})`, '--tint': `oklch(94% 0.04 ${hue})` }
 }
 
