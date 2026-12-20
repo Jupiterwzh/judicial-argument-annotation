@@ -2,7 +2,7 @@
 import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { CircleQuestionMark, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide/vue'
 import ToolButton from '../ToolButton.vue'
-import type { Segment } from '../core/api'
+import type { Item } from '../core/annotations'
 import { expression, reading, type Ref, type RelationType, type Row } from '../core/relations'
 import { descendants, type EndpointOptions } from '../core/arguments'
 import type { GraphTarget } from './geometry'
@@ -11,7 +11,7 @@ import { useDiagram } from './useDiagram'
 import { useViewport } from './useViewport'
 
 const props = defineProps<{
-  propositions: Segment[]
+  propositions: Item[]
   rows: Row[]
   types: RelationType[]
   selected: Ref | null
@@ -77,7 +77,7 @@ const origin = computed(() => {
 })
 
 const descriptions = computed(() => {
-  const items = new Map(props.propositions.map(p => [p.id, [p.labels.join(' · '), p.text].join('　')]))
+  const items = new Map(props.propositions.map(p => [p.id, [p.label, p.text].join('　')]))
   const names = new Map(props.types.map(t => [t.code, t.name]))
   for (const row of props.rows) items.set(row.id, names.get(row.type) + '　' + expression(row))
   return items

@@ -37,7 +37,7 @@ function classes(id: string) {
 }
 
 function title(item: Item) {
-  return [item.id, ...item.labels.map(code => names.value.get(code)), w.table.roles[item.id]].filter(Boolean).join('　')
+  return [item.id, names.value.get(item.label), w.table.roles[item.id]].filter(Boolean).join('　')
 }
 
 function pick(item: Item | undefined, event: MouseEvent | KeyboardEvent) {
@@ -82,7 +82,7 @@ watch([() => w.selected, source], () => {
         <button class="entry" :data-id="p.id" :disabled="!selectable(p)" @click="pick(p, $event)">
           <span class="row">
             <b class="badge">{{ p.id }}</b>
-            <span class="tag" v-for="code in p.labels" :key="code">{{ names.get(code) }}</span>
+            <span class="tag">{{ names.get(p.label) }}</span>
             <span v-if="w.table.roles[p.id]" class="role push">{{ w.table.roles[p.id] }}</span>
           </span>
           <span class="excerpt">{{ p.text }}</span>
