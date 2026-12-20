@@ -21,7 +21,7 @@ class RelationExtensionIT {
             types.add(mapper.readTree("""
                     {
                       "code":"EX", "name":"举例", "description":"以个别判断举例说明一般判断。",
-                      "symbol":"directed", "template":"{0} 举例说明 {1}", "color":"#7234AB", "dashed":true,
+                      "symbol":"directed", "template":"{0} 举例说明 {1}",
                       "ordered":true, "min":2, "max":2, "homogeneous":false, "supporting":false,
                       "slots":[
                         {"name":"实例", "proposition":true, "individual":true, "relations":[]},
