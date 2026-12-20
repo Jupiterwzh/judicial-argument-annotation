@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { expression, reading, type Ref, type RelationCopy, type RelationType, type Row } from './relations'
+import { expression, reading, relationApi, type Ref, type RelationCopy, type RelationType, type Row } from './relations'
 import { useRelations } from './useRelations'
 
 const a: Ref = { kind: 'P', id: 'P1' }
@@ -28,6 +28,19 @@ async function setup(document = copy) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('旧实例加载和保存返回的关系仍按原约定解释，新实例可显式改用通用读法', async () => {
+  const legacy = { ...copy, types: copy.types.map(({ reading: _, ...type }) => type) }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(legacy)))
+  const loaded = await relationApi.load(copy.id)
+  const saved = await relationApi.prepare(loaded, 'draft', loaded.rows, loaded.nextNumber)()
+  for (const doc of [loaded, saved]) {
+    expect(reading(inner, doc.rows, doc.types)).toBe('P1 和 P2 共同成立，缺一不可')
+  }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(copy)))
+  const current = await relationApi.load(copy.id)
+  expect(reading(inner, current.rows, current.types)).toBe('X（成员 P1、P2）')
+})
 
 it('相同图示可独立指定各层读法，反对支持关系与反对结论的含义不同', () => {
   const types: RelationType[] = [
