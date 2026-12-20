@@ -48,18 +48,27 @@ function controls(page: Page) {
 
 const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
   workbench: async ({ page, request }, use) => {
-    const path = '/api/relations/relation-01'
-    const original: RelationCopy = await (await request.get(path)).json()
-    expect(original).toMatchObject({ submitted: false, rows: [], nextNumber: 1 })
-    expect(original.items).toHaveLength(13)
-    let copy = original
+    const versions = new Map<string, number>()
+    const written = new Map<string, RelationCopy>()
+    for (const id of ['relation-01', 'relation-02']) {
+      const path = '/api/relations/' + id
+      const original: RelationCopy = await (await request.get(path)).json()
+      expect(original).toMatchObject({ id, submitted: false, rows: [], nextNumber: 1 })
+      if (id === 'relation-01') expect(original.items).toHaveLength(13)
+      versions.set(path, original.version)
+    }
     await page.route('**/api/relations/*/{draft,submit,withdraw}', async route => {
       const req = route.request()
-      if (!new URL(req.url()).pathname.startsWith(path + '/') || req.postDataJSON().version !== copy.version) {
+      const path = new URL(req.url()).pathname.replace(/\/[^/]+$/, '')
+      if (!versions.has(path) || req.postDataJSON().version !== versions.get(path)) {
         return route.abort()
       }
       const response = await route.fetch()
-      if (response.ok()) copy = await response.json()
+      if (response.ok()) {
+        const copy: RelationCopy = await response.json()
+        versions.set(path, copy.version)
+        written.set(path, copy)
+      }
       await route.fulfill({ response })
     })
     try {
@@ -68,18 +77,19 @@ const test = base.extend<{ workbench: ReturnType<typeof controls> }>({
       await expect(page.locator('.basis .entry')).toHaveCount(13)
       await use(controls(page))
     } finally {
-      if (copy.submitted) {
-        const result = await request.post(path + '/withdraw', {
-          headers: { 'Idempotency-Key': randomUUID() },
-          data: { binding: copy.binding, version: copy.version },
-        })
-        await expect(result).toBeOK()
-        copy = await result.json()
-      }
-      if (copy.version !== original.version) {
+      for (const [path, copy] of written) {
+        let version = copy.version
+        if (copy.submitted) {
+          const result = await request.post(path + '/withdraw', {
+            headers: { 'Idempotency-Key': randomUUID() },
+            data: { binding: copy.binding, version },
+          })
+          await expect(result).toBeOK()
+          version = (await result.json()).version
+        }
         const result = await request.put(path + '/draft', {
           headers: { 'Idempotency-Key': randomUUID() },
-          data: { binding: copy.binding, version: copy.version, rows: [], nextNumber: 1 },
+          data: { binding: copy.binding, version, rows: [], nextNumber: 1 },
         })
         await expect(result).toBeOK()
       }
@@ -223,6 +233,62 @@ test('仅在规则中新增举例关系即可选参、预览、保存和重载',
   await expect(node('R1')).toContainText('EX')
   await expect(arrow).toHaveCSS('stroke', graphStroke)
   await expect(arrow).toHaveCSS('stroke-dasharray', 'none')
+})
+
+test('切换前阻止丢弃未确认编辑，草稿保存失败时保留当前文书和改动', async ({ page, workbench }) => {
+  const { button, begin, create, entry } = workbench
+  await begin('P4', 'P5')
+  await expect(button('下一篇')).toBeDisabled()
+  await expect(button('切换文书')).toBeDisabled()
+  await create('R1', 'S(P4,P5)')
+  await page.route('**/api/relations/relation-01/draft', route =>
+    route.fulfill({ status: 422, json: { message: '草稿未通过校验' } }), { times: 1 })
+  await button('下一篇').click()
+  await expect(page.getByText('草稿未通过校验')).toBeVisible()
+  await expect(page.getByText('1 / 2', { exact: true })).toBeVisible()
+  await expect(entry('R1')).toContainText('S(P4,P5)')
+  await expect(button('撤销')).toBeEnabled()
+})
+
+test('箭头和列表切换文书时分别保存同号关系，刷新、提交和撤回仅影响当前篇', async ({ page, workbench }) => {
+  const { button, begin, create, entry, node } = workbench
+  const status = page.locator('.commands .status')
+  const previous = button('上一篇')
+  const next = button('下一篇')
+  await expect(previous).toBeDisabled()
+  await begin('P4', 'P5')
+  await create('R1', 'S(P4,P5)')
+  await next.click()
+  await expect(page.getByText('2 / 2', { exact: true })).toBeVisible()
+  await expect(next).toBeDisabled()
+  await expect(button('撤销')).toBeDisabled()
+  await expect(entry('P13')).toHaveCount(0)
+  await expect(node('P13')).toHaveCount(0)
+  await expect(entry('R1')).toHaveCount(0)
+  await begin('P5', 'P6')
+  await create('R1', 'S(P5,P6)')
+  await button('保存').click()
+  await expect(status).toHaveText('已保存')
+  await page.reload()
+  await expect(entry('R1')).toContainText('S(P5,P6)')
+  await button('提交').click()
+  await button('确认提交').click()
+  await expect(status).toHaveText('已提交')
+  await previous.click()
+  await expect(entry('R1')).toContainText('S(P4,P5)')
+  await expect(node('P13')).toBeVisible()
+  await expect(button('提交')).toBeEnabled()
+  await button('切换文书').click()
+  const second = page.getByRole('dialog').getByRole('button', { name: /陈某与林某/ })
+  await expect(second).toContainText('已提交')
+  await second.click()
+  await expect(entry('R1')).toContainText('S(P5,P6)')
+  await expect(button('保存')).toHaveCount(0)
+  await button('撤回提交').click()
+  await button('确认撤回').click()
+  await expect(button('提交')).toBeEnabled()
+  await previous.click()
+  await expect(entry('R1')).toContainText('S(P4,P5)')
 })
 
 test('命题列表、图上提示与原文只展示最具体的标签', async ({ page, workbench }) => {
@@ -600,6 +666,22 @@ test('新建和修改关系时，浮窗可移动，选参不挤压画布', async
   await expectOverlay()
   await button('匹配').click()
   await create('R2', 'M(J(P4,P5),P2)')
+})
+
+test('选中关系后各屏宽仍能使用文书导航、标题和提交按钮', async ({ page, workbench }) => {
+  const { begin, create, entry, command } = workbench
+  await begin('P4', 'P5')
+  await create('R1', 'S(P4,P5)')
+  await entry('R1').click()
+  await expect(command('删除')).toBeVisible()
+  for (const width of [390, 441, 760, 1141, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    const title = page.locator('.case-title span')
+    expect.soft(await title.evaluate(el => el.clientWidth), `${width}px 标题`).toBeGreaterThan(0)
+    for (const name of ['切换文书', '上一篇', '下一篇', '提交']) {
+      await expect(command(name)).toBeInViewport({ ratio: 1 })
+    }
+  }
 })
 
 test('论证图在窄屏纵向与宽屏横向均排在命题和关系列表之间', async ({ page, workbench }) => {
