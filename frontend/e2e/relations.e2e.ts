@@ -353,6 +353,25 @@ for (const width of [1100, 390]) {
   })
 }
 
+test('图和列表单选关系均显示选中横幅，可从横幅取消并保留关系工具', async ({ page, workbench }) => {
+  const { button, command, part, entry, begin, create } = workbench
+  const banner = page.locator('.selection')
+  await begin('P4', 'P5')
+  await button('组合').click()
+  await create('R1', 'J(P4,P5)')
+  await page.keyboard.press('Escape')
+  for (const target of [part('R1'), entry('R1')]) {
+    await target.click()
+    await expect(banner.getByRole('status')).toHaveText('已选 R1，按住 Shift 增减选择')
+    for (const action of ['修改', '添加成员', '删除']) await expect(command(action)).toBeEnabled()
+    await banner.getByRole('button', { name: '取消选中' }).click()
+    await expect(banner).toHaveCount(0)
+    await expect(part('R1')).not.toHaveClass(/active/)
+    await expect(page.locator('.ledger .selected')).toHaveCount(0)
+    await expect(command('修改')).toHaveCount(0)
+  }
+})
+
 test('单击工作区空白取消选中，不沿用上个命题，也不丢弃正在编辑的关系', async ({ page, workbench }) => {
   const { button, command, editor, node, entry, source, create } = workbench
   const canvas = page.locator('svg[aria-label="论证图画布"]')
@@ -440,7 +459,7 @@ test('反对关系可查看但没有连接点，也不能作为拖线目标', as
   await expect(part('R2')).toHaveCSS('opacity', '1')
   await expect(page.locator('[data-ref].candidate')).toHaveCount(0)
   await expect(editor).toHaveCount(0)
-  await expect(page.locator('.selection')).toHaveCount(0)
+  await expect(page.locator('.selection')).toContainText('已选 R2')
   await part('R2').click()
   await expect(entry('R2')).toContainText('A(P6,S(P4,P5))')
 })
@@ -622,7 +641,7 @@ test('点选、拖线和更换参数时排除同址关系，窄屏继续标注',
   await expect(part('P4')).toHaveCSS('opacity', '1')
   await expect(page.locator('[data-ref].candidate')).toHaveCount(0)
   await expect(editor).toHaveCount(0)
-  await expect(page.locator('.selection')).toHaveCount(0)
+  await expect(page.locator('.selection')).toContainText('已选 R1')
   await node('P5').click()
   await node('P4').click()
   await expect(editor).toHaveCount(0)

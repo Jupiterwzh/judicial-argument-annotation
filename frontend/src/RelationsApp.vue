@@ -276,7 +276,7 @@ onUnmounted(() => {
                        :ports="w.ports" :can-connect="w.canConnect"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
                        @select="pick" @connect="connect" @clear="clearSelection">
-          <div class="selection row" v-if="!w.edit && !w.locked && (w.quick || w.selection.length && !w.active)">
+          <div class="selection row" v-if="!w.edit && !w.locked && (w.quick || w.selection.length)">
             <span role="status">
               <template v-if="w.selection.length">已选 {{ w.selection.map(item => item.id).join('、') }}，</template>
               <template v-if="w.quick">{{ !w.choices?.length ? '暂无可用起点' : w.creationTypes.length
