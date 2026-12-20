@@ -223,6 +223,10 @@ export function useRelations() {
     }
   }
 
+  function selectMany(items: Ref[]) {
+    if (!edit.value && tool.value === 'select') setSelection(items)
+  }
+
   function select(target: Ref | null) {
     if (deleting.value) cancel()
     if (edit.value) focus.value = target ?? undefined
@@ -483,7 +487,7 @@ export function useRelations() {
 
   return reactive({
     documents, doc, table, selected, active, edit, deleting, preview, candidates, checking, diagnostics, operation, uncertain, error,
-    conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, refresh, start,
+    conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, select, selectMany, refresh, start,
     position, targetPosition, choices, alternatives, related, pick, reversible,
     quick, tool, setTool, selection, selectedIds, creationTypes, createSelection,
     canAppend, withoutArgument, ports, canConnect,

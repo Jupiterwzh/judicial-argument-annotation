@@ -31,6 +31,22 @@ export function nodeTargets(node: GraphNode, port: Point): GraphTarget[] {
   }))
 }
 
+export function marqueeSelection(parts: Iterable<GraphTarget>, start: Point, end: Point, existing: Ref[]) {
+  const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y)
+  const width = Math.abs(end.x - start.x), height = Math.abs(end.y - start.y)
+  const items = new Map(existing.map(item => [item.id, item]))
+  for (const { node, refs, x: offset, width: partWidth } of parts) {
+    const cx = node.x + offset
+    const dx = Math.max(x - cx, 0, cx - x - width)
+    const dy = Math.max(y - node.y, 0, node.y - y - height)
+    const intersects = node.shape === 'box'
+      ? dx <= partWidth / 2 && dy <= node.height / 2
+      : Math.hypot(dx, dy) <= node.width / 2
+    if (intersects) for (const item of refs) items.set(item.id, item)
+  }
+  return { x, y, width, height, selection: [...items.values()] }
+}
+
 export function bounds(nodes: GraphNode[], bends: Point[]) {
   const left = Math.min(...nodes.map(n => n.x - n.width / 2), ...bends.map(p => p.x))
   const top = Math.min(...nodes.map(n => n.y - n.height / 2), ...bends.map(p => p.y))

@@ -1,10 +1,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, type Ref, type ShallowRef } from 'vue'
-import { bounds, nodeTargets, portOffsets, route, targetGroups, type GraphTarget } from './geometry'
+import { bounds, marqueeSelection, nodeTargets, portOffsets, route, targetGroups, type GraphTarget } from './geometry'
+import type { Ref as Item } from '../core/relations'
 import type { Diagram, Point } from './layout'
 
 interface Gesture {
   id: number
-  mode: 'pan' | 'move' | 'connect'
+  mode: 'pan' | 'move' | 'connect' | 'marquee'
+  shift: boolean
   start: Point
   origin: Point
   source?: GraphTarget
@@ -18,7 +20,8 @@ export function useViewport(
   pick: (source: GraphTarget, anchor: Point, target?: GraphTarget, shift?: boolean) => void,
   clearSelection: () => void,
   canConnect: (source: GraphTarget, target: GraphTarget) => boolean,
-  hand: () => boolean,
+  tools: { hand: boolean, quick: boolean, arguments?: (Item | null)[], selection: Item[] },
+  commitSelection: (items: Item[]) => void,
 ) {
   const canvas = useTemplateRef<SVGSVGElement>('canvas')
   const group = ref(-1)
@@ -29,7 +32,7 @@ export function useViewport(
   const target = shallowRef<GraphTarget>()
   const height = ref(0)
   const space = ref(false)
-  const panning = computed(() => gesture.value ? gesture.value.mode === 'pan' : hand() || space.value)
+  const panning = computed(() => gesture.value ? gesture.value.mode === 'pan' : tools.hand || space.value)
   let fitting = true
   let rebuilding = false
 
@@ -56,6 +59,11 @@ export function useViewport(
   })
   const targets = computed(() => new Map(shapes.value.flatMap(({ parts }) =>
     parts.map(part => [part.id, part] as const))))
+  const marquee = computed(() => {
+    const g = gesture.value
+    if (g?.mode !== 'marquee' || !pointer.value) return
+    return marqueeSelection(targets.value.values(), g.origin, pointer.value, g.shift ? tools.selection : [])
+  })
   const dropTargets = computed(() => {
     const g = gesture.value
     if (g?.mode !== 'connect') return
@@ -146,17 +154,26 @@ export function useViewport(
     const id = element?.closest('[data-ref]')?.getAttribute('data-ref')
     if (id && canvas.value?.contains(element)) return targets.value.get(id)
   }
+  function toDiagram(event: PointerEvent) {
+    const rect = canvas.value!.getBoundingClientRect()
+    return {
+      x: (event.clientX - rect.left - pan.value.x) / scale.value,
+      y: (event.clientY - rect.top - pan.value.y) / scale.value,
+    }
+  }
   function start(event: PointerEvent) {
     if (event.button !== 0 && event.button !== 2 || gesture.value) return
     const element = event.target as Element
     const panOnly = event.button === 2 || panning.value
     const source = panOnly ? undefined : hit(element)
-    const origin = source?.node ?? pan.value
+    const background = !panOnly && element === canvas.value
+    const mode = source ? (element.closest('[data-port]') ? 'connect' : 'move')
+      : background && !tools.quick && !tools.arguments ? 'marquee' : 'pan'
+    const origin = mode === 'marquee' ? toDiagram(event) : source?.node ?? pan.value
     canvas.value!.setPointerCapture(event.pointerId)
     gesture.value = {
       id: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin, source,
-      background: !panOnly && element === canvas.value,
-      mode: !source ? 'pan' : element.closest('[data-port]') ? 'connect' : 'move',
+      background, mode, shift: event.shiftKey,
     }
   }
   function drag(event: PointerEvent) {
@@ -164,12 +181,8 @@ export function useViewport(
     if (!g || event.pointerId !== g.id) return
     const dx = event.clientX - g.start.x, dy = event.clientY - g.start.y
     if (!pointer.value && Math.hypot(dx, dy) < 4) return
-    const rect = canvas.value!.getBoundingClientRect()
-    pointer.value = {
-      x: (event.clientX - rect.left - pan.value.x) / scale.value,
-      y: (event.clientY - rect.top - pan.value.y) / scale.value,
-    }
-    if (g.mode !== 'connect') fitting = false
+    pointer.value = toDiagram(event)
+    if (g.mode === 'move' || g.mode === 'pan') fitting = false
     if (g.mode === 'pan') pan.value = { x: g.origin.x + dx, y: g.origin.y + dy }
     if (g.mode === 'move') {
       pins.value.set(g.source!.node.id, { x: g.origin.x + dx / scale.value, y: g.origin.y + dy / scale.value })
@@ -183,7 +196,8 @@ export function useViewport(
     const g = gesture.value
     if (!g || g.id !== event.pointerId) return
     drag(event)
-    if (g.background && !pointer.value) clearSelection()
+    if (marquee.value) commitSelection(marquee.value.selection)
+    else if (g.background && !pointer.value) clearSelection()
     if (g.source && (!pointer.value || target.value)) {
       pick(g.source, { x: event.clientX, y: event.clientY }, target.value, event.shiftKey)
     }
@@ -235,7 +249,7 @@ export function useViewport(
     window.removeEventListener('blur', blur)
   })
   return {
-    group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets, panning,
+    group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets, panning, marquee,
     fit, zoom, wheel, locate, reset, start, drag, end, cancel,
   }
 }

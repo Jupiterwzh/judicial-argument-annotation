@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { layout, type GraphInput } from './layout'
-import { nodeTargets, portOffsets } from './geometry'
+import { marqueeSelection, nodeTargets, portOffsets } from './geometry'
 import type { Row } from '../core/relations'
 
 const types: GraphInput['types'] = [
@@ -21,6 +21,32 @@ function input(count: number, ...expressions: string[]): GraphInput {
 }
 
 describe('论证图', () => {
+  it('框选命中普通命题边缘、区分合框热区，反向框选并集保留原顺序', () => {
+    const { nodes } = layout(input(3, 'I P2 P3'))
+    const [single, pair] = nodes.map(node => nodeTargets(node, { x: 0, y: 0 }))
+    const p = single[0].node
+    const corner = { x: p.x + p.width / 2, y: p.y - p.height / 2 }
+    const first = marqueeSelection(single, { x: corner.x + 4, y: corner.y - 2 }, corner, [])
+    expect(first.selection.map(item => item.id)).toEqual(['P1'])
+    const { x, y } = pair[0].node
+    const start = { x: x + 22, y: y + 8 }, end = { x: x + 2, y: y - 8 }
+    const next = marqueeSelection(pair, start, end, first.selection)
+    expect(next.selection.map(item => item.id)).toEqual(['P1', 'P3'])
+    const both = marqueeSelection(pair, { x: x - 20, y }, start, next.selection)
+    expect(both.selection.map(item => item.id)).toEqual(['P1', 'P3', 'P2'])
+  })
+
+  it('框选按圆形关系符号求交，不计外接矩形空角和连接点，共用图元保留全部关系', () => {
+    const { nodes } = layout(input(3, 'J P1 P2', 'M R1 P3'))
+    const node = nodes.find(n => n.id === 'R1')!
+    const parts = nodeTargets(node, { x: 20, y: 0 })
+    const { x, y } = node
+    const corner = { x: x + node.width / 2, y: y + node.height / 2 }
+    expect(marqueeSelection(parts, corner, { x: x + 20, y }, []).selection).toHaveLength(2)
+    expect(marqueeSelection(parts, corner, { x: x + 20, y: y + 20 }, []).selection).toEqual([])
+    expect(marqueeSelection(parts, { x: x + 15, y }, { x: x + 25, y: y + 3 }, []).selection).toEqual([])
+  })
+
   it('合框内每个编号都有完整热区和独立连接点，同一关系保留在框上', () => {
     const { nodes, links } = layout(input(13, 'I P2 P13', 'I P2 P3'))
     const node = nodes.find(n => n.id === 'P2')!

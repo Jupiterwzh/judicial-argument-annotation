@@ -214,7 +214,7 @@ onUnmounted(() => {
           <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
                       :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
           <i class="divider" />
-          <ToolButton class="icon" label="选择" shortcut="V" hint="单击选择，按住 Shift 增减选中对象"
+          <ToolButton class="icon" label="选择" shortcut="V" hint="单击或拖空白框选，按住 Shift 增减点选或追加框选"
                       :aria-pressed="w.tool === 'select'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('select')"><MousePointer2 /></ToolButton>
           <ToolButton class="icon" label="快速新建" shortcut="R" hint="按关系方向依次点选参数，再次点击移除"
                       :aria-pressed="w.quick" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
@@ -278,7 +278,7 @@ onUnmounted(() => {
                        :hand="w.tool === 'pan' && !w.edit" :quick="w.quick && !w.edit" :readonly="w.locked || !!w.edit || w.quick"
                        :ports="w.ports" :can-connect="w.canConnect"
                        :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
-                       @select="pick" @connect="connect" @clear="clearSelection">
+                       @select="pick" @select-many="w.selectMany" @connect="connect" @clear="clearSelection">
           <div class="selection row" v-if="!w.edit && !w.locked && (w.quick || w.selection.length)">
             <span role="status">
               <template v-if="w.selection.length">已选 {{ w.selection.map(item => item.id).join('、') }}，</template>
@@ -318,7 +318,7 @@ onUnmounted(() => {
     </template>
     <template v-else-if="modal === 'help'">
       <h3>从命题终版建立关系</h3>
-      <p>本次演示使用独立的只读命题终版。选择工具（V）下，可在列表、原文或图上单击选择，按住 Shift 增减选择，点击空白清空。选好参数后点击加号或按 Enter 新建关系，也可以在图上拖出连线。</p>
+      <p>本次演示使用独立的只读命题终版。选择工具（V）下，可在列表、原文或图上单击选择，按住 Shift 增减选择，拖动图中空白框选，按住 Shift 框选追加。点击空白清空。选好参数后点击加号或按 Enter 新建关系，也可以在图上拖出连线。</p>
       <p>快速新建（R）会沿用顺序合法的选择。按方向点选下一项，再次点选可移除。可继续添加成员时，点击勾号或按 Enter 打开浮窗，否则自动打开。叉号清空选择。核对类型和参数后按 Enter 确认，点击已填位置可重新选取。按 Esc 依次取消编辑、清空选择、退出快速新建。</p>
       <p>使用平移工具（H）拖动视图。也可右键拖动，或按住空格左键拖动，暂时平移视图。</p>
       <p>合框时从具体命题编号拖出，或拖到相应编号。一个符号代表多条可引用的关系时，在浮窗中选定要引用的关系。</p>

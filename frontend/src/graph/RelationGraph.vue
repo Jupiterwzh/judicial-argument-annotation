@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { CircleQuestionMark, Maximize, Minus, Network, Plus, RotateCcw } from '@lucide/vue'
 import ToolButton from '../ToolButton.vue'
 import type { Item } from '../core/annotations'
@@ -29,6 +29,7 @@ const emit = defineEmits<{
   select: [item: Ref, anchor: Point, shift: boolean]
   connect: [from: Ref, to: Ref, anchor: Point, options?: EndpointOptions]
   clear: []
+  selectMany: [items: Ref[]]
 }>()
 const legend = { support: '●→', attack: '○→', joint: '─⊕─', match: '⊕→', identity: 'P/P' }
 const arrow = useId()
@@ -44,9 +45,18 @@ const choices = shallowRef<{ refs: Ref[], anchor: Point, shift: boolean }>()
 const menu = useTemplateRef<HTMLElement>('menu')
 const ready = computed(() => !error.value && progress.value === 100)
 const {
-  group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets, panning,
+  group, scale, pan, shapes, links, pointer, target, gesture, height, endpoints, dropTargets, panning, marquee,
   fit, zoom, wheel, locate, reset, start, drag, end, cancel,
-} = useViewport(diagram, pins, rebuild, pick, () => emit('clear'), (a, b) => props.canConnect(a.refs, b.refs), () => props.hand)
+} = useViewport(diagram, pins, rebuild, pick, () => emit('clear'), (a, b) => props.canConnect(a.refs, b.refs),
+  props, commitSelection)
+
+// 框内或刚拖动的节点已在当前视口，不能因最后一项靠近边缘而自动平移。
+let keepView = false
+function commitSelection(items: Ref[]) {
+  keepView = true
+  emit('selectMany', items)
+  nextTick(() => { keepView = false })
+}
 const ports = computed(() => {
   if (props.readonly || panning.value || !ready.value) return new Set<string>()
   return props.ports(endpoints.value)
@@ -69,7 +79,7 @@ const guide = computed(() => {
     }
   }
 })
-const selectedIds = computed(() => new Set(props.selection.map(item => item.id)))
+const selectedIds = computed(() => new Set((marquee.value?.selection ?? props.selection).map(item => item.id)))
 const origin = computed(() => {
   const source = gesture.value?.source
   if (source && gesture.value?.mode === 'connect') {
@@ -112,7 +122,7 @@ const preview = computed(() => inspecting.value?.refs.map(({ id, kind }) => {
   return { id, detail: row && reading(row, props.rows, props.types) }
 }))
 const related = computed(() => {
-  if (dropTargets.value || (props.candidates && !inspecting.value)) return new Set<string>()
+  if (marquee.value || dropTargets.value || (props.candidates && !inspecting.value)) return new Set<string>()
   const roots = inspecting.value?.refs ?? props.arguments ?? props.selection
   const ids = new Set(roots.map(item => item?.id))
   const direct = props.rows.filter(row => row.args.some(arg => ids.has(arg.id)))
@@ -187,12 +197,12 @@ function focus(part: GraphTarget) {
   locate(part.id)
 }
 watch([() => props.selected, ready], ([item, loaded]) => {
-  if (item && loaded) locate(item.id)
+  if (item && loaded && !keepView) locate(item.id)
 }, { flush: 'post' })
 watch([group, gesture, ready], () => {
   hovered.value = focused.value = undefined
 })
-watch([ready, () => props.readonly], () => {
+watch([ready, () => props.readonly, () => props.hand, () => props.quick], () => {
   choices.value = undefined
   cancel()
 })
@@ -211,7 +221,8 @@ watch([ready, () => props.readonly], () => {
         <template #hint>
           <div v-if="ports.size">拖动连接点连线</div>
           <div v-if="ports.size">同框时，从对应编号下方拖到目标编号</div>
-          <div>拖节点移动</div>
+          <div v-if="!hand">拖节点移动</div>
+          <div v-if="!hand && !quick && !arguments">拖空白框选，Shift 追加</div>
           <div>右键拖动或按住空格拖动平移</div>
         </template>
       </ToolButton>
@@ -225,7 +236,7 @@ watch([ready, () => props.readonly], () => {
       </div>
     </header>
     <div class="drawing" ref="drawing" @pointermove="trace" @pointerleave="cursor = undefined">
-      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, panning, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
+      <svg ref="canvas" aria-label="论证图画布" :class="{ dragging: gesture, boxing: gesture?.mode === 'marquee', panning, quick, guiding: !!candidates, connecting: gesture?.mode === 'connect' }"
            @contextmenu.prevent @wheel.prevent="wheel" @pointerdown.prevent="ready && start($event)" @pointermove="drag" @pointerup="end"
            @lostpointercapture="cancel" @pointercancel="cancel" @keydown.esc="cancel">
         <defs>
@@ -283,6 +294,8 @@ watch([ready, () => props.readonly], () => {
               </g>
             </g>
           </g>
+          <rect v-if="marquee" class="marquee" :x="marquee.x" :y="marquee.y"
+                :width="marquee.width" :height="marquee.height" vector-effect="non-scaling-stroke" />
         </g>
       </svg>
       <slot />
@@ -335,6 +348,8 @@ select { border: 1px solid var(--line); padding: 4px 6px; border-radius: 5px; co
 [data-ref][role] { cursor: pointer }
 svg.panning, svg.panning [data-ref] { cursor: grab }
 svg.dragging, svg.dragging [data-ref] { cursor: grabbing }
+.marquee { stroke: var(--teal); fill: var(--teal); fill-opacity: .12; stroke-width: 1.5; pointer-events: none }
+svg.boxing, svg.boxing [data-ref] { cursor: crosshair }
 svg.connecting, [data-port] { cursor: crosshair }
 [data-node] { stroke: #52697d; color: var(--ink); fill: white; stroke-width: 1.6 }
 polyline { stroke: #52697d; stroke-width: 1.8; fill: none; stroke-linejoin: round }
