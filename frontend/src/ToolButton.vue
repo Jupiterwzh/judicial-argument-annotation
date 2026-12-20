@@ -86,7 +86,6 @@ function activate(event: MouseEvent) {
   if (props.explainOnClick) {
     show(0)
     pinned = true
-    return
   }
   if (!props.disabledReason) emit('click', event)
 }

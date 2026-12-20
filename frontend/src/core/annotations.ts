@@ -34,6 +34,11 @@ export function overlaps(a: Span, b: Span) {
   return a.start < b.end && b.start < a.end
 }
 
+export function labelGroups(labels: Label[], path: string[]) {
+  return [null, ...path].map(parent => labels.filter(label => label.parent === parent))
+    .filter(group => group.length)
+}
+
 export function labelPath(labels: Label[], code: string): string[] | null {
   const path: string[] = []
   if (!code) return path

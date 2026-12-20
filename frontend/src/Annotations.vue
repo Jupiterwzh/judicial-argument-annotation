@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { labelGroups, labelPath } from './core/annotations'
 import { ChevronDown, ChevronRight, CircleCheck, ClipboardList, Tags, Trash2, X } from '@lucide/vue'
 import type { Workbench } from './core'
 import ToolButton from './ToolButton.vue'
@@ -23,8 +24,10 @@ const problems = computed(() => {
   return { global, messages, items, onlyLabels: items.every(item => !item.complete) }
 })
 const labelStyles = useLabelStyles(w)
-const palette = computed(() => [null, ...active.value?.labels ?? w.labels.map(label => label.code)]
-  .map(parent => w.labels.filter(label => label.parent === parent)).filter(group => group.length))
+const preview = ref<string[]>([])
+watch([() => w.doc?.id, active], () => { preview.value = [] })
+const path = computed(() => active.value?.labels ?? preview.value)
+const palette = computed(() => labelGroups(w.labels, path.value))
 const labels = computed(() => new Map(w.labels.map(label => [label.code, label.name])))
 const list = ref<HTMLElement>()
 const validation = ref<HTMLElement>()
@@ -46,7 +49,8 @@ function nextProblem() {
 defineExpose({ locate, nextProblem })
 
 function label(code: string) {
-  if (active.value && w.setLabel(active.value.id, code)) locate()
+  if (!active.value) preview.value = labelPath(w.labels, code) ?? []
+  else if (w.setLabel(active.value.id, code)) locate()
 }
 </script>
 
@@ -108,6 +112,7 @@ function label(code: string) {
           <ToolButton class="icon" label="取消选中" hint="取消当前选择，保留标注"
                       :disabled-reason="disableSelection ? '请先结束当前操作' : ''" @click="emit('locate', null)"><X /></ToolButton>
         </template>
+        <button v-else-if="preview.length" class="push" @click="label('')">清除标签</button>
       </div>
       <div v-if="!folded" class="options">
         <template v-for="(group, index) in palette" :key="index">
@@ -119,7 +124,7 @@ function label(code: string) {
             <ToolButton v-for="entry in group" :key="entry.code" :style="labelStyles.get(entry.code)"
                         :label="entry.code + ' ' + entry.name" :hint="entry.description"
                         :explain-on-click="!active" :disabled="locked && !!active"
-                        :aria-pressed="active?.labels.includes(entry.code)" @click="label(entry.code)">
+                        :aria-pressed="path.includes(entry.code)" @click="label(entry.code)">
               <b>{{ entry.code }}</b>{{ entry.name }}
             </ToolButton>
           </div>

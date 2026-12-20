@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWorkbench } from './index'
+import { labelGroups, labelPath } from './annotations'
 import type { DocumentCopy, Label } from './index'
 
 function label(code: string, parent: string | null = null, terminal = true, proposition = true): Label {
@@ -12,6 +13,16 @@ const copy: DocumentCopy = {
   labels: [label('SF'), label('GM', null, false), label('GM-L', 'GM'),
     label('SM'), label('SM-C', 'SM'), label('Non', null, true, false)],
 }
+
+it('速览与选择标签仅展开当前路径下的子类型', () => {
+  const groups = (code: string) => labelGroups(copy.labels, labelPath(copy.labels, code)!)
+    .map(group => group.map(option => option.code))
+  const roots = ['SF', 'GM', 'SM', 'Non']
+  expect(groups('')).toEqual([roots])
+  expect(groups('GM')).toEqual([roots, ['GM-L']])
+  expect(groups('SM-C')).toEqual([roots, ['SM-C']])
+  expect(groups('SF')).toEqual([roots])
+})
 
 async function setup() {
   const fetch = vi.fn<typeof globalThis.fetch>()
