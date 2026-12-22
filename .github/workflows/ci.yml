@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      e2e:
+        description: 运行浏览器验收
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.paths.outputs.docs }}
+      frontend: ${{ steps.paths.outputs.frontend }}
+      backend: ${{ steps.paths.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python tools/check_title.py --title="$TITLE"
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            BASE=$(git merge-base "$BASE" "$HEAD_SHA")
+          fi
+          changed() {
+            if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+              echo true
+            elif git diff --quiet "$BASE" "$HEAD_SHA" -- .github/workflows/ "$@"; then
+              echo false
+            else
+              [[ $? == 1 ]] || exit 1
+              echo true
+            fi
+          }
+          docs=$(changed '*.md' tools/doccheck/)
+          frontend=$(changed frontend/ .editorconfig)
+          backend=$(changed backend/ .editorconfig)
+          printf 'docs=%s\nfrontend=%s\nbackend=%s\n' "$docs" "$frontend" "$backend" >> "$GITHUB_OUTPUT"
+
+  docs:
+    needs: scope
+    if: needs.scope.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/doccheck/check.py
+
+  frontend:
+    needs: scope
+    if: needs.scope.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    needs: scope
+    if: needs.scope.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - run: mvn -B -ntp verify
+        working-directory: backend
+
+  e2e:
+    if: github.event_name == 'workflow_dispatch' && inputs.e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          mvn -B -ntp -f ../backend/pom.xml spring-boot:run "-Dspring-boot.run.arguments=--demo.temporary=true --server.port=18080" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl -fsS --retry 60 --retry-delay 2 --retry-connrefused http://127.0.0.1:18080/api/documents -o /dev/null
+          npm run e2e
+
+  gate:
+    name: CI Gate
+    needs: [scope, docs, frontend, backend, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+          E2E: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e }}
+        shell: python
+        run: |
+          import json, os
+          jobs = json.loads(os.environ["RESULTS"])
+          flags = dict(jobs["scope"]["outputs"], scope="true", e2e=os.environ["E2E"])
+          for name, job in jobs.items():
+              expected = {"true": "success", "false": "skipped"}[flags[name]]
+              if job["result"] != expected:
+                  raise SystemExit(f"{name}: {job['result']}, expected {expected}")
