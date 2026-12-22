@@ -45,24 +45,42 @@ export interface Issue {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public issues: Issue[]) {
+  constructor(
+    message: string,
+    public status: number,
+    public issues: Issue[],
+  ) {
     super(message)
   }
 }
 
-export async function request<T>(path: string, method = 'GET', body?: string, key = '', signal?: AbortSignal): Promise<T> {
+export async function request<T>(
+  path: string,
+  method = 'GET',
+  body?: string,
+  key = '',
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(path, {
     method,
     signal,
     cache: 'no-store',
-    headers: body ? { 'Content-Type': 'application/json', ...(key && { 'Idempotency-Key': key }) } : {},
+    headers: body
+      ? { 'Content-Type': 'application/json', ...(key && { 'Idempotency-Key': key }) }
+      : {},
     body,
   })
   if (!response.ok) {
     const problem = await response.json().catch(() => null)
-    const issues = (problem?.issues ?? []).map(({ message, itemId }: { message: string, itemId?: string }) =>
-      itemId ? { message, id: itemId } : { message })
-    throw new ApiError(problem?.message || `请求失败（${response.status}）`, response.status, issues)
+    const issues = (problem?.issues ?? []).map(
+      ({ message, itemId }: { message: string; itemId?: string }) =>
+        itemId ? { message, id: itemId } : { message },
+    )
+    throw new ApiError(
+      problem?.message || `请求失败（${response.status}）`,
+      response.status,
+      issues,
+    )
   }
   return response.json()
 }
@@ -80,7 +98,12 @@ export function createApi() {
       const body = JSON.stringify(payload)
       const key = pending.get(path + body) ?? crypto.randomUUID()
       pending.set(path + body, key)
-      const result = await request<DocumentCopy>(path, action === 'draft' ? 'PUT' : 'POST', body, key)
+      const result = await request<DocumentCopy>(
+        path,
+        action === 'draft' ? 'PUT' : 'POST',
+        body,
+        key,
+      )
       pending.clear()
       return result
     },

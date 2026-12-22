@@ -7,10 +7,12 @@ import type { RelationCopy } from '../src/core/relations'
 const test = base.extend<{ sample: DocumentCopy[] }>({
   sample: async ({ request, context }, use) => {
     const summaries: Summary[] = await (await request.get('/api/documents')).json()
-    const sample: DocumentCopy[] = await Promise.all(summaries.map(async entry =>
-      (await request.get('/api/documents/' + entry.id)).json()))
-    expect(sample.map(d => d.title)).toEqual([
-      expect.stringContaining('余某与徐某'), expect.stringContaining('陈某与林某'),
+    const sample: DocumentCopy[] = await Promise.all(
+      summaries.map(async (entry) => (await request.get('/api/documents/' + entry.id)).json()),
+    )
+    expect(sample.map((d) => d.title)).toEqual([
+      expect.stringContaining('余某与徐某'),
+      expect.stringContaining('陈某与林某'),
       expect.stringContaining('青禾公司与云川公司'),
     ])
     for (const doc of sample) {
@@ -18,11 +20,14 @@ const test = base.extend<{ sample: DocumentCopy[] }>({
       expect(doc.items).toHaveLength(0)
     }
     const written = new Map<string, DocumentCopy>()
-    await context.route('**/api/documents/*/*', async route => {
+    await context.route('**/api/documents/*/*', async (route) => {
       const url = new URL(route.request().url())
       const id = url.pathname.split('/').at(-2)!
-      const original = sample.find(doc => doc.id === id)
-      if (!original || route.request().postDataJSON().version > (written.get(id) ?? original).version) {
+      const original = sample.find((doc) => doc.id === id)
+      if (
+        !original ||
+        route.request().postDataJSON().version > (written.get(id) ?? original).version
+      ) {
         return route.abort()
       }
       const response = await route.fetch()
@@ -36,7 +41,7 @@ const test = base.extend<{ sample: DocumentCopy[] }>({
       await use(sample)
     } finally {
       for (const [id, copy] of written) {
-        const original = sample.find(doc => doc.id === id)!
+        const original = sample.find((doc) => doc.id === id)!
         const path = '/api/documents/' + id
         let version = copy.version
         if (copy.submitted) {
@@ -58,22 +63,32 @@ const test = base.extend<{ sample: DocumentCopy[] }>({
 })
 
 async function locateText(page: Page, text: string, last = false) {
-  return page.locator('#source').evaluate((source, { text, last }) => {
-    const span = [...source.querySelectorAll('span')].filter(el => el.textContent?.includes(text)).at(last ? -1 : 0)!
-    const node = span.firstChild!
-    const content = span.textContent!
-    const start = last ? content.lastIndexOf(text) : content.indexOf(text)
-    const range = document.createRange()
-    range.setStart(node, start)
-    range.setEnd(node, start + text.length)
-    const scroll = source.closest('.paper-scroll')!
-    scroll.scrollTop += range.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 120
-    const rects = [...range.getClientRects()]
-    const first = rects[0]
-    const end = rects.at(-1)!
-    return { x1: first.left + 2, y1: first.top + first.height / 2,
-      x2: end.right - 2, y2: end.top + end.height / 2 }
-  }, { text, last })
+  return page.locator('#source').evaluate(
+    (source, { text, last }) => {
+      const span = [...source.querySelectorAll('span')]
+        .filter((el) => el.textContent?.includes(text))
+        .at(last ? -1 : 0)!
+      const node = span.firstChild!
+      const content = span.textContent!
+      const start = last ? content.lastIndexOf(text) : content.indexOf(text)
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, start + text.length)
+      const scroll = source.closest('.paper-scroll')!
+      scroll.scrollTop +=
+        range.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 120
+      const rects = [...range.getClientRects()]
+      const first = rects[0]
+      const end = rects.at(-1)!
+      return {
+        x1: first.left + 2,
+        y1: first.top + first.height / 2,
+        x2: end.right - 2,
+        y2: end.top + end.height / 2,
+      }
+    },
+    { text, last },
+  )
 }
 
 async function draw(page: Page, text: string, last = false) {
@@ -97,10 +112,11 @@ async function resize(page: Page, edge: 'start' | 'end', text: string) {
   await page.mouse.up()
 }
 
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name, exact: typeof name === 'string' })
 
 async function save(page: Page) {
-  const response = page.waitForResponse(r => r.url().endsWith('/draft'))
+  const response = page.waitForResponse((r) => r.url().endsWith('/draft'))
   await button(page, '保存').click()
   return (await response).status()
 }
@@ -128,7 +144,7 @@ test('两页帮助只讲工作台操作，桌面和窄屏均可读至末尾并�
         expect(text).not.toContain('SM-C')
       }
       const content = help.locator('.modal-content')
-      expect(await content.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
       const end = content.locator('p').last()
       await end.scrollIntoViewIfNeeded()
       await expect(end).toBeInViewport({ ratio: 1 })
@@ -145,13 +161,13 @@ test('速览支持悬停、点击和键盘，选中后正常标注', async ({ pa
   const tip = page.getByRole('tooltip')
   const labels = sample[0].labels
   const options = page.locator('.choices button')
-  const roots = labels.filter(label => !label.parent)
+  const roots = labels.filter((label) => !label.parent)
   const child = button(page, 'GM-L 法律条文')
   await expect(options).toHaveCount(roots.length)
   await expect(child).toHaveCount(0)
   await button(page, '标签速览').focus()
   await page.keyboard.press('Tab')
-  await expect(tip).toContainText(labels.find(label => !label.parent)!.description)
+  await expect(tip).toContainText(labels.find((label) => !label.parent)!.description)
   await page.keyboard.press('Escape')
   for (const entry of roots) {
     const choice = button(page, entry.code + ' ' + entry.name)
@@ -180,21 +196,47 @@ test('速览支持悬停、点击和键盘，选中后正常标注', async ({ pa
   await child.click()
   await expect(tip).toHaveCount(0)
   await expect(page.locator('article')).toContainText('GM-L')
-  const color = await child.evaluate(el => getComputedStyle(el).getPropertyValue('--tag'))
+  const color = await child.evaluate((el) => getComputedStyle(el).getPropertyValue('--tag'))
   for (const selector of ['article', '#source [data-id]']) {
-    expect(await page.locator(selector).evaluate(el => getComputedStyle(el).getPropertyValue('--tag'))).toBe(color)
+    expect(
+      await page.locator(selector).evaluate((el) => getComputedStyle(el).getPropertyValue('--tag')),
+    ).toBe(color)
   }
   expect(await save(page)).toBe(200)
 })
 
 test('动态加载新增标签树，前端按配置处理三级路径、配色和编号', async ({ page, sample }) => {
-  const root = { code: 'T', name: '新增类型', description: '测试用新类型', terminal: false, parent: null,
-    proposition: true, individual: true, normative: false }
+  const root = {
+    code: 'T',
+    name: '新增类型',
+    description: '测试用新类型',
+    terminal: false,
+    parent: null,
+    proposition: true,
+    individual: true,
+    normative: false,
+  }
   const child = { ...root, code: 'T2', name: '子级', parent: 'T' }
-  const leaf = { ...child, code: 'T3', name: '末级', parent: 'T2', terminal: true, description: '测试用末级说明' }
-  const extra = { ...root, code: 'NT', name: '附注', terminal: true, proposition: false, individual: null, normative: null }
-  await page.route('**/api/documents/' + sample[0].id, route =>
-    route.fulfill({ json: { ...sample[0], labels: [leaf, child, root, extra] } }))
+  const leaf = {
+    ...child,
+    code: 'T3',
+    name: '末级',
+    parent: 'T2',
+    terminal: true,
+    description: '测试用末级说明',
+  }
+  const extra = {
+    ...root,
+    code: 'NT',
+    name: '附注',
+    terminal: true,
+    proposition: false,
+    individual: null,
+    normative: null,
+  }
+  await page.route('**/api/documents/' + sample[0].id, (route) =>
+    route.fulfill({ json: { ...sample[0], labels: [leaf, child, root, extra] } }),
+  )
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
   const third = button(page, 'T3 末级')
@@ -215,7 +257,7 @@ test('动态加载新增标签树，前端按配置处理三级路径、配色�
   await expect(page.locator('.validation')).toHaveText('满足提交条件')
   const mark = page.locator('#source [data-id]')
   await expect(mark).toHaveAttribute('data-number', 'P1')
-  const color = () => mark.evaluate(el => getComputedStyle(el).getPropertyValue('--tag'))
+  const color = () => mark.evaluate((el) => getComputedStyle(el).getPropertyValue('--tag'))
   const first = await color()
   await button(page, 'NT 附注').click()
   await expect(mark).toHaveAttribute('data-number', 'NT')
@@ -223,7 +265,10 @@ test('动态加载新增标签树，前端按配置处理三级路径、配色�
   await expect(third).toHaveCount(0)
 })
 
-test('提交问题仅提示一次，进出方向相反，连续触发和减少动态效果时仍可定位', async ({ page, sample }) => {
+test('提交问题仅提示一次，进出方向相反，连续触发和减少动态效果时仍可定位', async ({
+  page,
+  sample,
+}) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
@@ -233,14 +278,17 @@ test('提交问题仅提示一次，进出方向相反，连续触发和减少�
   await expect(toast).toContainText('至少一条命题')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.validation')).toBeFocused()
-  const [entering, resting, leaving] = await toast.evaluate(element => {
+  const [entering, resting, leaving] = await toast.evaluate((element) => {
     const animations = element.getAnimations()
-    return [0, 500, 2900].map(time => {
+    return [0, 500, 2900].map((time) => {
       for (const animation of animations) {
         animation.pause()
         animation.currentTime = time
       }
-      return { top: element.getBoundingClientRect().top, opacity: Number(getComputedStyle(element).opacity) }
+      return {
+        top: element.getBoundingClientRect().top,
+        opacity: Number(getComputedStyle(element).opacity),
+      }
     })
   })
   for (const frame of [entering, leaving]) {
@@ -257,14 +305,20 @@ test('提交问题仅提示一次，进出方向相反，连续触发和减少�
   await submit.click()
   await expect(toast).toHaveText('请补全标签再提交')
   await expect(toast).toHaveCSS('animation-name', 'none')
-  expect(await page.locator('[data-id].selected').evaluateAll(nodes =>
-    nodes.flatMap(node => node.getAnimations()).length)).toBe(0)
+  expect(
+    await page
+      .locator('[data-id].selected')
+      .evaluateAll((nodes) => nodes.flatMap((node) => node.getAnimations()).length),
+  ).toBe(0)
   await expect(page.locator('#source .selected')).toHaveText(text)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('article')).toContainText('请补全标签')
 })
 
-test('提交定位后原文和列表同步闪烁，同一命题可重新触发，手动选择不闪烁', async ({ page, sample }) => {
+test('提交定位后原文和列表同步闪烁，同一命题可重新触发，手动选择不闪烁', async ({
+  page,
+  sample,
+}) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
   await button(page, '切换文书').click()
@@ -273,10 +327,12 @@ test('提交定位后原文和列表同步闪烁，同一命题可重新触发�
   const text = '本案的争议焦点是各批次的实际交付数量、货物质量及相应价款。'
   await draw(page, text)
   const selected = page.locator('[data-id].selected')
-  const count = () => selected.evaluateAll(nodes => nodes.map(el => el.getAnimations().length))
+  const count = () => selected.evaluateAll((nodes) => nodes.map((el) => el.getAnimations().length))
   expect(await count()).toEqual([0, 0])
   await page.keyboard.press('Escape')
-  await page.locator('.paper-scroll').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await page.locator('.paper-scroll').evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
   await expect(page.locator('#source [data-id]')).not.toBeInViewport()
   for (let attempt = 0; attempt < 2; attempt++) {
     await button(page, '提交').click()
@@ -285,7 +341,7 @@ test('提交定位后原文和列表同步闪烁，同一命题可重新触发�
     await expect(page.locator('article.selected')).toBeInViewport()
     expect(await count()).toEqual([1, 1])
     for (const node of await selected.all()) {
-      const changed = await node.evaluate(el => {
+      const changed = await node.evaluate((el) => {
         const [animation] = el.getAnimations()
         if (animation.playState !== 'running') return false
         animation.pause()
@@ -293,7 +349,9 @@ test('提交定位后原文和列表同步闪烁，同一命题可重新触发�
         const color = getComputedStyle(el).backgroundColor
         const top = el.getBoundingClientRect().top
         animation.currentTime = Number(animation.effect!.getTiming().duration) / 2
-        return color !== getComputedStyle(el).backgroundColor && top === el.getBoundingClientRect().top
+        return (
+          color !== getComputedStyle(el).backgroundColor && top === el.getBoundingClientRect().top
+        )
       })
       expect(changed).toBe(true)
     }
@@ -310,10 +368,14 @@ test('提交遇到服务端校验问题可从提示定位并修改后提交', as
   await button(page, /个别事实判断/).click()
   await page.keyboard.press('Escape')
   const message = '请核对片段的标签'
-  await page.route('**/api/documents/*/submit', route => {
-    const itemId = route.request().postDataJSON().items[0].id
-    return route.fulfill({ status: 422, json: { message, issues: [{ itemId, message }] } })
-  }, { times: 1 })
+  await page.route(
+    '**/api/documents/*/submit',
+    (route) => {
+      const itemId = route.request().postDataJSON().items[0].id
+      return route.fulfill({ status: 422, json: { message, issues: [{ itemId, message }] } })
+    },
+    { times: 1 },
+  )
   await button(page, '提交').click()
   await button(page, '确认提交').click()
   await expect(page.locator('.toast')).toHaveText(message)
@@ -351,7 +413,8 @@ test('鼠标划选、标签补全、刷新恢复、提交后只读及撤回重�
   await button(page, /个别事实判断/).click()
   await expect(item.last()).toContainText('SF')
   await expect(page.getByText('满足提交条件')).toBeVisible()
-  if (process.env.WORKBENCH_SCREENSHOT) await page.screenshot({ path: process.env.WORKBENCH_SCREENSHOT })
+  if (process.env.WORKBENCH_SCREENSHOT)
+    await page.screenshot({ path: process.env.WORKBENCH_SCREENSHOT })
   for (let attempt = 0; attempt < 2; attempt++) {
     await button(page, '提交').click()
     await button(page, '确认提交').click()
@@ -451,12 +514,17 @@ test('双窗口旧版本不能覆盖新草稿', async ({ page, context, sample }
   await expect(page.locator('article')).toContainText(first)
 })
 
-test('未改动不写入，持续编辑满 30 秒保存，期间修改留待下轮并可刷新恢复', async ({ page, sample }) => {
+test('未改动不写入，持续编辑满 30 秒保存，期间修改留待下轮并可刷新恢复', async ({
+  page,
+  sample,
+}) => {
   await page.clock.install()
   let writes = 0
   let release!: () => void
-  const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/documents/*/draft', async route => {
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/documents/*/draft', async (route) => {
     if (++writes === 1) await gate
     await route.fallback()
   })
@@ -496,7 +564,7 @@ test('未改动不写入，持续编辑满 30 秒保存，期间修改留待下�
 test('调整裁判理由时自动保存遇到冲突，停止重试并支持显式重载', async ({ page, sample }) => {
   await page.clock.install()
   let writes = 0
-  await page.route('**/api/documents/*/draft', route => {
+  await page.route('**/api/documents/*/draft', (route) => {
     writes++
     return route.fulfill({ status: 409, json: { message: '版本已变化' } })
   })
@@ -550,7 +618,11 @@ test('无需预选即可连续在原文拆分，支持撤销和两处删除入�
     await page.mouse.click(x2, y2)
   }
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('#source [data-id]')).toHaveText(['当事人应当按照', '约定全面履行', '自己的义务。'])
+  await expect(page.locator('#source [data-id]')).toHaveText([
+    '当事人应当按照',
+    '约定全面履行',
+    '自己的义务。',
+  ])
   await expect(item.filter({ hasText: 'GM-L' })).toHaveCount(3)
   await page.keyboard.press('Escape')
   await expect(button(page, '选择')).toHaveAttribute('aria-pressed', 'true')
@@ -558,7 +630,10 @@ test('无需预选即可连续在原文拆分，支持撤销和两处删除入�
   await expect(page.locator('#source [data-id]').first()).toHaveCSS('cursor', 'pointer')
   await expect(page.locator('[data-edge="end"]')).toHaveCSS('cursor', 'ew-resize')
   await button(page, '撤销').click()
-  await expect(page.locator('#source [data-id]')).toHaveText(['当事人应当按照', '约定全面履行自己的义务。'])
+  await expect(page.locator('#source [data-id]')).toHaveText([
+    '当事人应当按照',
+    '约定全面履行自己的义务。',
+  ])
   await button(page, '删除 P2').click()
   await expect(item).toHaveCount(1)
   await button(page, '撤销').click()
@@ -599,14 +674,21 @@ test('裁判理由两端拖过已有命题时松手即提示，保留上一次�
   await draw(page, text)
   const original = await page.locator('#source').textContent()
   await button(page, '调整裁判理由范围').click()
-  const preview = () => page.locator('#source .inside').evaluateAll(parts => parts.map(el => el.textContent).join(''))
+  const preview = () =>
+    page
+      .locator('#source .inside')
+      .evaluateAll((parts) => parts.map((el) => el.textContent).join(''))
   const box = page.locator('.range-box').first()
   await resize(page, 'start', '自成立时生效。')
   await resize(page, 'end', '对方可以请求其支付。')
   const valid = await preview()
   expect(valid).toMatch(/^自成立时生效。.*对方可以请求其支付。$/)
   await expect(page.locator('.toast')).toHaveCount(0)
-  for (const [edge, part] of [['start', '约定全面'], ['end', '当事人应当'], ['start', '对方可以请求其支付。']] as const) {
+  for (const [edge, part] of [
+    ['start', '约定全面'],
+    ['end', '当事人应当'],
+    ['start', '对方可以请求其支付。'],
+  ] as const) {
     await dragEdge(page, edge, part)
     await expect(box).toHaveCSS('box-shadow', /rgb\(179, 55, 48\)/)
     await page.mouse.up()
@@ -635,7 +717,10 @@ test('全文可划选和定位，越界与重叠实时变红且不改动命题',
   await full.check()
   const toast = page.locator('.toast')
   const marked = page.locator('#source [data-id]')
-  const pulses = () => page.locator('#source .inside').evaluateAll(nodes => nodes.flatMap(el => el.getAnimations()).length)
+  const pulses = () =>
+    page
+      .locator('#source .inside')
+      .evaluateAll((nodes) => nodes.flatMap((el) => el.getAnimations()).length)
   await draw(page, '本院认为，')
   await expect(toast).toHaveText('请在裁判理由范围内划选')
   expect(await pulses()).toBe(1)
@@ -646,8 +731,11 @@ test('全文可划选和定位，越界与重叠实时变红且不改动命题',
   await page.mouse.move(inside.x2, inside.y2, { steps: 8 })
   const rejected = page.locator('#source.rejected')
   await expect(rejected).toHaveCount(1)
-  expect(await rejected.evaluate(el => getComputedStyle(el.firstElementChild!, '::selection').backgroundColor))
-    .toBe('rgb(255, 198, 194)')
+  expect(
+    await rejected.evaluate(
+      (el) => getComputedStyle(el.firstElementChild!, '::selection').backgroundColor,
+    ),
+  ).toBe('rgb(255, 198, 194)')
   await page.mouse.up()
   await expect(toast).toHaveText('请在裁判理由范围内划选')
   await expect(marked).toHaveCount(0)
@@ -661,16 +749,22 @@ test('全文可划选和定位，越界与重叠实时变红且不改动命题',
   await page.locator('article .entry').click()
   await expect(full).toBeChecked()
   await expect(marked).toHaveCSS('-webkit-text-stroke-width', '0.304px')
-  await expect(page.locator('#source .outside').first()).toHaveCSS('-webkit-text-stroke-width', '0px')
-  const decoration = () => marked.evaluate(el => {
-    const style = getComputedStyle(el)
-    return [style.outline, style.boxShadow, style.border]
-  })
+  await expect(page.locator('#source .outside').first()).toHaveCSS(
+    '-webkit-text-stroke-width',
+    '0px',
+  )
+  const decoration = () =>
+    marked.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return [style.outline, style.boxShadow, style.border]
+    })
   const initial = await decoration()
   await draw(page, '本院认为，')
   await expect(marked).toHaveClass(/selected/)
   expect(await pulses()).toBe(2)
-  await marked.evaluate(el => { el.getAnimations()[0].currentTime = 310 })
+  await marked.evaluate((el) => {
+    el.getAnimations()[0].currentTime = 310
+  })
   expect(await decoration()).toEqual(initial)
   await expect.poll(pulses).toBe(0)
   await dragEdge(page, 'start', '本院认为，')
@@ -697,20 +791,25 @@ test('裁判理由在视口外时提示方向，不强制滚动或切换视图',
   const doc = sample[0]
   const prefix = '案情摘要。\n'.repeat(40)
   const text = prefix + '裁判理由。' + '\n附录内容。'.repeat(40)
-  await page.route('**/api/documents/' + doc.id, route => route.fulfill({
-    json: { ...doc, text, range: { start: prefix.length, end: prefix.length + 5 } },
-  }))
+  await page.route('**/api/documents/' + doc.id, (route) =>
+    route.fulfill({
+      json: { ...doc, text, range: { start: prefix.length, end: prefix.length + 5 } },
+    }),
+  )
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   const full = page.getByRole('checkbox', { name: '显示全文' })
   await full.check()
-  for (const [part, hint] of [['案情摘要', '下方'], ['附录内容', '上方']]) {
+  for (const [part, hint] of [
+    ['案情摘要', '下方'],
+    ['附录内容', '上方'],
+  ]) {
     await draw(page, part, hint === '上方')
     await expect(page.locator('.range-direction')).toContainText(hint)
     await expect(full).toBeChecked()
     const inside = page.locator('#source .inside')
     await expect(inside).not.toBeInViewport()
-    expect(await inside.evaluate(el => el.getAnimations().length)).toBe(0)
+    expect(await inside.evaluate((el) => el.getAnimations().length)).toBe(0)
   }
   await full.uncheck()
   await expect(page.locator('.range-direction')).toHaveCount(0)
@@ -725,7 +824,7 @@ test('全文只灰显范围外文字，拖动实时更新边界，支持还原�
   const original = Array.from(text).slice(range.start, range.end).join('')
   await expect(full).not.toBeChecked()
   await expect(source).toHaveText(original)
-  const ink = await source.evaluate(el => getComputedStyle(el).color)
+  const ink = await source.evaluate((el) => getComputedStyle(el).color)
   await full.check()
   await expect(source).toHaveText(text)
   await expect(page.locator('.range-box')).toHaveCount(0)
@@ -769,7 +868,9 @@ test('全文只灰显范围外文字，拖动实时更新边界，支持还原�
 test('基于现有裁判理由调整单端，取消、确认、撤销和长文首尾定位', async ({ page, sample }) => {
   await page.goto('/')
   await expect(page.locator('h1')).toHaveText(sample[0].title)
-  const original = Array.from(sample[0].text).slice(sample[0].range.start, sample[0].range.end).join('')
+  const original = Array.from(sample[0].text)
+    .slice(sample[0].range.start, sample[0].range.end)
+    .join('')
   const inside = page.locator('#source .inside')
   const adjust = button(page, '调整裁判理由范围')
   await adjust.click()
@@ -813,7 +914,7 @@ test('缩短和扩展起点时编号跟随预览，松手前不改草稿，取�
     await expect(mark).toHaveText(text)
     expect(await source.textContent()).toBe(expectedBody)
     await expect(entry).toContainText(original)
-    const left = await mark.evaluate(el => el.getClientRects()[0].left)
+    const left = await mark.evaluate((el) => el.getClientRects()[0].left)
     const frame = await page.locator('.ghost').first().boundingBox()
     expect(Math.abs(frame!.x - left)).toBeLessThan(1)
   }
@@ -853,7 +954,7 @@ test('拖动两端跨行调整，重叠保护且撤销保留标签', async ({ pa
   await expect(active).toHaveText(prefix + primary)
   await resize(page, 'end', extension)
   await expect(active).toHaveText(prefix + primary + extension)
-  expect(await active.evaluate(el => el.getClientRects().length)).toBeGreaterThan(1)
+  expect(await active.evaluate((el) => el.getClientRects().length)).toBeGreaterThan(1)
   const suffix = '或者不履行其他金钱债务的，'
   const { x1, y1 } = await locateText(page, suffix)
   await dragEdge(page, 'start', suffix)
@@ -865,13 +966,16 @@ test('拖动两端跨行调整，重叠保护且撤销保留标签', async ({ pa
   await page.mouse.up()
   await expect(active).toHaveText(prefix + primary + extension)
   for (const edge of ['start', 'end']) {
-    expect(await active.evaluate((el, which) => {
-      const rects = [...el.getClientRects()]
-      const line = which === 'start' ? rects[0] : rects.at(-1)!
-      const x = which === 'start' ? line.left : line.right
-      return [line.top + 2, line.top + line.height / 2, line.bottom - 2].every(y =>
-        document.elementFromPoint(x, y)?.getAttribute('data-edge') === which)
-    }, edge)).toBe(true)
+    expect(
+      await active.evaluate((el, which) => {
+        const rects = [...el.getClientRects()]
+        const line = which === 'start' ? rects[0] : rects.at(-1)!
+        const x = which === 'start' ? line.left : line.right
+        return [line.top + 2, line.top + line.height / 2, line.bottom - 2].every(
+          (y) => document.elementFromPoint(x, y)?.getAttribute('data-edge') === which,
+        )
+      }, edge),
+    ).toBe(true)
   }
   await resize(page, 'end', '对方可以')
   await expect(page.locator('.toast')).toHaveText('命题重叠')
@@ -900,7 +1004,10 @@ test('点击原文和列表空白取消选中，点击标签和工具保留选�
   await button(page, '放大字号').click()
   await expect(mark).toHaveClass(/selected/)
   for (const area of ['.paper', '.entries', '#source span:not([data-id])']) {
-    await page.locator(area).first().click({ position: { x: 8, y: 7 } })
+    await page
+      .locator(area)
+      .first()
+      .click({ position: { x: 8, y: 7 } })
     await expect(button(page, '删除')).toBeDisabled()
     await expect(page.locator('[data-edge]')).toHaveCount(0)
     await mark.click()
@@ -928,8 +1035,9 @@ test('选择与相邻划选共存，重复或重叠仅显示临时提示', async
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(marks).toHaveText([first, second])
   await expect(toast).toHaveCSS('opacity', '1')
-  await expect.poll(() => toast.evaluate(el => Number(getComputedStyle(el).opacity)),
-    { intervals: [100] }).toBeLessThan(0.9)
+  await expect
+    .poll(() => toast.evaluate((el) => Number(getComputedStyle(el).opacity)), { intervals: [100] })
+    .toBeLessThan(0.9)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await marks.last().click()
   await expect(page.locator('article .entry').last()).toHaveAttribute('aria-pressed', 'true')
@@ -939,12 +1047,14 @@ test('右下角显示字数，工具提示可聚焦、关闭且不超出窄屏',
   await page.goto('/')
   const { range, text } = sample[0]
   const count = page.locator('.reader > .word-count')
-  await expect(count).toHaveText((range.end - range.start) + ' 字')
-  expect(await count.evaluate(node => {
-    const panel = node.parentElement!.getBoundingClientRect()
-    const box = node.getBoundingClientRect()
-    return panel.right - box.right < 24 && panel.bottom - box.bottom < 12
-  })).toBe(true)
+  await expect(count).toHaveText(range.end - range.start + ' 字')
+  expect(
+    await count.evaluate((node) => {
+      const panel = node.parentElement!.getBoundingClientRect()
+      const box = node.getBoundingClientRect()
+      return panel.right - box.right < 24 && panel.bottom - box.bottom < 12
+    }),
+  ).toBe(true)
   await expect(page.locator('.reader footer')).toHaveCount(0)
   const full = page.getByRole('checkbox', { name: '显示全文' })
   await full.check()

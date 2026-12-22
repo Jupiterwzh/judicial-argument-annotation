@@ -2,12 +2,27 @@ import { computed, reactive, ref, shallowRef } from 'vue'
 import { ApiError, type Issue, type Summary } from './api'
 import { describe } from './annotations'
 import { argumentRules, descendants, type EndpointOptions } from './arguments'
-import { relationApi, type Edit, type PartialRow, type Preview, type Ref,
-  type RelationCopy, type RelationTable, type RelationType, type Row, type Write } from './relations'
+import {
+  relationApi,
+  type Edit,
+  type PartialRow,
+  type Preview,
+  type Ref,
+  type RelationCopy,
+  type RelationTable,
+  type RelationType,
+  type Row,
+  type Write,
+} from './relations'
 
 type Snapshot = RelationTable & { nextNumber: number }
-type PendingEdit = { action: Edit['action'], partial: PartialRow, groups?: Ref[][], unresolved?: RelationType[] }
-type PendingWrite = { action: Write, snapshot: Snapshot, execute: () => Promise<RelationCopy> }
+type PendingEdit = {
+  action: Edit['action']
+  partial: PartialRow
+  groups?: Ref[][]
+  unresolved?: RelationType[]
+}
+type PendingWrite = { action: Write; snapshot: Snapshot; execute: () => Promise<RelationCopy> }
 export type RelationWorkbench = ReturnType<typeof useRelations>
 
 function message(error: unknown) {
@@ -29,9 +44,14 @@ export function useRelations(preferredId?: string) {
   const selection = shallowRef<Ref[]>([])
   const focus = shallowRef<Ref>()
   const selected = computed(() => focus.value ?? selection.value.at(-1) ?? null)
-  const selectedIds = computed(() => new Set((focus.value ? [focus.value] : selection.value).map(item => item.id)))
-  const active = computed(() => !quick.value && selection.value.length === 1
-    ? table.value.rows.find(row => row.id === selection.value[0].id) : undefined)
+  const selectedIds = computed(
+    () => new Set((focus.value ? [focus.value] : selection.value).map((item) => item.id)),
+  )
+  const active = computed(() =>
+    !quick.value && selection.value.length === 1
+      ? table.value.rows.find((row) => row.id === selection.value[0].id)
+      : undefined,
+  )
   const edit = shallowRef<PendingEdit>()
   const deleting = computed(() => edit.value?.action === 'delete')
   const position = ref(-1)
@@ -46,28 +66,40 @@ export function useRelations(preferredId?: string) {
   const conflict = ref(false)
   const labels = computed(() => doc.value?.labels ?? [])
   const items = computed(() => describe(doc.value?.items ?? [], labels.value))
-  const propositions = computed(() => items.value.filter(p => p.number !== null))
-  const rules = computed(() => argumentRules(labels.value, propositions.value, table.value.rows, doc.value?.types ?? []))
-  const type = computed(() => doc.value?.types.find(t => t.code === edit.value?.partial.type))
+  const propositions = computed(() => items.value.filter((p) => p.number !== null))
+  const rules = computed(() =>
+    argumentRules(labels.value, propositions.value, table.value.rows, doc.value?.types ?? []),
+  )
+  const type = computed(() => doc.value?.types.find((t) => t.code === edit.value?.partial.type))
   const applicable = (args: PartialRow['args'], id?: string, extend = false) =>
-    doc.value?.types.filter(t => rules.value.arrange(t, args, id, extend)) ?? []
+    doc.value?.types.filter((t) => rules.value.arrange(t, args, id, extend)) ?? []
   // 快速新建只接受按输入顺序就位的参数，不能让自动换位把终点当成起点。
   function inOrder(type: RelationType, args: PartialRow['args'], extend = false) {
     const placed = rules.value.arrange(type, args, undefined, extend)
     return placed && args.every((item, i) => placed[i]?.id === item?.id)
   }
-  const creationTypes = computed(() => doc.value?.types.filter(type =>
-    selection.value.length >= type.min && (quick.value
-      ? inOrder(type, selection.value) : rules.value.arrange(type, selection.value))) ?? [])
+  const creationTypes = computed(
+    () =>
+      doc.value?.types.filter(
+        (type) =>
+          selection.value.length >= type.min &&
+          (quick.value
+            ? inOrder(type, selection.value)
+            : rules.value.arrange(type, selection.value)),
+      ) ?? [],
+  )
   function viable(args: Ref[]) {
-    return doc.value?.types.some(type => inOrder(type, args, true))
+    return doc.value?.types.some((type) => inOrder(type, args, true))
   }
   const nextOptions = computed(() => {
     if (!quick.value || edit.value || locked.value) return
-    return rules.value.available().filter(item => !selectedIds.value.has(item.id) && viable([...selection.value, item]))
+    return rules.value
+      .available()
+      .filter((item) => !selectedIds.value.has(item.id) && viable([...selection.value, item]))
   })
   function createSelection() {
-    const type = creationTypes.value.find(t => inOrder(t, selection.value)) ?? creationTypes.value[0]
+    const type =
+      creationTypes.value.find((t) => inOrder(t, selection.value)) ?? creationTypes.value[0]
     if (type) start('add', selection.value, undefined, type.code)
   }
   function setSelection(args: Ref[]) {
@@ -80,9 +112,13 @@ export function useRelations(preferredId?: string) {
     if (quick.value) setSelection(viable(selection.value) ? selection.value : [])
   }
   function canAppend(row: PartialRow) {
-    const definition = doc.value?.types.find(t => t.code === row.type)
-    return !!definition && !row.args.includes(null) && row.args.length < (definition.max ?? Infinity) &&
+    const definition = doc.value?.types.find((t) => t.code === row.type)
+    return (
+      !!definition &&
+      !row.args.includes(null) &&
+      row.args.length < (definition.max ?? Infinity) &&
       !!rules.value.arrange(definition, [...row.args, null], row.id)
+    )
   }
   function withoutArgument(index: number) {
     const pending = edit.value
@@ -90,19 +126,25 @@ export function useRelations(preferredId?: string) {
     const { id, args } = pending.partial
     const next = args.slice()
     next.splice(index, 1)
-    if (next.length >= type.value.min && (next.includes(null) || !rules.value.occupied(next as Ref[], id))) return next
-    if (args[index]) return args.map((arg, i) => i === index ? null : arg)
+    if (
+      next.length >= type.value.min &&
+      (next.includes(null) || !rules.value.occupied(next as Ref[], id))
+    )
+      return next
+    if (args[index]) return args.map((arg, i) => (i === index ? null : arg))
   }
   function ports(groups: Ref[][]) {
     return rules.value.ports(doc.value!.types, groups)
   }
   function canConnect(from: Ref[], to: Ref[]) {
-    return doc.value!.types.some(t => from.some(a => to.some(b => rules.value.arrange(t, [a, b]))))
+    return doc.value!.types.some((t) =>
+      from.some((a) => to.some((b) => rules.value.arrange(t, [a, b]))),
+    )
   }
   const alternatives = computed(() => {
     const pending = edit.value
     if (quick.value && pending?.action === 'add') {
-      return doc.value!.types.filter(t => inOrder(t, pending.partial.args))
+      return doc.value!.types.filter((t) => inOrder(t, pending.partial.args))
     }
     if (!pending?.unresolved) return applicable(pending?.partial.args ?? [], pending?.partial.id)
     return rules.value.connection(doc.value!.types, pending.partial.args, pending.groups!)!.types
@@ -111,30 +153,41 @@ export function useRelations(preferredId?: string) {
     const pending = edit.value
     if (!pending?.groups) return []
     const { groups, partial, unresolved } = pending
-    return groups.map((group, i) => group.length < 2 ? [] : group.filter(item => {
-      const next = partial.args.slice()
-      next[i] = item
-      return unresolved ? !!rules.value.connection(unresolved, next, groups) : applicable(next).length > 0
-    }))
+    return groups.map((group, i) =>
+      group.length < 2
+        ? []
+        : group.filter((item) => {
+            const next = partial.args.slice()
+            next[i] = item
+            return unresolved
+              ? !!rules.value.connection(unresolved, next, groups)
+              : applicable(next).length > 0
+          }),
+    )
   })
   const reversible = computed(() => {
     const args = edit.value?.partial.args
     if (edit.value?.unresolved || !type.value?.ordered || args?.length !== 2) return false
     const reverse = args.slice().reverse()
-    return rules.value.arrange(type.value, reverse, edit.value?.partial.id)?.every((arg, i) => arg === reverse[i])
+    return rules.value
+      .arrange(type.value, reverse, edit.value?.partial.id)
+      ?.every((arg, i) => arg === reverse[i])
   })
-  const related = computed(() => descendants(table.value.rows, edit.value?.partial.args ?? selection.value))
+  const related = computed(() =>
+    descendants(table.value.rows, edit.value?.partial.args ?? selection.value),
+  )
   const choices = computed(() => {
     if (nextOptions.value) return [...selection.value, ...nextOptions.value]
     const i = position.value
     if (i < 0 || !edit.value || !type.value || locked.value) return
     if (edit.value.unresolved && !edit.value.partial.args[i]) return endpointChoices.value[i]
     const { id, args } = edit.value.partial
-    const pool = !flexible.value && candidates.value[i] || rules.value.available(id)
-    return pool.filter(item => {
+    const pool = (!flexible.value && candidates.value[i]) || rules.value.available(id)
+    return pool.filter((item) => {
       const next = args.slice()
       next[i] = item
-      if (edit.value?.unresolved) return !!rules.value.connection(edit.value.unresolved, next, edit.value.groups!)
+      if (edit.value?.unresolved)
+        return !!rules.value.connection(edit.value.unresolved, next, edit.value.groups!)
       if (flexible.value) return applicable(next, id, !args[i]).length > 0
       return rules.value.arrange(type.value!, next, id, !args[i])?.[i]?.id === item.id
     })
@@ -148,17 +201,34 @@ export function useRelations(preferredId?: string) {
     if (edit.value) return '请先确认或取消正在编辑的关系'
     return ''
   })
-  const locked = computed(() => !doc.value || doc.value.submitted || conflict.value ||
-    (operation.value && operation.value !== 'draft') || !!uncertain.value)
+  const locked = computed(
+    () =>
+      !doc.value ||
+      doc.value.submitted ||
+      conflict.value ||
+      (operation.value && operation.value !== 'draft') ||
+      !!uncertain.value,
+  )
   const graphPreview = computed(() => {
-    if (!edit.value || deleting.value || !preview.value || checking.value || diagnostics.value.length || locked.value) return
+    if (
+      !edit.value ||
+      deleting.value ||
+      !preview.value ||
+      checking.value ||
+      diagnostics.value.length ||
+      locked.value
+    )
+      return
     return { id: edit.value.partial.id, rows: preview.value.rows }
   })
   const canUndo = computed(() => !locked.value && !edit.value && !!past.value.length)
   const canRedo = computed(() => !locked.value && !edit.value && !!future.value.length)
   const status = computed(() => {
     if (deleting.value && checking.value) return '检查删除影响中'
-    if (operation.value) return { load: '加载中', draft: '保存中', submit: '提交中', withdraw: '撤回中' }[operation.value]
+    if (operation.value)
+      return { load: '加载中', draft: '保存中', submit: '提交中', withdraw: '撤回中' }[
+        operation.value
+      ]
     if (uncertain.value) return '待核实'
     if (error.value) return '操作失败'
     if (doc.value?.submitted) return '已提交'
@@ -181,9 +251,12 @@ export function useRelations(preferredId?: string) {
     doc.value = copy
     if (copy) {
       const { id, title, submitted } = copy
-      documents.value = documents.value.map(item => item.id === id ? { id, title, submitted } : item)
+      documents.value = documents.value.map((item) =>
+        item.id === id ? { id, title, submitted } : item,
+      )
     }
-    table.value = saved.value = copy ? { rows: copy.rows, roles: copy.roles, nextNumber: copy.nextNumber }
+    table.value = saved.value = copy
+      ? { rows: copy.rows, roles: copy.roles, nextNumber: copy.nextNumber }
       : { rows: [], roles: {}, nextNumber: 1 }
     conflict.value = false
     uncertain.value = undefined
@@ -228,12 +301,13 @@ export function useRelations(preferredId?: string) {
     try {
       if (!id) {
         documents.value = await relationApi.list()
-        id = documents.value.find(item => item.id === preferredId)?.id ?? documents.value[0]?.id
+        id = documents.value.find((item) => item.id === preferredId)?.id ?? documents.value[0]?.id
       }
       if (id) reset(await relationApi.load(id))
     } catch (e) {
       if (doc.value && id !== doc.value.id) {
-        if (e instanceof ApiError && e.status === 403) documents.value = documents.value.filter(item => item.id !== id)
+        if (e instanceof ApiError && e.status === 403)
+          documents.value = documents.value.filter((item) => item.id !== id)
         error.value = message(e)
       } else if (!obsolete(e, origin, doc.value)) error.value = message(e)
     } finally {
@@ -243,8 +317,13 @@ export function useRelations(preferredId?: string) {
   }
 
   async function open(id: string) {
-    if (navigationBlock.value || id === doc.value?.id || !documents.value.some(item => item.id === id)) return
-    if (dirty.value && !await write('draft')) return
+    if (
+      navigationBlock.value ||
+      id === doc.value?.id ||
+      !documents.value.some((item) => item.id === id)
+    )
+      return
+    if (dirty.value && !(await write('draft'))) return
     // 草稿只确认发出时的快照，等待回执期间仍可撤销或开始另一项编辑。
     if (!dirty.value && !navigationBlock.value) await load(id)
   }
@@ -269,8 +348,10 @@ export function useRelations(preferredId?: string) {
     const origin = instance
     const token = revision
     const { id, args } = partial
-    const ready = action === 'delete' || args.every(Boolean) &&
-      (action !== 'replace' || !rules.value.unchanged(partial, type.value!))
+    const ready =
+      action === 'delete' ||
+      (args.every(Boolean) &&
+        (action !== 'replace' || !rules.value.unchanged(partial, type.value!)))
     checking.value = true
 
     async function run<T>(request: Promise<T>, accept: (result: T) => void) {
@@ -285,10 +366,12 @@ export function useRelations(preferredId?: string) {
           if (e instanceof ApiError) diagnostics.value = e.issues
           return
         }
-        const issues = e instanceof ApiError && e.issues.length ? e.issues : [{ message: message(e) }]
+        const issues =
+          e instanceof ApiError && e.issues.length ? e.issues : [{ message: message(e) }]
         const combined = diagnostics.value.slice()
         for (const issue of issues) {
-          if (!combined.some(d => d.id === issue.id && d.message === issue.message)) combined.push(issue)
+          if (!combined.some((d) => d.id === issue.id && d.message === issue.message))
+            combined.push(issue)
         }
         diagnostics.value = combined
       }
@@ -297,16 +380,23 @@ export function useRelations(preferredId?: string) {
     const checks = []
     if (action !== 'delete') {
       args.forEach((_, i) => {
-        checks.push(run(relationApi.candidates(current, rows, partial, i), result => {
-          const choices = candidates.value.slice()
-          choices[i] = result
-          candidates.value = choices
-        }))
+        checks.push(
+          run(relationApi.candidates(current, rows, partial, i), (result) => {
+            const choices = candidates.value.slice()
+            choices[i] = result
+            candidates.value = choices
+          }),
+        )
       })
     }
     if (ready) {
-      const change: Edit = action === 'delete' ? { action, id } : { action, id, row: partial as Row }
-      checks.push(run(relationApi.preview(current, rows, change), result => { preview.value = result }))
+      const change: Edit =
+        action === 'delete' ? { action, id } : { action, id, row: partial as Row }
+      checks.push(
+        run(relationApi.preview(current, rows, change), (result) => {
+          preview.value = result
+        }),
+      )
     }
     Promise.all(checks).then(() => {
       if (token !== revision) return
@@ -319,11 +409,12 @@ export function useRelations(preferredId?: string) {
   function start(action: Edit['action'], args: Ref[] = [], row?: Row, code?: string) {
     if (locked.value || edit.value || (action !== 'add' && !row)) return
     if (action === 'delete') {
-      row = table.value.rows.find(item => item.id === row?.id)
+      row = table.value.rows.find((item) => item.id === row?.id)
       if (operation.value || !row) return
       error.value = ''
     }
-    const first = doc.value!.types.find(t => t.code === (row?.type ?? code)) ?? applicable(args)[0]
+    const first =
+      doc.value!.types.find((t) => t.code === (row?.type ?? code)) ?? applicable(args)[0]
     if (!first) return
     const partial = row ?? { id: 'R' + table.value.nextNumber, type: first.code, args }
     const arranged = row?.args ?? rules.value.arrange(first, args)
@@ -342,7 +433,9 @@ export function useRelations(preferredId?: string) {
     const result = rules.value.connection(types, input, groups)
     if (!result) return
     const { args } = result
-    const unresolved = args.some((arg, i) => !arg && result.groups[i].length) ? result.types : undefined
+    const unresolved = args.some((arg, i) => !arg && result.groups[i].length)
+      ? result.types
+      : undefined
     const partial = { id: 'R' + table.value.nextNumber, type: result.types[0].code, args }
     flexible.value = false
     edit.value = { action: 'add', partial, groups: result.groups, unresolved }
@@ -354,18 +447,25 @@ export function useRelations(preferredId?: string) {
     if (locked.value || edit.value || quick.value) return
     const types = doc.value!.types
     const groups = [options.from ?? [from], options.to ?? [to]]
-    const args = [from, to].map((hit, i) => hit.kind === 'P' || groups[i].length === 1 ? hit : null)
+    const args = [from, to].map((hit, i) =>
+      hit.kind === 'P' || groups[i].length === 1 ? hit : null,
+    )
     openConnection(types, args, groups)
   }
 
   function chooseEndpoint(index: number, item: Ref) {
     const pending = edit.value
-    if (locked.value || !pending?.groups || !endpointChoices.value[index]?.some(c => c.id === item.id)) return
+    if (
+      locked.value ||
+      !pending?.groups ||
+      !endpointChoices.value[index]?.some((c) => c.id === item.id)
+    )
+      return
     const next = pending.partial.args.slice()
     next[index] = item
     if (pending.unresolved) return openConnection(pending.unresolved, next, pending.groups)
     const types = applicable(next)
-    const target = types.find(t => t.code === pending.partial.type) ?? types[0]
+    const target = types.find((t) => t.code === pending.partial.type) ?? types[0]
     update(target.code, rules.value.arrange(target, next)!)
   }
 
@@ -374,9 +474,9 @@ export function useRelations(preferredId?: string) {
     if (deleting.value) return select(item)
     if (!pending) {
       if (!quick.value && !shift) return select(item)
-      if (quick.value && !choices.value?.some(option => option.id === item.id)) return
+      if (quick.value && !choices.value?.some((option) => option.id === item.id)) return
       const args = selectedIds.value.has(item.id)
-        ? selection.value.filter(arg => arg.id !== item.id)
+        ? selection.value.filter((arg) => arg.id !== item.id)
         : [...selection.value, item]
       setSelection(!quick.value || viable(args) ? args : [])
       return
@@ -384,7 +484,7 @@ export function useRelations(preferredId?: string) {
     if (locked.value) return
     const index = position.value
     if (index < 0 || !type.value) return select(item)
-    if (!choices.value?.some(c => c.id === item.id)) return
+    if (!choices.value?.some((c) => c.id === item.id)) return
     const next = pending.partial.args.slice()
     next[index] = item
     if (pending.unresolved) {
@@ -404,16 +504,23 @@ export function useRelations(preferredId?: string) {
   function update(type: string, args: (Ref | null)[]) {
     if (locked.value || !edit.value || deleting.value) return
     const previous = edit.value.groups
-    const groups = previous && args.map(arg => previous.find(group => group.some(c => c.id === arg?.id)) ?? [])
-    edit.value = { action: edit.value.action, partial: { id: edit.value.partial.id, type, args }, groups }
+    const groups =
+      previous &&
+      args.map((arg) => previous.find((group) => group.some((c) => c.id === arg?.id)) ?? [])
+    edit.value = {
+      action: edit.value.action,
+      partial: { id: edit.value.partial.id, type, args },
+      groups,
+    }
     targetPosition(args.indexOf(null))
     refresh()
   }
 
   function changeType(code: string) {
-    const next = doc.value?.types.find(t => t.code === code)
+    const next = doc.value?.types.find((t) => t.code === code)
     if (!edit.value || !next || locked.value || !alternatives.value.includes(next)) return
-    if (edit.value.unresolved) return openConnection([next], edit.value.partial.args, edit.value.groups!)
+    if (edit.value.unresolved)
+      return openConnection([next], edit.value.partial.args, edit.value.groups!)
     const args = rules.value.arrange(next, edit.value.partial.args, edit.value.partial.id)
     if (!args) return
     flexible.value = false
@@ -421,7 +528,8 @@ export function useRelations(preferredId?: string) {
   }
 
   function setArgs(args: (Ref | null)[]) {
-    if (!type.value || args.length < type.value.min || args.length > (type.value.max ?? Infinity)) return
+    if (!type.value || args.length < type.value.min || args.length > (type.value.max ?? Infinity))
+      return
     flexible.value = false
     update(type.value.code, args)
   }
@@ -434,7 +542,15 @@ export function useRelations(preferredId?: string) {
   }
 
   function apply() {
-    if (!preview.value || !edit.value || locked.value || operation.value || checking.value || diagnostics.value.length) return
+    if (
+      !preview.value ||
+      !edit.value ||
+      locked.value ||
+      operation.value ||
+      checking.value ||
+      diagnostics.value.length
+    )
+      return
     const { action, partial } = edit.value
     const { rows, roles } = preview.value
     past.value = [...past.value, table.value]
@@ -447,7 +563,9 @@ export function useRelations(preferredId?: string) {
   }
 
   function retainSelection() {
-    const remaining = selection.value.filter(item => item.kind === 'P' || table.value.rows.some(row => row.id === item.id))
+    const remaining = selection.value.filter(
+      (item) => item.kind === 'P' || table.value.rows.some((row) => row.id === item.id),
+    )
     selection.value = quick.value && !viable(remaining) ? [] : remaining
   }
 
@@ -504,22 +622,79 @@ export function useRelations(preferredId?: string) {
 
   function write(action: Write) {
     const copy = doc.value
-    if (!copy || operation.value || uncertain.value || conflict.value || deleting.value) return false
+    if (!copy || operation.value || uncertain.value || conflict.value || deleting.value)
+      return false
     if (action === 'withdraw' ? !copy.submitted || !copy.canWithdraw : copy.submitted) return false
     if (action === 'submit' && edit.value) return false
     const snapshot = table.value
-    return send({ action, snapshot, execute: relationApi.prepare(copy, action, snapshot.rows, snapshot.nextNumber) })
+    return send({
+      action,
+      snapshot,
+      execute: relationApi.prepare(copy, action, snapshot.rows, snapshot.nextNumber),
+    })
   }
 
   return reactive({
-    documents, doc, table, selected, active, edit, deleting, preview, graphPreview, candidates, checking, diagnostics, operation, uncertain, error,
-    conflict, labels, items, propositions, type, dirty, locked, canUndo, canRedo, status, load, open, navigationBlock,
-    select, selectMany, refresh, start,
-    position, targetPosition, choices, alternatives, related, pick, reversible,
-    quick, tool, setTool, selection, selectedIds, creationTypes, createSelection,
-    canAppend, withoutArgument, ports, canConnect,
-    connect, endpointChoices, chooseEndpoint,
-    changeType, setArgs, cancel, apply, undo: () => history(false), redo: () => history(true), write,
+    documents,
+    doc,
+    table,
+    selected,
+    active,
+    edit,
+    deleting,
+    preview,
+    graphPreview,
+    candidates,
+    checking,
+    diagnostics,
+    operation,
+    uncertain,
+    error,
+    conflict,
+    labels,
+    items,
+    propositions,
+    type,
+    dirty,
+    locked,
+    canUndo,
+    canRedo,
+    status,
+    load,
+    open,
+    navigationBlock,
+    select,
+    selectMany,
+    refresh,
+    start,
+    position,
+    targetPosition,
+    choices,
+    alternatives,
+    related,
+    pick,
+    reversible,
+    quick,
+    tool,
+    setTool,
+    selection,
+    selectedIds,
+    creationTypes,
+    createSelection,
+    canAppend,
+    withoutArgument,
+    ports,
+    canConnect,
+    connect,
+    endpointChoices,
+    chooseEndpoint,
+    changeType,
+    setArgs,
+    cancel,
+    apply,
+    undo: () => history(false),
+    redo: () => history(true),
+    write,
     retry: () => uncertain.value && !operation.value && send(uncertain.value),
   })
 }

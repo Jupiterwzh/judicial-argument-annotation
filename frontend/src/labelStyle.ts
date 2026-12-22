@@ -9,8 +9,13 @@ function style(root: string) {
 }
 
 export function useLabelStyles(w: Pick<Workbench, 'labels'>) {
-  return computed(() => new Map(w.labels.map(label => {
-    const root = labelPath(w.labels, label.code)?.[0]
-    return [label.code, root && style(root)]
-  })))
+  return computed(
+    () =>
+      new Map(
+        w.labels.map((label) => {
+          const root = labelPath(w.labels, label.code)?.[0]
+          return [label.code, root && style(root)]
+        }),
+      ),
+  )
 }

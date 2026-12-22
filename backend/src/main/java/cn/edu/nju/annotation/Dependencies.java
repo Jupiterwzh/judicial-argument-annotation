@@ -1,8 +1,15 @@
 package cn.edu.nju.annotation;
 
-import java.util.*;
+import static cn.edu.nju.annotation.RelationGraph.Row;
 
-import static cn.edu.nju.annotation.RelationGraph.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /** 同时用于引用校验和沿反向依赖查找编辑影响。 */
 final class Dependencies {
@@ -35,8 +42,8 @@ final class Dependencies {
         }
     }
 
-    private static void traverse(String start, Map<String, List<String>> edges, Set<String> visited,
-                                 Collection<String> result) {
+    private static void traverse(
+            String start, Map<String, List<String>> edges, Set<String> visited, Collection<String> result) {
         record Visit(String id, boolean exiting) {}
         var stack = new ArrayDeque<Visit>();
         stack.push(new Visit(start, false));

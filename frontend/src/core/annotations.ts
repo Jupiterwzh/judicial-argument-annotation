@@ -8,7 +8,7 @@ export interface Item extends Segment {
 
 export function sourceSegments(text: string, range: Span, items: Item[], full: boolean) {
   const points = Array.from(text)
-  const parts: { start: number, text: string, item?: Item, outside?: boolean }[] = []
+  const parts: { start: number; text: string; item?: Item; outside?: boolean }[] = []
   let start = full ? 0 : range.start
   function gap(end: number, outside = false) {
     if (end > start) parts.push({ start, text: points.slice(start, end).join(''), outside })
@@ -26,8 +26,13 @@ export function sourceSegments(text: string, range: Span, items: Item[], full: b
 }
 
 export function inside(span: Span, range: Span) {
-  return Number.isInteger(span.start) && Number.isInteger(span.end) &&
-    range.start <= span.start && span.start < span.end && span.end <= range.end
+  return (
+    Number.isInteger(span.start) &&
+    Number.isInteger(span.end) &&
+    range.start <= span.start &&
+    span.start < span.end &&
+    span.end <= range.end
+  )
 }
 
 export function overlaps(a: Span, b: Span) {
@@ -35,8 +40,9 @@ export function overlaps(a: Span, b: Span) {
 }
 
 export function labelGroups(labels: Label[], path: string[]) {
-  return [null, ...path].map(parent => labels.filter(label => label.parent === parent))
-    .filter(group => group.length)
+  return [null, ...path]
+    .map((parent) => labels.filter((label) => label.parent === parent))
+    .filter((group) => group.length)
 }
 
 export function labelPath(labels: Label[], code: string): string[] | null {
@@ -44,7 +50,7 @@ export function labelPath(labels: Label[], code: string): string[] | null {
   if (!code) return path
   let key: string | null = code
   while (key !== null) {
-    const entry: Label | undefined = labels.find(label => label.code === key)
+    const entry: Label | undefined = labels.find((label) => label.code === key)
     if (!entry || path.includes(entry.code)) return null
     path.unshift(entry.code)
     key = entry.parent
@@ -54,20 +60,24 @@ export function labelPath(labels: Label[], code: string): string[] | null {
 
 export function describe(segments: Segment[], labels: Label[]): Item[] {
   let number = 0
-  return [...segments].sort((a, b) => a.start - b.start).map(segment => {
-    const label = segment.labels.at(-1) ?? ''
-    const node = labels.find(option => option.code === label)
-    const expected = labelPath(labels, label)
-    const complete = !!node?.terminal && expected?.length === segment.labels.length &&
-      expected.every((code, i) => code === segment.labels[i])
-    return { ...segment, label, complete, number: node?.proposition === false ? null : ++number }
-  })
+  return [...segments]
+    .sort((a, b) => a.start - b.start)
+    .map((segment) => {
+      const label = segment.labels.at(-1) ?? ''
+      const node = labels.find((option) => option.code === label)
+      const expected = labelPath(labels, label)
+      const complete =
+        !!node?.terminal &&
+        expected?.length === segment.labels.length &&
+        expected.every((code, i) => code === segment.labels[i])
+      return { ...segment, label, complete, number: node?.proposition === false ? null : ++number }
+    })
 }
 
 export function validate(range: Draft['range'], items: Item[], points: string[]): Issue[] {
   const issues: Issue[] = []
   if (!inside(range, { start: 0, end: points.length })) issues.push({ message: '裁判理由范围无效' })
-  if (!items.some(item => item.number !== null)) issues.push({ message: '至少需要一个命题' })
+  if (!items.some((item) => item.number !== null)) issues.push({ message: '至少需要一个命题' })
   const seen = new Set<string>()
   let previousEnd = 0
   for (const item of items) {
