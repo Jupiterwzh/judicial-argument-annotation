@@ -164,7 +164,9 @@ class DemoTask implements ApplicationRunner {
         };
         for (int batch = 1; batch <= 50; batch++) {
             reasoning
-                    .append("\n关于第%d批货物的交付。\n".formatted(batch))
+                    .append('\n')
+                    .append("关于第%d批货物的交付。".formatted(batch))
+                    .append('\n')
                     .append("青禾公司提交了编号为 QH-%03d 的出库单，载明发出货物 %d 箱。".formatted(batch, 100 + batch))
                     .append("本院将该单据与承运人的运单及云川公司仓库的入库台账进行核对，三者所载订单编号和收货地址一致。")
                     .append(findings[(batch - 1) % findings.length])

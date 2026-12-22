@@ -40,7 +40,7 @@ class RelationsTest {
                 "http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port") + "/api");
     }
 
-    private int status(RestClient.RequestHeadersSpec<?> request) {
+    private Integer status(RestClient.RequestHeadersSpec<?> request) {
         return request.exchange((req, res) -> res.getStatusCode().value());
     }
 
@@ -62,8 +62,9 @@ class RelationsTest {
                     .extracting(Assignments.Summary::id)
                     .containsExactly("relation-01", "relation-02");
             var rental = api.get().uri("/relations/relation-02").retrieve().body(Copy.class);
-            assertThat(rental.text())
-                    .isEqualTo(api.get().uri("/documents/02").retrieve().body(Documents.Copy.class).text());
+            var document = api.get().uri("/documents/02").retrieve().body(Documents.Copy.class);
+            assertThat(rental).isNotNull();
+            assertThat(document).extracting(Documents.Copy::text).isEqualTo(rental.text());
             assertThat(rental.items()).isNotEmpty();
             assertThat(api.get().uri("/documents").retrieve().body(Assignments.Summary[].class)).hasSize(3);
             assertThat(status(api.get().uri("/documents/relation-01"))).isEqualTo(403);

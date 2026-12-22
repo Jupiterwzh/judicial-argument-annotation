@@ -39,7 +39,7 @@ class DocumentsTest {
         return new Change(copy.version(), copy.binding(), copy.range(), List.of(item));
     }
 
-    private int status(RestClient.RequestBodySpec request, Change change) {
+    private Integer status(RestClient.RequestBodySpec request, Change change) {
         return request.body(change).exchange((req, response) -> response.getStatusCode().value());
     }
 
