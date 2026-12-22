@@ -1,18 +1,23 @@
 package cn.edu.nju.annotation;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.stereotype.Component;
-import org.springframework.beans.factory.annotation.Autowired;
+import static cn.edu.nju.annotation.Elements.Label;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.*;
-
-import static cn.edu.nju.annotation.Elements.Label;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
 
 @Component
 final class RuleCatalog {
@@ -23,32 +28,53 @@ final class RuleCatalog {
         }
     }
 
-    record Type(String code, String name, String description, String symbol, boolean ordered,
-                int min, Integer max, boolean homogeneous, boolean supporting, List<Slot> slots,
-                String reading, String template, String iconSvg) {
+    record Type(
+            String code,
+            String name,
+            String description,
+            String symbol,
+            boolean ordered,
+            int min,
+            Integer max,
+            boolean homogeneous,
+            boolean supporting,
+            List<Slot> slots,
+            String reading,
+            String template,
+            String iconSvg) {
         Type {
             slots = List.copyOf(slots);
-            if (code.isBlank() || name.isBlank() || description.isBlank() || symbol.isBlank()
-                    || min < 2 || max != null && max < min || slots.isEmpty() || slots.size() > min
+            if (code.isBlank()
+                    || name.isBlank()
+                    || description.isBlank()
+                    || symbol.isBlank()
+                    || min < 2
+                    || max != null && max < min
+                    || slots.isEmpty()
+                    || slots.size() > min
                     || !ordered && slots.size() != 1
                     || supporting && (!ordered || !slots.getLast().relations.isEmpty())) {
                 throw new IllegalArgumentException("关系定义无效：" + code);
             }
             boolean binary = ordered && Objects.equals(max, 2);
             boolean propositionsOnly = slots.getFirst().relations.isEmpty();
-            boolean validSymbol = switch (symbol) {
-                case "directed", "support", "attack", "match" -> binary;
-                case "group", "joint" -> !ordered;
-                case "identity" -> !ordered && propositionsOnly;
-                default -> false;
-            };
-            boolean validReading = switch (reading) {
-                case "generic" -> true;
-                case "support", "attack", "match" -> binary;
-                case "joint", "identity" -> !ordered;
-                default -> false;
-            };
-            if (!validSymbol || !validReading || template != null && !validTemplate(template, ordered)
+            boolean validSymbol =
+                    switch (symbol) {
+                        case "directed", "support", "attack", "match" -> binary;
+                        case "group", "joint" -> !ordered;
+                        case "identity" -> !ordered && propositionsOnly;
+                        default -> false;
+                    };
+            boolean validReading =
+                    switch (reading) {
+                        case "generic" -> true;
+                        case "support", "attack", "match" -> binary;
+                        case "joint", "identity" -> !ordered;
+                        default -> false;
+                    };
+            if (!validSymbol
+                    || !validReading
+                    || template != null && !validTemplate(template, ordered)
                     || iconSvg != null && !Set.of("group", "directed").contains(symbol)) {
                 throw new IllegalArgumentException("关系图示或读法无效：" + code);
             }
@@ -56,8 +82,9 @@ final class RuleCatalog {
 
         private static boolean validTemplate(String template, boolean ordered) {
             String rest = template.replaceAll(ordered ? "\\{(name|args|0|1)}" : "\\{(name|args)}", "");
-            return !rest.contains("{") && !rest.contains("}") && (template.contains("{args}")
-                    || ordered && template.contains("{0}") && template.contains("{1}"));
+            return !rest.contains("{")
+                    && !rest.contains("}")
+                    && (template.contains("{args}") || ordered && template.contains("{0}") && template.contains("{1}"));
         }
 
         Slot slot(int position) {
@@ -67,8 +94,10 @@ final class RuleCatalog {
 
     record Definition(String guideVersion, String labelVersion, List<Label> entries, List<Type> types) {
         Definition {
-            if (guideVersion.isBlank() || labelVersion.isBlank()
-                    || guideVersion.contains("/") || labelVersion.contains("/")) {
+            if (guideVersion.isBlank()
+                    || labelVersion.isBlank()
+                    || guideVersion.contains("/")
+                    || labelVersion.contains("/")) {
                 throw new IllegalArgumentException("规范版本号无效");
             }
             entries = List.copyOf(entries);
@@ -87,6 +116,7 @@ final class RuleCatalog {
     }
 
     private record Version(String guide, String labels) {}
+
     private final Map<Version, Definition> registry;
     final Definition current;
 
@@ -116,8 +146,12 @@ final class RuleCatalog {
     }
 
     static List<Definition> parse(ObjectMapper mapper, InputStream input) throws IOException {
-        JsonNode definitions = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
-                DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(input);
+        JsonNode definitions =
+                mapper.reader()
+                        .with(
+                                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
+                                DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readTree(input);
         for (var definition : definitions) {
             for (var node : definition.path("types")) {
                 if (!(node instanceof ObjectNode type)) continue;
@@ -127,7 +161,8 @@ final class RuleCatalog {
             }
         }
         return mapper.readerForListOf(Definition.class)
-                .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                .with(
+                        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
                         DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
                         DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                 .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
@@ -138,7 +173,9 @@ final class RuleCatalog {
         var index = new HashMap<String, Label>();
         var parents = new HashSet<String>();
         for (var label : labels) {
-            if (label.code().isBlank() || label.name().isBlank() || label.description().isBlank()
+            if (label.code().isBlank()
+                    || label.name().isBlank()
+                    || label.description().isBlank()
                     || index.put(label.code(), label) != null
                     || label.proposition() != (label.individual() != null)
                     || label.proposition() != (label.normative() != null)) {

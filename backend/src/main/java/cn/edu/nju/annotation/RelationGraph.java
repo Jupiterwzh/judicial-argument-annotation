@@ -1,10 +1,21 @@
 package cn.edu.nju.annotation;
 
-import java.util.*;
-import java.util.function.Function;
-
 import static cn.edu.nju.annotation.Elements.Item;
-import static cn.edu.nju.annotation.RuleCatalog.*;
+import static cn.edu.nju.annotation.RuleCatalog.Definition;
+import static cn.edu.nju.annotation.RuleCatalog.Slot;
+import static cn.edu.nju.annotation.RuleCatalog.Type;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 
 final class RelationGraph {
     record Ref(String kind, String id) {
@@ -62,18 +73,23 @@ final class RelationGraph {
         }
 
         boolean exists(Ref ref, Map<String, Row> rows) {
-            return ref != null && (ref.relation() ? rows.containsKey(ref.id)
-                    : "P".equals(ref.kind) && propositions.containsKey(ref.id));
+            return ref != null
+                    && (ref.relation()
+                            ? rows.containsKey(ref.id)
+                            : "P".equals(ref.kind) && propositions.containsKey(ref.id));
         }
 
         boolean accepts(Slot slot, Ref ref, Map<String, Row> rows) {
             if (ref.relation()) {
                 var inner = rows.get(ref.id);
                 if (!slot.relations().contains(inner.type)) return false;
-                return slot.individual() == null || inner.args.stream().allMatch(member ->
-                        !member.relation() && slot.individual().equals(propositions.get(member.id)));
+                return slot.individual() == null
+                        || inner.args.stream()
+                                .allMatch(member ->
+                                        !member.relation() && slot.individual().equals(propositions.get(member.id)));
             }
-            return slot.proposition() && (slot.individual() == null || slot.individual().equals(propositions.get(ref.id)));
+            return slot.proposition()
+                    && (slot.individual() == null || slot.individual().equals(propositions.get(ref.id)));
         }
 
         boolean validArgs(Row row, Map<String, Row> rows) {
@@ -89,7 +105,9 @@ final class RelationGraph {
     }
 
     private sealed interface Key permits Leaf, Structure {}
+
     private record Leaf(String id) implements Key {}
+
     private record Structure(String type, Collection<Key> args) implements Key {}
 
     final Basis basis;
@@ -121,7 +139,8 @@ final class RelationGraph {
             if (row == null || number(row.id) == 0 || row.args == null) {
                 issues.add(new Issue("INVALID_ROW", "关系编号或参数列表无效。", null, "rows[" + i + "]"));
             } else if (index.putIfAbsent(row.id, row) != null) {
-                issues.add(new Issue("DUPLICATE_ID", row.id + " 编号重复。", row.id, "rows[" + i + "]", List.of(path(row.id))));
+                issues.add(
+                        new Issue("DUPLICATE_ID", row.id + " 编号重复。", row.id, "rows[" + i + "]", List.of(path(row.id))));
             } else {
                 positions.put(row.id, i);
             }
@@ -165,8 +184,11 @@ final class RelationGraph {
                 } else if (type != null && (!ref.relation() || keys.containsKey(ref.id))) {
                     Slot slot = type.slot(i);
                     if (!basis.accepts(slot, ref, rows)) {
-                        issues.add(new Issue("ARG_TYPE", prefix + " " + ref.id + " 不符合「" + slot.name() + "」要求。", id, at));
-                    } else if (type.homogeneous() && row.args.getFirst() != null && !ref.kind.equals(row.args.getFirst().kind)) {
+                        issues.add(
+                                new Issue("ARG_TYPE", prefix + " " + ref.id + " 不符合「" + slot.name() + "」要求。", id, at));
+                    } else if (type.homogeneous()
+                            && row.args.getFirst() != null
+                            && !ref.kind.equals(row.args.getFirst().kind)) {
                         issues.add(new Issue("MIXED_ARGS", id + " 的成员不能混用命题与关系。", id, at));
                     }
                     args.add(ref.relation() ? keys.get(ref.id) : new Leaf(ref.id));
@@ -182,9 +204,13 @@ final class RelationGraph {
                 boolean duplicate = key.equals(keys.get(other));
                 String existing = "edit.row".equals(paths.apply(other)) ? id : other;
                 String changed = existing.equals(id) ? other : id;
-                issues.add(new Issue(duplicate ? "DUPLICATE" : "SITE_CONFLICT",
-                        changed + " 与 " + existing + (duplicate ? " 重复。" : " 参数相同，存在同址冲突。"),
-                        existing, paths.apply(changed), List.of(paths.apply(existing))));
+                issues.add(
+                        new Issue(
+                                duplicate ? "DUPLICATE" : "SITE_CONFLICT",
+                                changed + " 与 " + existing + (duplicate ? " 重复。" : " 参数相同，存在同址冲突。"),
+                                existing,
+                                paths.apply(changed),
+                                List.of(paths.apply(existing))));
             }
         }
     }
