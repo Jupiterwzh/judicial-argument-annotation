@@ -84,6 +84,11 @@ watch(() => w.doc?.id, id => {
   if (id) rememberDocument(documentKey, id)
 })
 
+function dismissError() {
+  w.error = ''
+  w.refresh()
+}
+
 function confirm() {
   const action = modal.value
   modal.value = undefined
@@ -255,7 +260,7 @@ onUnmounted(() => {
       </span>
       <button v-if="w.conflict" class="outline push" @click="modal = 'reload'">加载最新版本</button>
       <button v-else-if="w.uncertain" :disabled="!!w.operation" class="outline push" @click="w.retry">重试并核实</button>
-      <button v-else class="icon push" aria-label="关闭提示" @click="w.error = ''; w.refresh()"><X /></button>
+      <button v-else class="icon push" aria-label="关闭提示" @click="dismissError"><X /></button>
     </div>
     <main ref="panels" class="relation-panels" :style="{ '--left': left + '%', '--right': right + '%' }"
           @pointerdown="press = $event" @click="clickBackground">
