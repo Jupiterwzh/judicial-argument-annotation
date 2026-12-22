@@ -167,7 +167,7 @@ const effects = computed(() => {
             <div v-if="group.items.length" class="impact">
               <strong>{{ group.title }}</strong>
               <button v-for="row in group.items" :key="row.id" @click="w.select({kind:'R', id:row.id})">
-                {{ row.id }}　{{ expression(row, group.rows) }}
+                {{ row.id }}&#x3000;{{ expression(row, group.rows) }}
               </button>
             </div>
           </template>
