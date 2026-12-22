@@ -52,25 +52,37 @@ function show(delay: number) {
   dismissTip = hide
   events = new AbortController()
   const options = { signal: events.signal, capture: true }
-  window.addEventListener('scroll', () => {
-    // 聚焦或悬停触发的自动滚动可能在提示开始计时后才送达。
-    const anchor = button.value
-    if (anchor?.matches(':hover, :focus-visible')) {
-      const rect = anchor.getBoundingClientRect()
-      if (anchor.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
-        position()
-        return
+  window.addEventListener(
+    'scroll',
+    () => {
+      // 聚焦或悬停触发的自动滚动可能在提示开始计时后才送达。
+      const anchor = button.value
+      if (anchor?.matches(':hover, :focus-visible')) {
+        const rect = anchor.getBoundingClientRect()
+        if (
+          anchor.contains(
+            document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+          )
+        ) {
+          position()
+          return
+        }
       }
-    }
-    hide()
-  }, options)
+      hide()
+    },
+    options,
+  )
   window.addEventListener('resize', hide, options)
   window.addEventListener('blur', hide, options)
   window.addEventListener('pointerdown', hide, options)
-  window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && visible.value) event.stopImmediatePropagation()
-    hide()
-  }, options)
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && visible.value) event.stopImmediatePropagation()
+      hide()
+    },
+    options,
+  )
   timer = window.setTimeout(() => {
     visible.value = true
     nextTick(position)
@@ -95,15 +107,28 @@ onBeforeUnmount(hide)
 </script>
 
 <template>
-  <button ref="button" type="button" :aria-label="label" :aria-disabled="!!disabledReason"
-          :aria-describedby="visible ? id : undefined"
-          @pointerenter="hover" @pointerleave="!pinned && hide()"
-          @focus="button?.matches(':focus-visible') && show(0)" @blur="hide" @click="activate">
+  <button
+    ref="button"
+    type="button"
+    :aria-label="label"
+    :aria-disabled="!!disabledReason"
+    :aria-describedby="visible ? id : undefined"
+    @pointerenter="hover"
+    @pointerleave="!pinned && hide()"
+    @focus="button?.matches(':focus-visible') && show(0)"
+    @blur="hide"
+    @click="activate"
+  >
     <slot />
     <Teleport v-if="visible" to="body">
       <div :id="id" ref="tip" role="tooltip" class="tool-tip">
-        <div v-if="label" class="row"><strong>{{ label }}</strong><kbd v-if="shortcut">{{ shortcut }}</kbd></div>
-        <div><slot name="hint">{{ disabledReason || hint }}</slot></div>
+        <div v-if="label" class="row"
+          ><strong>{{ label }}</strong
+          ><kbd v-if="shortcut">{{ shortcut }}</kbd></div
+        >
+        <div
+          ><slot name="hint">{{ disabledReason || hint }}</slot></div
+        >
       </div>
     </Teleport>
   </button>
@@ -125,7 +150,23 @@ onBeforeUnmount(hide)
   font-size: 13px;
   line-height: 1.65;
 }
-.tool-tip .row { margin-bottom: 3px; gap: 16px; color: white }
-.tool-tip strong { font-size: 14px; font-weight: 600 }
-.tool-tip kbd { margin-left: auto; padding: 0 5px; font: 12px/18px "Segoe UI", sans-serif; border: 1px solid #7890a1; border-radius: 4px; color: #e5eef4 }
+.tool-tip .row {
+  margin-bottom: 3px;
+  gap: 16px;
+  color: white;
+}
+.tool-tip strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.tool-tip kbd {
+  margin-left: auto;
+  padding: 0 5px;
+  font:
+    12px/18px 'Segoe UI',
+    sans-serif;
+  border: 1px solid #7890a1;
+  border-radius: 4px;
+  color: #e5eef4;
+}
 </style>

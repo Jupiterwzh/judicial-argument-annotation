@@ -34,7 +34,9 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   const busy = computed(() => operation.value !== null)
   const autosaving = computed(() => operation.value === 'autosaving')
   const submitted = computed(() => !!doc.value?.submitted)
-  const editable = computed(() => !!doc.value && (!busy.value || autosaving.value) && !submitted.value && !conflict.value)
+  const editable = computed(
+    () => !!doc.value && (!busy.value || autosaving.value) && !submitted.value && !conflict.value,
+  )
   const dirty = computed(() => draft.value !== saved.value)
   const status = computed(() => {
     if (operation.value) return operation.value
@@ -45,12 +47,12 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   })
   const canUndo = computed(() => editable.value && past.value.length > 0)
   const canRedo = computed(() => editable.value && future.value.length > 0)
-  const issues = computed(() => doc.value
-    ? [...validate(range.value, items.value, points.value), ...serverIssues.value]
-    : [])
+  const issues = computed(() =>
+    doc.value ? [...validate(range.value, items.value, points.value), ...serverIssues.value] : [],
+  )
 
   function select(id: string | null) {
-    selectedId.value = items.value.some(item => item.id === id) ? id : null
+    selectedId.value = items.value.some((item) => item.id === id) ? id : null
   }
 
   function reject(message: string) {
@@ -94,12 +96,15 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   }
 
   function find(id: string) {
-    return draft.value.items.find(item => item.id === id)
+    return draft.value.items.find((item) => item.id === id)
   }
 
   function replace(ids: string[], ...segments: Segment[]) {
-    const next = draft.value.items.filter(item => !ids.includes(item.id))
-    return change({ range: range.value, items: next.concat(segments).sort((a, b) => a.start - b.start) })
+    const next = draft.value.items.filter((item) => !ids.includes(item.id))
+    return change({
+      range: range.value,
+      items: next.concat(segments).sort((a, b) => a.start - b.start),
+    })
   }
 
   function segment(start: number, end: number, codes: string[], id: string = crypto.randomUUID()) {
@@ -109,7 +114,9 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   function draw(start: number, end: number, old?: Segment) {
     if (!editable.value || start === end) return false
     if (!inside({ start, end }, range.value)) return reject('请在裁判理由范围内划选')
-    const conflicts = items.value.filter(item => item.id !== old?.id && overlaps(item, { start, end }))
+    const conflicts = items.value.filter(
+      (item) => item.id !== old?.id && overlaps(item, { start, end }),
+    )
     if (conflicts.length === 1 && conflicts[0].start === start && conflicts[0].end === end) {
       return reject('请勿重复划选')
     }
@@ -140,9 +147,13 @@ export function useWorkbench(onEditError?: (message: string) => void) {
 
   function checkRange(next: Span) {
     if (!editable.value) return false
-    if (!inside(next, { start: 0, end: points.value.length })) return reject('请选择有效的裁判理由范围')
-    const outside = items.value.filter(item => !inside(item, next))
-    if (outside.length) return reject('以下片段将超出范围：' + outside.map(item => '「' + item.text + '」').join('、'))
+    if (!inside(next, { start: 0, end: points.value.length }))
+      return reject('请选择有效的裁判理由范围')
+    const outside = items.value.filter((item) => !inside(item, next))
+    if (outside.length)
+      return reject(
+        '以下片段将超出范围：' + outside.map((item) => '「' + item.text + '」').join('、'),
+      )
     return true
   }
 
@@ -156,7 +167,8 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   function split(id: string, at: number) {
     const old = find(id)
     if (!editable.value || !old) return false
-    if (!Number.isInteger(at) || at <= old.start || at >= old.end) return reject('请选择片段内部的拆分位置')
+    if (!Number.isInteger(at) || at <= old.start || at >= old.end)
+      return reject('请选择片段内部的拆分位置')
     return replace([id], segment(old.start, at, old.labels, id), segment(at, old.end, old.labels))
   }
 
@@ -187,8 +199,9 @@ export function useWorkbench(onEditError?: (message: string) => void) {
 
   function accept(copy: DocumentCopy) {
     doc.value = copy
-    documents.value = documents.value.map(entry => entry.id === copy.id
-      ? { id: copy.id, title: copy.title, submitted: copy.submitted } : entry)
+    documents.value = documents.value.map((entry) =>
+      entry.id === copy.id ? { id: copy.id, title: copy.title, submitted: copy.submitted } : entry,
+    )
     conflict.value = false
     selectedId.value = null
     past.value = []
@@ -209,7 +222,8 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   async function write(action: Action, automatic = false) {
     const current = doc.value
     if (!current || busy.value || conflict.value) return false
-    if (action === 'withdraw' ? !submitted.value || !current.canWithdraw : submitted.value) return false
+    if (action === 'withdraw' ? !submitted.value || !current.canWithdraw : submitted.value)
+      return false
     if (action === 'submit' && issues.value.length) return false
     const snapshot = draft.value
     return run(automatic ? 'autosaving' : operations[action], async () => {
@@ -235,11 +249,39 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   }
 
   return reactive({
-    documents, doc, labels, range, items, selectedId, canUndo, canRedo, dirty, busy, autosaving, submitted,
-    conflict, status, issues, error, serverIssues, init, open, reload, select, undo, redo,
+    documents,
+    doc,
+    labels,
+    range,
+    items,
+    selectedId,
+    canUndo,
+    canRedo,
+    dirty,
+    busy,
+    autosaving,
+    submitted,
+    conflict,
+    status,
+    issues,
+    error,
+    serverIssues,
+    init,
+    open,
+    reload,
+    select,
+    undo,
+    redo,
     add: (start: number, end: number) => draw(start, end),
-    redraw, setLabel, remove, checkRange, setRange, split,
+    redraw,
+    setLabel,
+    remove,
+    checkRange,
+    setRange,
+    split,
     autosave: async () => dirty.value && write('draft', true),
-    save: () => write('draft'), submit: () => write('submit'), withdraw: () => write('withdraw'),
+    save: () => write('draft'),
+    submit: () => write('submit'),
+    withdraw: () => write('withdraw'),
   })
 }

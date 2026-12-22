@@ -10,7 +10,10 @@ export interface GraphInput {
   types: Pick<RelationType, 'code' | 'symbol' | 'iconSvg'>[]
 }
 
-export interface Point { x: number, y: number }
+export interface Point {
+  x: number
+  y: number
+}
 export interface GraphNode extends Point {
   id: string
   refs: Ref[]
@@ -34,7 +37,11 @@ export interface Diagram {
 }
 
 /** 输入须为已校验的关系表，命题与关系编号分别以 P、R 开头。进度范围为 0 至 1。 */
-export function layout(input: GraphInput, progress?: (fraction: number) => void, previous?: Previous): Diagram {
+export function layout(
+  input: GraphInput,
+  progress?: (fraction: number) => void,
+  previous?: Previous,
+): Diagram {
   const { nodes, links } = project(input)
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   for (const node of nodes.values()) graph.setNode(node.id, node)
@@ -46,9 +53,11 @@ export function layout(input: GraphInput, progress?: (fraction: number) => void,
   const parts = dagre.graphlib.alg.components(graph)
   progress?.(0.15)
   for (const ids of parts) {
-    const members = ids.map(id => nodes.get(id)!)
+    const members = ids.map((id) => nodes.get(id)!)
     const [first] = members
-    const paths = ids.flatMap(id => (graph.outEdges(id) || []).map(edge => links[Number(edge.name)]))
+    const paths = ids.flatMap((id) =>
+      (graph.outEdges(id) || []).map((edge) => links[Number(edge.name)]),
+    )
     if (stable?.reuse(members, paths)) {
       groups.push(ids)
       continue
@@ -76,7 +85,7 @@ export function layout(input: GraphInput, progress?: (fraction: number) => void,
       blocks.push({ nodes: members, links: paths, width: width!, height: height! })
     }
     groups.push(ids)
-    progress?.(0.15 + 0.8 * (blocks.length + isolated.length) / parts.length)
+    progress?.(0.15 + (0.8 * (blocks.length + isolated.length)) / parts.length)
   }
   if (stable) stable.place(blocks, isolated, nodes)
   else arrange([...blocks, ...isolated], input.aspect)

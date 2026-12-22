@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { expression, reading, relationApi, type Ref, type RelationCopy, type RelationType, type Row } from './relations'
+import {
+  expression,
+  reading,
+  relationApi,
+  type Ref,
+  type RelationCopy,
+  type RelationType,
+  type Row,
+} from './relations'
 import { useRelations } from './useRelations'
 import { describe, sourceSegments } from './annotations'
 
@@ -8,7 +16,7 @@ it('切换关系原文全文时仅在裁判理由两侧补入上下文，保留�
   const range = { start: 1, end: 4 }
   const items = describe([{ id: 'P1', start: 2, end: 3, labels: [], text: '乙' }], [])
   const excerpt = sourceSegments(text, range, items, false)
-  expect(excerpt.map(part => part.text).join('')).toBe('甲乙丙')
+  expect(excerpt.map((part) => part.text).join('')).toBe('甲乙丙')
   expect(excerpt[1]).toMatchObject({ start: 2, item: items[0] })
   expect(sourceSegments(text, range, items, true)).toEqual([
     { start: 0, text: '𠮷', outside: true },
@@ -22,20 +30,43 @@ const b: Ref = { kind: 'P', id: 'P2' }
 const inner: Row = { id: 'R1', type: 'X', args: [a, b] }
 const outer: Row = { id: 'R2', type: 'Y', args: [{ kind: 'R', id: 'R1' }, b] }
 const copy: RelationCopy = {
-  title: '案件', id: 'test', text: '甲乙', range: { start: 0, end: 2 }, items: [], labels: [],
-  version: 2, binding: 'baseline', guideVersion: 'guide', labelVersion: 'labels',
-  rows: [inner, outer], roles: { P2: '结论' }, nextNumber: 3, submitted: false, canWithdraw: false,
-  types: ['X', 'Y'].map(code => ({
-    code, name: code, description: '', min: 2, max: code === 'X' ? null : 2, ordered: code === 'Y',
-    symbol: 'joint', reading: 'generic', slots: [{ name: '成员', proposition: true, individual: null, relations: [] }],
+  title: '案件',
+  id: 'test',
+  text: '甲乙',
+  range: { start: 0, end: 2 },
+  items: [],
+  labels: [],
+  version: 2,
+  binding: 'baseline',
+  guideVersion: 'guide',
+  labelVersion: 'labels',
+  rows: [inner, outer],
+  roles: { P2: '结论' },
+  nextNumber: 3,
+  submitted: false,
+  canWithdraw: false,
+  types: ['X', 'Y'].map((code) => ({
+    code,
+    name: code,
+    description: '',
+    min: 2,
+    max: code === 'X' ? null : 2,
+    ordered: code === 'Y',
+    symbol: 'joint',
+    reading: 'generic',
+    slots: [{ name: '成员', proposition: true, individual: null, relations: [] }],
   })),
 }
 const empty = { rows: [], roles: {}, cascaded: ['R2'], review: [] }
-const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 async function setup(document = copy) {
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(document))
-    .mockImplementation(async url => Response.json(String(url).endsWith('preview') ? empty : [a, b]))
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json(document))
+    .mockImplementation(async (url) =>
+      Response.json(String(url).endsWith('preview') ? empty : [a, b]),
+    )
   vi.stubGlobal('fetch', fetch)
   const w = useRelations()
   await w.load(copy.id)
@@ -48,16 +79,22 @@ const second = { ...copy, id: 'second', title: '另一案件', rows: [], roles: 
 
 async function setupDocuments(preferredId?: string) {
   const documents = [copy, second].map(({ id, title, submitted }) => ({ id, title, submitted }))
-  const fetch = vi.fn<typeof globalThis.fetch>()
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(Response.json(documents))
-    .mockImplementation(async url => Response.json(String(url).endsWith('/second') ? second : copy))
+    .mockImplementation(async (url) =>
+      Response.json(String(url).endsWith('/second') ? second : copy),
+    )
   vi.stubGlobal('fetch', fetch)
   const w = useRelations(preferredId)
   await w.load()
   return { w, fetch }
 }
 
-it.each([['second', 'second'], ['removed', 'test']])('上次打开 %s 时，只请求本次分配中的 %s', async (preferred, id) => {
+it.each([
+  ['second', 'second'],
+  ['removed', 'test'],
+])('上次打开 %s 时，只请求本次分配中的 %s', async (preferred, id) => {
   const { w, fetch } = await setupDocuments(preferred)
   expect(w.doc?.id).toBe(id)
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/relations', '/api/relations/' + id])
@@ -78,8 +115,14 @@ it('切换先保存已确认的关系，再加载目标并重置选择、历史�
   const switching = w.open(second.id)
   await w.open(second.id)
   await switching
-  expect(fetch.mock.calls.slice(3).map(([url]) => url)).toEqual(['/api/relations/test/draft', '/api/relations/second'])
-  expect(JSON.parse(String(fetch.mock.calls[3][1]?.body))).toMatchObject({ rows: [], nextNumber: 3 })
+  expect(fetch.mock.calls.slice(3).map(([url]) => url)).toEqual([
+    '/api/relations/test/draft',
+    '/api/relations/second',
+  ])
+  expect(JSON.parse(String(fetch.mock.calls[3][1]?.body))).toMatchObject({
+    rows: [],
+    nextNumber: 3,
+  })
   expect(w.doc?.id).toBe(second.id)
   expect(w.table).toEqual({ rows: [], roles: {}, nextNumber: 1 })
   expect(w.selection).toEqual([])
@@ -115,7 +158,7 @@ it('提交后可直接切换，列表同步已提交状态和重新加载的结�
   expect(w.locked).toBe(true)
   await w.open(second.id)
   expect(w.doc?.id).toBe(second.id)
-  expect(w.documents.map(item => item.submitted)).toEqual([true, false])
+  expect(w.documents.map((item) => item.submitted)).toEqual([true, false])
   await w.open(copy.id)
   expect(w.documents[0].submitted).toBe(false)
   expect(fetch).toHaveBeenCalledTimes(5)
@@ -126,7 +169,7 @@ it('目标文书失去权限时从列表移除，当前文书仍可编辑', asyn
   fetch.mockResolvedValueOnce(Response.json({ message: '不可访问' }, { status: 403 }))
   await w.open(second.id)
   expect(w.doc?.id).toBe(copy.id)
-  expect(w.documents.map(item => item.id)).toEqual([copy.id])
+  expect(w.documents.map((item) => item.id)).toEqual([copy.id])
   expect(w.error).toBe('不可访问')
   expect(w.locked).toBe(false)
 })
@@ -134,7 +177,12 @@ it('目标文书失去权限时从列表移除，当前文书仍可编辑', asyn
 it('上一份文书迟到的权限错误不能影响已经切换的文书', async () => {
   const { w, fetch } = await setupDocuments()
   let resolve!: (response: Response) => void
-  fetch.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  fetch.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done
+      }),
+  )
   w.start('delete', [], inner)
   w.cancel()
   await w.open(second.id)
@@ -146,13 +194,19 @@ it('上一份文书迟到的权限错误不能影响已经切换的文书', asyn
 
 it('旧实例加载和保存返回的关系仍按原约定解释，新实例可显式改用通用读法', async () => {
   const legacy = { ...copy, types: copy.types.map(({ reading: _, ...type }) => type) }
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(legacy)))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(legacy)),
+  )
   const loaded = await relationApi.load(copy.id)
   const saved = await relationApi.prepare(loaded, 'draft', loaded.rows, loaded.nextNumber)()
   for (const doc of [loaded, saved]) {
     expect(reading(inner, doc.rows, doc.types)).toBe('P1 和 P2 共同成立，缺一不可')
   }
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(copy)))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(copy)),
+  )
   const current = await relationApi.load(copy.id)
   expect(reading(inner, current.rows, current.types)).toBe('X（成员 P1、P2）')
 })
@@ -165,25 +219,54 @@ it('相同图示可独立指定各层读法，反对支持关系与反对结论�
     { ...copy.types[1], code: 'W', reading: 'attack' },
   ]
   const match: Row = { ...outer, args: [outer.args[0], { kind: 'P', id: 'P3' }] }
-  const support: Row = { id: 'R3', type: 'Z', args: [{ kind: 'R', id: 'R2' }, { kind: 'P', id: 'P4' }] }
-  const attack: Row = { id: 'R4', type: 'W', args: [{ kind: 'P', id: 'P5' }, { kind: 'R', id: 'R3' }] }
+  const support: Row = {
+    id: 'R3',
+    type: 'Z',
+    args: [
+      { kind: 'R', id: 'R2' },
+      { kind: 'P', id: 'P4' },
+    ],
+  }
+  const attack: Row = {
+    id: 'R4',
+    type: 'W',
+    args: [
+      { kind: 'P', id: 'P5' },
+      { kind: 'R', id: 'R3' },
+    ],
+  }
   const rows = [inner, match, support, attack]
   expect(reading(support, rows, types)).toBe('P1 和 P2 共同匹配 P3，匹配结果支持 P4')
-  expect(reading(attack, rows, types)).toBe('P5 质疑「P1 和 P2 共同匹配 P3，匹配结果支持 P4」这条支持关系')
-  expect(reading({ ...attack, args: [attack.args[0], support.args[1]] }, rows, types)).toBe('P5 反对 P4')
+  expect(reading(attack, rows, types)).toBe(
+    'P5 质疑「P1 和 P2 共同匹配 P3，匹配结果支持 P4」这条支持关系',
+  )
+  expect(reading({ ...attack, args: [attack.args[0], support.args[1]] }, rows, types)).toBe(
+    'P5 反对 P4',
+  )
 })
 
 it('自定义读法优先使用模板，缺省时保留名称、槽位和全部嵌套参数', () => {
   const slot = copy.types[0].slots[0]
   const group = { ...copy.types[0], name: '并列' }
-  const edge = { ...copy.types[1], name: '举例', slots: [{ ...slot, name: '例子' }, { ...slot, name: '对象' }] }
+  const edge = {
+    ...copy.types[1],
+    name: '举例',
+    slots: [
+      { ...slot, name: '例子' },
+      { ...slot, name: '对象' },
+    ],
+  }
   const members = { ...inner, args: [a, b, c] }
   const rows = [members, outer]
-  expect(reading(outer, rows, [group, edge])).toBe('举例（例子 R1「并列（成员 P1、P2、P3）」，对象 P2）')
-  expect(reading(outer, rows, [
-    { ...group, reading: 'joint', template: '{args} 构成{name}' },
-    { ...edge, reading: 'support', template: '{1} 以 {0} 为例' },
-  ])).toBe('P2 以 R1「P1、P2、P3 构成并列」 为例')
+  expect(reading(outer, rows, [group, edge])).toBe(
+    '举例（例子 R1「并列（成员 P1、P2、P3）」，对象 P2）',
+  )
+  expect(
+    reading(outer, rows, [
+      { ...group, reading: 'joint', template: '{args} 构成{name}' },
+      { ...edge, reading: 'support', template: '{1} 以 {0} 为例' },
+    ]),
+  ).toBe('P2 以 R1「P1、P2、P3 构成并列」 为例')
 })
 
 function matchingCopy(): RelationCopy {
@@ -191,11 +274,32 @@ function matchingCopy(): RelationCopy {
   const common = { ...copy.types[1], slots: [slot] }
   return {
     ...copy,
-    items: [a, b].map(({ id }, i) => ({ id, start: i, end: i + 1, text: copy.text[i], labels: [id] })),
-    labels: [a, b].map(({ id }, i) => ({ code: id, name: id, description: '', parent: null,
-      terminal: true, proposition: true, individual: !i, normative: false })),
+    items: [a, b].map(({ id }, i) => ({
+      id,
+      start: i,
+      end: i + 1,
+      text: copy.text[i],
+      labels: [id],
+    })),
+    labels: [a, b].map(({ id }, i) => ({
+      code: id,
+      name: id,
+      description: '',
+      parent: null,
+      terminal: true,
+      proposition: true,
+      individual: !i,
+      normative: false,
+    })),
     types: [
-      { ...common, code: 'pair', slots: [{ ...slot, individual: true, relations: ['X'] }, { ...slot, individual: false }] },
+      {
+        ...common,
+        code: 'pair',
+        slots: [
+          { ...slot, individual: true, relations: ['X'] },
+          { ...slot, individual: false },
+        ],
+      },
       { ...common, code: 'group', homogeneous: true, slots: [{ ...slot, relations: ['Y'] }] },
       { ...common, code: 'object', slots: [slot, { ...slot, relations: ['Y'] }] },
     ],
@@ -214,10 +318,19 @@ function sharedCopy(): RelationCopy {
   doc.items.push({ id: c.id, start: 2, end: 3, text: '丙', labels: [a.id] })
   doc.rows = [...doc.rows, { id: identity.id, type: 'same', args: [a, b] }]
   return {
-    ...doc, text: '甲乙丙', range: { start: 0, end: 3 }, nextNumber: 4,
+    ...doc,
+    text: '甲乙丙',
+    range: { start: 0, end: 3 },
+    nextNumber: 4,
     types: [
-      { ...type, symbol: 'support', code: 'reason', homogeneous: false, ordered: true,
-        slots: [{ ...slot, relations: ['X', 'Y'] }, slot] },
+      {
+        ...type,
+        symbol: 'support',
+        code: 'reason',
+        homogeneous: false,
+        ordered: true,
+        slots: [{ ...slot, relations: ['X', 'Y'] }, slot],
+      },
       { ...type, symbol: 'joint', code: 'X', ordered: false },
       { ...type, symbol: 'identity', code: 'same', ordered: false, slots: [slot] },
       { ...doc.types[0], code: 'Y', symbol: 'match' },
@@ -286,10 +399,14 @@ it('跨类型筛选引用，不能只按首个类型擅自选定共用符号的�
   const doc = sharedCopy()
   const support = doc.types[0]
   support.slots[0].relations = ['X']
-  doc.types.push({ ...support, code: 'other', slots: [support.slots[1], { ...support.slots[0], relations: ['Y'] }] })
+  doc.types.push({
+    ...support,
+    code: 'other',
+    slots: [support.slots[1], { ...support.slots[0], relations: ['Y'] }],
+  })
   const { w } = await setup(doc)
   w.connect(joint, c, { from: [joint, match] })
-  expect(w.alternatives.map(t => t.code)).toEqual(['reason', 'other'])
+  expect(w.alternatives.map((t) => t.code)).toEqual(['reason', 'other'])
   expect(w.edit?.partial.args).toEqual([null, c])
   w.pick(match)
   expect(w.edit?.partial).toMatchObject({ type: 'other', args: [c, match] })
@@ -334,7 +451,7 @@ it('连接点要求当前图有合法落点，允许从第二参数发起，按�
   const { w } = await setup(matchingCopy())
   const parts = [[a], [b], [joint], [match]]
   expect(w.ports(parts)).toEqual(new Set([a.id, b.id, match.id]))
-  expect(parts.filter(to => w.canConnect([a], to))).toEqual([[match]])
+  expect(parts.filter((to) => w.canConnect([a], to))).toEqual([[match]])
   expect(w.ports([[a], [b], [joint]])).toEqual(new Set())
   expect(w.canConnect([match], [a])).toBe(true)
   w.connect(match, a)
@@ -342,7 +459,7 @@ it('连接点要求当前图有合法落点，允许从第二参数发起，按�
   w.cancel()
   w.select(match)
   w.pick(a, true)
-  expect(w.creationTypes.map(type => type.code)).toEqual(['object'])
+  expect(w.creationTypes.map((type) => type.code)).toEqual(['object'])
 })
 
 it('共用符号跳过同址的引用，其他引用仍能直接连线', async () => {
@@ -381,7 +498,7 @@ it('指定多元类型仍可补充第三个成员，已占二元位置不请求�
   w.changeType('X')
   w.pick(b)
   expect(w.edit?.partial.args).toEqual([a, b, null])
-  expect(w.alternatives.map(t => t.code)).toEqual(['X'])
+  expect(w.alternatives.map((t) => t.code)).toEqual(['X'])
   expect(w.choices).toEqual([c])
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith('preview'))).toBe(false)
   w.pick(c)
@@ -399,7 +516,7 @@ it('修改时保留原关系自身的位置，排除与其他关系同址的替�
   const doc = sharedCopy()
   const { w } = await setup({ ...doc, rows: [inner, { ...outer, type: 'reason', args: [c, b] }] })
   w.start('replace', [], inner)
-  expect(w.alternatives.map(t => t.code)).toContain('reason')
+  expect(w.alternatives.map((t) => t.code)).toContain('reason')
   w.targetPosition(0)
   expect(w.choices).toEqual([a])
   w.pick(c)
@@ -414,11 +531,11 @@ it('修改组合须满足每个引用槽，缺位时也只允许能补全的类�
   const { w } = await setup({ ...doc, rows: [group, outer, support] })
   expect(w.canAppend(group)).toBe(false)
   w.start('replace', [], group)
-  expect(w.alternatives.map(t => t.code)).toEqual(['X'])
+  expect(w.alternatives.map((t) => t.code)).toEqual(['X'])
   w.changeType('same')
   expect(w.type?.code).toBe('X')
   w.setArgs([a, null])
-  expect(w.alternatives.map(t => t.code)).toEqual(['X'])
+  expect(w.alternatives.map((t) => t.code)).toEqual(['X'])
   expect(w.choices).toEqual([c])
   w.pick(b)
   expect(w.edit?.partial.args).toEqual([a, null])
@@ -431,7 +548,7 @@ it('未修改和恢复无序成员时不预览，合法换型仍预览上层影�
   w.start('replace', [], inner)
   await tick()
   expect(previews()).toHaveLength(0)
-  expect(w.alternatives.map(t => t.code)).toEqual(['X', 'Y'])
+  expect(w.alternatives.map((t) => t.code)).toEqual(['X', 'Y'])
   w.changeType('Y')
   await tick()
   expect(previews()).toHaveLength(1)
@@ -461,7 +578,7 @@ it('推断外层目标位置，排除混合成员与含一般判断的组合，�
   w.start('add', [target])
   w.pick(a)
   expect(w.edit?.partial).toMatchObject({ type: 'object', args: [a, target] })
-  expect(w.alternatives.map(t => t.code)).toEqual(['object'])
+  expect(w.alternatives.map((t) => t.code)).toEqual(['object'])
   w.targetPosition(0)
   w.pick(target)
   expect(w.choices).not.toContainEqual(target)
@@ -491,7 +608,9 @@ it('按规范调整参数数量，保留空位并按位置查询，嵌套显示�
   w.start('add')
   w.setArgs([a, b, null])
   expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body))).toMatchObject({
-    position: 2, partial: { id: 'R3', type: 'X', args: [a, b, null] }, rows: [],
+    position: 2,
+    partial: { id: 'R3', type: 'X', args: [a, b, null] },
+    rows: [],
   })
   expect(w.write('submit')).toBe(false)
   w.changeType('Y')
@@ -511,12 +630,17 @@ it('嵌套支持的两次候选查询与预览同时断网只提示一次，重�
   await tick()
   const row = { id: 'R4', type: 'reason', args: [joint, c] }
   expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toMatchObject([
-    { partial: row, position: 0 }, { partial: row, position: 1 }, { edit: { action: 'add', row } },
+    { partial: row, position: 0 },
+    { partial: row, position: 1 },
+    { edit: { action: 'add', row } },
   ])
   expect(w.diagnostics).toEqual([{ message: '请求未完成，请检查连接后重试。' }])
   expect(w.write('submit')).toBe(false)
-  fetch.mockImplementation(async url => Response.json(String(url).endsWith('preview')
-    ? { ...empty, rows: [...doc.rows, row], cascaded: [] } : []))
+  fetch.mockImplementation(async (url) =>
+    Response.json(
+      String(url).endsWith('preview') ? { ...empty, rows: [...doc.rows, row], cascaded: [] } : [],
+    ),
+  )
   w.refresh()
   await tick()
   expect(w.diagnostics).toEqual([])
@@ -531,14 +655,24 @@ it('嵌套支持的两次候选查询与预览同时断网只提示一次，重�
 it('候选诊断按位置和内容去重，预览成功仍禁止应用', async () => {
   const { w, fetch } = await setup(sharedCopy())
   for (const itemId of ['R1', 'R2']) {
-    fetch.mockResolvedValueOnce(Response.json({ issues: [
-      { itemId, message: '同址冲突' }, { itemId: 'R1', message: '重复关系' },
-    ] }, { status: 422 }))
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        {
+          issues: [
+            { itemId, message: '同址冲突' },
+            { itemId: 'R1', message: '重复关系' },
+          ],
+        },
+        { status: 422 },
+      ),
+    )
   }
   w.start('add', [joint, c], undefined, 'reason')
   await tick()
   expect(w.diagnostics).toEqual([
-    { id: 'R1', message: '同址冲突' }, { id: 'R1', message: '重复关系' }, { id: 'R2', message: '同址冲突' },
+    { id: 'R1', message: '同址冲突' },
+    { id: 'R1', message: '重复关系' },
+    { id: 'R2', message: '同址冲突' },
   ])
   expect(w.preview).toBeDefined()
   expect(w.graphPreview).toBeUndefined()
@@ -549,12 +683,21 @@ it('候选诊断按位置和内容去重，预览成功仍禁止应用', async (
 it('区分超时和无法解析的响应，重试后忽略上轮迟到的网络错误', async () => {
   const { w, fetch } = await setup(sharedCopy())
   let reject!: (error: Error) => void
-  fetch.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'))
+  fetch
+    .mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'))
     .mockResolvedValueOnce(new Response('<html>'))
-    .mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail
+        }),
+    )
   w.start('add', [joint, c], undefined, 'reason')
   await tick()
-  expect(w.diagnostics.map(d => d.message)).toEqual(['请求超时，请稍后重试。', '无法解析服务器响应，请稍后重试。'])
+  expect(w.diagnostics.map((d) => d.message)).toEqual([
+    '请求超时，请稍后重试。',
+    '无法解析服务器响应，请稍后重试。',
+  ])
   w.refresh()
   await tick()
   reject(new TypeError('Failed to fetch'))
@@ -573,7 +716,10 @@ it('删除非选中行仅预览目标一次，无额外影响时直接生效，�
   expect(w.table.rows).toEqual(copy.rows)
   await tick()
   expect(fetch).toHaveBeenCalledTimes(2)
-  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).edit).toEqual({ action: 'delete', id: outer.id })
+  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).edit).toEqual({
+    action: 'delete',
+    id: outer.id,
+  })
   expect(w.edit).toBeUndefined()
   expect(w.selected?.id).toBe(inner.id)
   expect(w.table.rows).toEqual([inner])
@@ -584,8 +730,14 @@ it('删除非选中行仅预览目标一次，无额外影响时直接生效，�
 
 it('仅有待复核关系时仍须确认，取消后旧预览不可应用', async () => {
   const { w, fetch } = await setup()
-  fetch.mockResolvedValueOnce(Response.json({ ...empty, rows: [{ ...outer, args: [a, b] }],
-    cascaded: [], review: [outer.id] }))
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...empty,
+      rows: [{ ...outer, args: [a, b] }],
+      cascaded: [],
+      review: [outer.id],
+    }),
+  )
   w.start('delete', [], inner)
   await tick()
   expect(w.preview?.review).toEqual([outer.id])
@@ -609,9 +761,12 @@ it('改选后迟到的无影响预览不再触发删除', async () => {
 
 it('删除预览失败时保留原图与冲突位置，关闭提示不重试删除', async () => {
   const { w, fetch } = await setup()
-  fetch.mockResolvedValueOnce(Response.json({ message: '关系冲突', issues: [
-    { itemId: inner.id, message: '同址冲突' },
-  ] }, { status: 422 }))
+  fetch.mockResolvedValueOnce(
+    Response.json(
+      { message: '关系冲突', issues: [{ itemId: inner.id, message: '同址冲突' }] },
+      { status: 422 },
+    ),
+  )
   w.start('delete', [], outer)
   await tick()
   expect(w.error).toContain('关系冲突')
@@ -656,11 +811,15 @@ it('保存仅发送已确认的结果，保存时本地可改选，回执后按�
   const call = fetch.mock.calls.at(-1)!
   expect(call[0]).toMatch(/draft$/)
   expect(JSON.parse(String(call[1]?.body))).toEqual({
-    binding: copy.binding, version: 2, rows: copy.rows, nextNumber: 3,
+    binding: copy.binding,
+    version: 2,
+    rows: copy.rows,
+    nextNumber: 3,
   })
   await writing
   expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body))).toMatchObject({
-    version: 3, partial: { args: [b, null] },
+    version: 3,
+    partial: { args: [b, null] },
   })
   expect(w.write('submit')).toBe(false)
 })
@@ -670,7 +829,8 @@ it('超时冻结写入，复用原键与原文，发现其他设备已更新时�
   fetch.mockRejectedValueOnce(new Error('offline'))
   await w.write('draft')
   expect(w.write('submit')).toBe(false)
-  fetch.mockResolvedValueOnce(Response.json({ ...copy, version: 3 }))
+  fetch
+    .mockResolvedValueOnce(Response.json({ ...copy, version: 3 }))
     .mockResolvedValueOnce(Response.json({ ...copy, version: 4 }))
   await w.retry()
   const [, first, retry] = fetch.mock.calls
@@ -680,10 +840,15 @@ it('超时冻结写入，复用原键与原文，发现其他设备已更新时�
   expect(w.write('draft')).toBe(false)
 })
 
-it.each([403, 409])('迟到的 %i 响应使同一打开实例的后续预览失效', async status => {
+it.each([403, 409])('迟到的 %i 响应使同一打开实例的后续预览失效', async (status) => {
   const { w, fetch } = await setup()
   let resolve!: (response: Response) => void
-  fetch.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  fetch.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done
+      }),
+  )
   w.start('delete', [], inner)
   w.cancel()
   w.start('delete', [], outer)
@@ -709,7 +874,7 @@ it('选择工具单击替换，Shift 跨命题和关系切换，清空后不能�
   w.pick(match, true)
   expect(w.active).toBeUndefined()
   expect(w.selection).toEqual([c, match])
-  expect(w.creationTypes.map(t => t.code)).toEqual(['reason'])
+  expect(w.creationTypes.map((t) => t.code)).toEqual(['reason'])
   w.pick(c, true)
   expect(w.active?.id).toBe(match.id)
   w.select(null)
@@ -750,16 +915,16 @@ it('快速新建按点选方向筛选匹配，允许无向多元扩展及增减'
   w.setTool('quick')
   w.pick(b)
   w.pick(a)
-  expect(w.creationTypes.map(t => t.code)).not.toContain('Y')
+  expect(w.creationTypes.map((t) => t.code)).not.toContain('Y')
   expect(w.edit).toBeUndefined()
   w.createSelection()
-  expect(w.alternatives.map(t => t.code)).not.toContain('Y')
+  expect(w.alternatives.map((t) => t.code)).not.toContain('Y')
   w.changeType('Y')
   expect(w.edit?.partial.args).toEqual([b, a])
   w.cancel()
   w.pick(b)
   w.pick(b)
-  expect(w.creationTypes.map(t => t.code)).toContain('Y')
+  expect(w.creationTypes.map((t) => t.code)).toContain('Y')
   w.pick(c)
   expect(w.edit?.partial).toMatchObject({ type: 'X', args: [a, b, c] })
 })
