@@ -2,7 +2,6 @@ package cn.edu.nju.annotation;
 
 import static cn.edu.nju.annotation.EditPlanner.Edit;
 import static cn.edu.nju.annotation.EditPlanner.Plan;
-import static cn.edu.nju.annotation.EditPlanner.preview;
 import static cn.edu.nju.annotation.RelationGraph.Ref;
 import static cn.edu.nju.annotation.RelationGraph.Row;
 import static cn.edu.nju.annotation.RelationGraphTest.row;
