@@ -5,5 +5,6 @@ export function revealInPane(match?: Element | null) {
   const item = match.getBoundingClientRect()
   const view = pane.getBoundingClientRect()
   if (item.top < view.top) pane.scrollTop += item.top - view.top
-  else if (item.bottom > view.bottom) pane.scrollTop += Math.min(item.top - view.top, item.bottom - view.bottom)
+  else if (item.bottom > view.bottom)
+    pane.scrollTop += Math.min(item.top - view.top, item.bottom - view.bottom)
 }

@@ -53,22 +53,23 @@ export interface Preview extends RelationTable {
   review: string[]
 }
 
-export type Edit = { action: 'add' | 'replace', id: string, row: Row } | { action: 'delete', id: string }
+export type Edit =
+  { action: 'add' | 'replace'; id: string; row: Row } | { action: 'delete'; id: string }
 export type Write = 'draft' | 'submit' | 'withdraw'
 
 export function expression(row: PartialRow, rows?: Row[]): string {
-  const args = row.args.map(arg => {
+  const args = row.args.map((arg) => {
     if (!arg) return '…'
-    const nested = arg.kind === 'R' && rows?.find(r => r.id === arg.id)
+    const nested = arg.kind === 'R' && rows?.find((r) => r.id === arg.id)
     return nested ? expression(nested, rows) : arg.id
   })
   return `${row.type}(${args.join(',')})`
 }
 
 export function reading(row: Row, rows: Row[], types: RelationType[]): string {
-  const relations = new Map(rows.map(r => [r.id, r]))
-  const definitions = new Map(types.map(t => [t.code, t]))
-  const inner = (arg: Ref) => arg.kind === 'R' ? relations.get(arg.id) : undefined
+  const relations = new Map(rows.map((r) => [r.id, r]))
+  const definitions = new Map(types.map((t) => [t.code, t]))
+  const inner = (arg: Ref) => (arg.kind === 'R' ? relations.get(arg.id) : undefined)
   const strategy = (r?: Row) => r && definitions.get(r.type)?.reading
 
   function argument(arg: Ref): string {
@@ -100,14 +101,15 @@ export function reading(row: Row, rows: Row[], types: RelationType[]): string {
     const nested = inner(arg)
     if (!nested) return arg.id + ' '
     if (strategy(nested) === 'match') return explain(nested) + '，匹配结果'
-    if (strategy(nested) === 'joint' && !definitions.get(nested.type)?.template) return joint(nested)
+    if (strategy(nested) === 'joint' && !definitions.get(nested.type)?.template)
+      return joint(nested)
     return argument(arg) + ' '
   }
 
   function joint(r: Row): string {
     const matches = r.args.map(inner)
-    if (matches.every(m => strategy(m) === 'match')) {
-      return matches.map(m => explain(m!)).join('，') + '，这些匹配结果共同'
+    if (matches.every((m) => strategy(m) === 'match')) {
+      return matches.map((m) => explain(m!)).join('，') + '，这些匹配结果共同'
     }
     return members(r) + ' 共同'
   }
@@ -118,17 +120,22 @@ export function reading(row: Row, rows: Row[], types: RelationType[]): string {
     if (!type) return expression(r)
     if (type.template) return generic(r, type)
     switch (type.reading) {
-      case 'support': return premise(from) + '支持 ' + argument(to)
-      case 'match': return premise(from) + '匹配 ' + argument(to)
+      case 'support':
+        return premise(from) + '支持 ' + argument(to)
+      case 'match':
+        return premise(from) + '匹配 ' + argument(to)
       case 'attack': {
         const target = inner(to)
         return target && strategy(target) === 'support'
           ? argument(from) + ' 质疑「' + explain(target) + '」这条支持关系'
           : argument(from) + ' 反对 ' + argument(to)
       }
-      case 'joint': return joint(r) + '成立，缺一不可'
-      case 'identity': return members(r) + ' 表达同一判断'
-      default: return generic(r, type)
+      case 'joint':
+        return joint(r) + '成立，缺一不可'
+      case 'identity':
+        return members(r) + ' 表达同一判断'
+      default:
+        return generic(r, type)
     }
   }
   return explain(row)
@@ -146,26 +153,40 @@ type WireCopy = Omit<RelationCopy, 'types'> & { types: (RelationType | LegacyTyp
 function normalize(copy: WireCopy): RelationCopy {
   return {
     ...copy,
-    types: copy.types.map(type => 'reading' in type ? type : { ...type, reading: type.symbol }),
+    types: copy.types.map((type) => ('reading' in type ? type : { ...type, reading: type.symbol })),
   }
 }
 
 function query<T>({ id, binding, version }: RelationCopy, name: string, data: object) {
-  return request<T>(path(id) + '/' + name, 'POST', JSON.stringify({ binding, version, ...data }),
-    '', AbortSignal.timeout(15_000))
+  return request<T>(
+    path(id) + '/' + name,
+    'POST',
+    JSON.stringify({ binding, version, ...data }),
+    '',
+    AbortSignal.timeout(15_000),
+  )
 }
 
 export const relationApi = {
   list: () => request<Summary[]>(base, 'GET', undefined, '', AbortSignal.timeout(15_000)),
-  load: (id: string) => request<WireCopy>(path(id), 'GET', undefined, '', AbortSignal.timeout(15_000)).then(normalize),
+  load: (id: string) =>
+    request<WireCopy>(path(id), 'GET', undefined, '', AbortSignal.timeout(15_000)).then(normalize),
   candidates: (doc: RelationCopy, rows: Row[], partial: PartialRow, position: number) =>
     query<Ref[]>(doc, 'candidates', { rows, partial, position }),
   preview: (doc: RelationCopy, rows: Row[], edit: Edit) =>
     query<Preview>(doc, 'preview', { rows, edit }),
   prepare({ id, binding, version }: RelationCopy, action: Write, rows: Row[], nextNumber: number) {
-    const body = JSON.stringify(action === 'withdraw' ? { binding, version } : { binding, version, rows, nextNumber })
+    const body = JSON.stringify(
+      action === 'withdraw' ? { binding, version } : { binding, version, rows, nextNumber },
+    )
     const key = crypto.randomUUID()
-    return () => request<WireCopy>(path(id) + '/' + action, action === 'draft' ? 'PUT' : 'POST',
-      body, key, AbortSignal.timeout(15_000)).then(normalize)
+    return () =>
+      request<WireCopy>(
+        path(id) + '/' + action,
+        action === 'draft' ? 'PUT' : 'POST',
+        body,
+        key,
+        AbortSignal.timeout(15_000),
+      ).then(normalize)
   },
 }

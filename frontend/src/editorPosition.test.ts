@@ -27,7 +27,13 @@ it('拖动可离开画布，更换参数时保留位置，窗口变小或校验�
   const moved = { x: 48, y: 562 }
   const anchor = { x: 540, y: 320 }
   expect(editorPosition(board, panel, viewport, anchor, moved)).toEqual(moved)
-  const resized = editorPosition(board, { ...panel, height: 350 }, { width: 540, height: 480 }, anchor, moved)
+  const resized = editorPosition(
+    board,
+    { ...panel, height: 350 },
+    { width: 540, height: 480 },
+    anchor,
+    moved,
+  )
   expect(resized.x + panel.width).toBeLessThan(540)
   expect(resized.y + 350).toBeLessThan(480)
   const outside = editorPosition(board, panel, viewport, undefined, { x: -400, y: -200 })

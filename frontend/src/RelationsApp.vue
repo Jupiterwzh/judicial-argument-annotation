@@ -1,7 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BookOpen, Check, CloudCheck, CloudOff, GripVertical, Hand,
-  MousePointer2, Plus, Redo2, Zap, Save, Send, Undo2, UserRound, X } from '@lucide/vue'
+import {
+  BookOpen,
+  Check,
+  CloudCheck,
+  CloudOff,
+  GripVertical,
+  Hand,
+  MousePointer2,
+  Plus,
+  Redo2,
+  Zap,
+  Save,
+  Send,
+  Undo2,
+  UserRound,
+  X,
+} from '@lucide/vue'
 import { useRelations } from './core/useRelations'
 import type { EndpointOptions } from './core/arguments'
 import type { Ref } from './core/relations'
@@ -22,16 +37,20 @@ const documentKey = 'relations.currentDocument'
 const w = useRelations(rememberedDocument(documentKey))
 const choosing = ref(false)
 const panOverride = ref(false)
-const effectiveTool = computed(() => panOverride.value ? 'pan' : w.tool)
+const effectiveTool = computed(() => (panOverride.value ? 'pan' : w.tool))
 const showCreate = computed(() => !w.locked && w.creationTypes.length > 0)
-const selectedRow = computed(() => w.deleting ? undefined : w.active)
+const selectedRow = computed(() => (w.deleting ? undefined : w.active))
 const block = computed(() => {
   if (!w.locked && !w.edit) return ''
   if (w.doc?.submitted) return '已提交的标注只可查看'
   return w.navigationBlock
 })
-const titles = { help: '关系标注工作台使用帮助', submit: '提交标注', withdraw: '撤回提交',
-  reload: '加载最新版本' }
+const titles = {
+  help: '关系标注工作台使用帮助',
+  submit: '提交标注',
+  withdraw: '撤回提交',
+  reload: '加载最新版本',
+}
 const modal = ref<keyof typeof titles>()
 const excludedFromDraft = ref<string>()
 const panels = ref<HTMLElement>()
@@ -49,7 +68,7 @@ function drag(event: PointerEvent, side: 'left' | 'right') {
   if (!(event.currentTarget as Element).hasPointerCapture(event.pointerId)) return
   const panel = panels.value!
   const x = event.clientX - panel.getBoundingClientRect().left - panel.clientLeft
-  const percent = x * 100 / panel.clientWidth
+  const percent = (x * 100) / panel.clientWidth
   resize(side, side === 'left' ? percent : 100 - percent)
 }
 
@@ -73,16 +92,29 @@ function clickBackground(event: MouseEvent) {
   const start = press
   press = undefined
   const target = event.target
-  if (!start || start.target !== target || Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) >= 4) return
-  if (target instanceof Element && target.matches(
-    '.relation-panels, .board, .panel, .pane-head, .entries, .ledger .empty, .paper-scroll, #source, #source > span:not([data-id])',
-  ) && window.getSelection()?.isCollapsed) clearSelection()
+  if (
+    !start ||
+    start.target !== target ||
+    Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) >= 4
+  )
+    return
+  if (
+    target instanceof Element &&
+    target.matches(
+      '.relation-panels, .board, .panel, .pane-head, .entries, .ledger .empty, .paper-scroll, #source, #source > span:not([data-id])',
+    ) &&
+    window.getSelection()?.isCollapsed
+  )
+    clearSelection()
 }
 
-watch(() => w.doc?.id, id => {
-  choosing.value = false
-  if (id) rememberDocument(documentKey, id)
-})
+watch(
+  () => w.doc?.id,
+  (id) => {
+    choosing.value = false
+    if (id) rememberDocument(documentKey, id)
+  },
+)
 
 function dismissError() {
   w.error = ''
@@ -97,12 +129,23 @@ function confirm() {
 }
 
 function shortcut(e: KeyboardEvent) {
-  if (e.repeat && e.key === 'Enter' && e.target instanceof Element && e.target.closest('.remove,.danger')) {
+  if (
+    e.repeat &&
+    e.key === 'Enter' &&
+    e.target instanceof Element &&
+    e.target.closest('.remove,.danger')
+  ) {
     e.preventDefault()
     return
   }
-  if (modal.value || choosing.value || document.querySelector('dialog[open]') || e.defaultPrevented) return
-  if (e.isComposing || e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],.relation-choices')) return
+  if (modal.value || choosing.value || document.querySelector('dialog[open]') || e.defaultPrevented)
+    return
+  if (
+    e.isComposing ||
+    (e.target instanceof Element &&
+      e.target.closest('input,textarea,select,[contenteditable],.relation-choices'))
+  )
+    return
   if (e.key === 'Escape') {
     if (w.edit) w.cancel()
     else if (w.tool === 'pan') w.setTool('select')
@@ -117,22 +160,43 @@ function shortcut(e: KeyboardEvent) {
       w.setTool(key === 'r' ? 'quick' : key === 'h' ? 'pan' : 'select')
       return
     }
-    if (key === 'enter' && w.creationTypes.length && !w.locked &&
-      !(e.target instanceof Element && e.target.closest('button:focus-visible, [role=button]:focus-visible') &&
-        !e.target.closest('.entry, .editing [aria-pressed=true]'))) {
+    if (
+      key === 'enter' &&
+      w.creationTypes.length &&
+      !w.locked &&
+      !(
+        e.target instanceof Element &&
+        e.target.closest('button:focus-visible, [role=button]:focus-visible') &&
+        !e.target.closest('.entry, .editing [aria-pressed=true]')
+      )
+    ) {
       e.preventDefault()
       w.createSelection()
       return
     }
   }
-  if (e.key === 'Enter' && w.edit && !w.deleting && !e.repeat &&
-    (!(e.target instanceof Element) || !e.target.closest('button,select,[role=button]') ||
-      e.target.closest('.kinds [aria-pressed=true]'))) {
+  if (
+    e.key === 'Enter' &&
+    w.edit &&
+    !w.deleting &&
+    !e.repeat &&
+    (!(e.target instanceof Element) ||
+      !e.target.closest('button,select,[role=button]') ||
+      e.target.closest('.kinds [aria-pressed=true]'))
+  ) {
     e.preventDefault()
     w.apply()
   }
-  if (e.key === 'Delete' && w.active && !w.edit && !e.repeat &&
-    !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+  if (
+    e.key === 'Delete' &&
+    w.active &&
+    !w.edit &&
+    !e.repeat &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.shiftKey
+  ) {
     e.preventDefault()
     w.start('delete', [], w.active)
   }
@@ -152,37 +216,58 @@ function unload(e: BeforeUnloadEvent) {
   }
 }
 
-watch(() => w.dirty && !w.operation && !w.error && !modal.value && !choosing.value && !w.locked && !w.deleting,
+watch(
+  () =>
+    w.dirty &&
+    !w.operation &&
+    !w.error &&
+    !modal.value &&
+    !choosing.value &&
+    !w.locked &&
+    !w.deleting,
   (pending, _, cleanup) => {
     if (!pending) return
     const timer = window.setTimeout(() => w.write('draft'), 30_000)
     cleanup(() => window.clearTimeout(timer))
-  })
+  },
+)
 
-watch(modal, value => {
+watch(modal, (value) => {
   if (value && w.deleting) w.cancel()
 })
 
-watch(() => w.operation, (operation, _, cleanup) => {
-  if (operation || w.error) {
-    excludedFromDraft.value = operation === 'draft' ? w.edit?.partial.id : undefined
-  } else if (excludedFromDraft.value) {
-    const timer = window.setTimeout(() => { excludedFromDraft.value = undefined }, 3500)
-    cleanup(() => window.clearTimeout(timer))
-  }
-})
+watch(
+  () => w.operation,
+  (operation, _, cleanup) => {
+    if (operation || w.error) {
+      excludedFromDraft.value = operation === 'draft' ? w.edit?.partial.id : undefined
+    } else if (excludedFromDraft.value) {
+      const timer = window.setTimeout(() => {
+        excludedFromDraft.value = undefined
+      }, 3500)
+      cleanup(() => window.clearTimeout(timer))
+    }
+  },
+)
 
-watch(() => w.edit, edit => {
-  if (edit) return
-  excludedFromDraft.value = undefined
-  anchor.value = undefined
-})
+watch(
+  () => w.edit,
+  (edit) => {
+    if (edit) return
+    excludedFromDraft.value = undefined
+    anchor.value = undefined
+  },
+)
 
-watch(() => w.edit, edit => {
-  if (!edit || w.deleting) return
-  const editor = panels.value?.querySelector<HTMLElement>('.relation-editor')
-  if (w.position < 0) editor?.focus({ preventScroll: true })
-}, { flush: 'post' })
+watch(
+  () => w.edit,
+  (edit) => {
+    if (!edit || w.deleting) return
+    const editor = panels.value?.querySelector<HTMLElement>('.relation-editor')
+    if (w.position < 0) editor?.focus({ preventScroll: true })
+  },
+  { flush: 'post' },
+)
 
 onMounted(() => {
   window.addEventListener('keydown', shortcut)
@@ -198,104 +283,250 @@ onUnmounted(() => {
 
 <template>
   <header class="mast row">
-    <img src="/mark.svg" alt="" width="34" height="34">
+    <img src="/mark.svg" alt="" width="34" height="34" />
     <strong>法律论证标注</strong><i class="divider" /><StageNav relations />
     <button class="push" @click="modal = 'help'"><BookOpen />帮助</button>
     <i class="divider" /><span class="user row"><UserRound />演示标注者</span>
   </header>
   <template v-if="w.doc">
     <div class="commands row">
-      <DocumentNavigation v-model="choosing" :documents="w.documents" :current-id="w.doc.id"
-                          :disabled-reason="w.navigationBlock" @open="w.open" />
+      <DocumentNavigation
+        v-model="choosing"
+        :documents="w.documents"
+        :current-id="w.doc.id"
+        :disabled-reason="w.navigationBlock"
+        @open="w.open"
+      />
       <div class="row editing" role="group" aria-label="编辑工具">
         <i class="divider" />
-        <ToolButton class="icon" label="撤销" shortcut="Ctrl+Z" hint="撤销上一次关系编辑"
-                    :disabled-reason="block || (!w.canUndo ? '暂无可撤销的编辑' : '')" @click="w.undo"><Undo2 /></ToolButton>
-        <ToolButton class="icon" label="重做" shortcut="Ctrl+Y" hint="恢复刚撤销的编辑"
-                    :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')" @click="w.redo"><Redo2 /></ToolButton>
+        <ToolButton
+          class="icon"
+          label="撤销"
+          shortcut="Ctrl+Z"
+          hint="撤销上一次关系编辑"
+          :disabled-reason="block || (!w.canUndo ? '暂无可撤销的编辑' : '')"
+          @click="w.undo"
+          ><Undo2
+        /></ToolButton>
+        <ToolButton
+          class="icon"
+          label="重做"
+          shortcut="Ctrl+Y"
+          hint="恢复刚撤销的编辑"
+          :disabled-reason="block || (!w.canRedo ? '暂无可恢复的编辑' : '')"
+          @click="w.redo"
+          ><Redo2
+        /></ToolButton>
         <i class="divider" />
-        <ToolButton class="icon" label="选择" shortcut="V" hint="单击或拖空白框选，按住 Shift 增减点选或追加框选"
-                    :aria-pressed="effectiveTool === 'select'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('select')"><MousePointer2 /></ToolButton>
-        <ToolButton class="icon" label="快速新建" shortcut="R" hint="按关系方向依次点选参数，再次点击移除"
-                    :aria-pressed="effectiveTool === 'quick'" :disabled-reason="block" @click="w.setTool('quick')"><Zap /></ToolButton>
-        <ToolButton class="icon" label="平移" shortcut="H" hint="拖动画布或节点平移视图"
-                    :aria-pressed="effectiveTool === 'pan'" :disabled-reason="w.edit ? block : ''" @click="w.setTool('pan')"><Hand /></ToolButton>
+        <ToolButton
+          class="icon"
+          label="选择"
+          shortcut="V"
+          hint="单击或拖空白框选，按住 Shift 增减点选或追加框选"
+          :aria-pressed="effectiveTool === 'select'"
+          :disabled-reason="w.edit ? block : ''"
+          @click="w.setTool('select')"
+          ><MousePointer2
+        /></ToolButton>
+        <ToolButton
+          class="icon"
+          label="快速新建"
+          shortcut="R"
+          hint="按关系方向依次点选参数，再次点击移除"
+          :aria-pressed="effectiveTool === 'quick'"
+          :disabled-reason="block"
+          @click="w.setTool('quick')"
+          ><Zap
+        /></ToolButton>
+        <ToolButton
+          class="icon"
+          label="平移"
+          shortcut="H"
+          hint="拖动画布或节点平移视图"
+          :aria-pressed="effectiveTool === 'pan'"
+          :disabled-reason="w.edit ? block : ''"
+          @click="w.setTool('pan')"
+          ><Hand
+        /></ToolButton>
         <i v-if="w.quick || showCreate || selectedRow" class="divider" />
         <template v-if="w.quick">
-          <ToolButton class="icon" label="确认选择" shortcut="Enter" hint="核对关系类型和参数"
-                      :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
-                      @click="w.createSelection"><Check /></ToolButton>
-          <ToolButton class="icon" label="清空选择" shortcut="Esc" hint="重新选取参数"
-                      :disabled-reason="block || (!w.selection.length ? '尚未选择参数' : '')"
-                      @click="w.select(null)"><X /></ToolButton>
+          <ToolButton
+            class="icon"
+            label="确认选择"
+            shortcut="Enter"
+            hint="核对关系类型和参数"
+            :disabled-reason="block || (!w.creationTypes.length ? '请继续选择参数' : '')"
+            @click="w.createSelection"
+            ><Check
+          /></ToolButton>
+          <ToolButton
+            class="icon"
+            label="清空选择"
+            shortcut="Esc"
+            hint="重新选取参数"
+            :disabled-reason="block || (!w.selection.length ? '尚未选择参数' : '')"
+            @click="w.select(null)"
+            ><X
+          /></ToolButton>
         </template>
-        <ToolButton v-else-if="showCreate" class="icon" label="新建关系" shortcut="Enter"
-                    hint="使用选中对象建立关系" :disabled-reason="block" @click="w.createSelection"><Plus /></ToolButton>
+        <ToolButton
+          v-else-if="showCreate"
+          class="icon"
+          label="新建关系"
+          shortcut="Enter"
+          hint="使用选中对象建立关系"
+          :disabled-reason="block"
+          @click="w.createSelection"
+          ><Plus
+        /></ToolButton>
         <RelationTools v-if="selectedRow" :w="w" :row="selectedRow" />
       </div>
       <span class="row status push" role="status">
-        <CloudOff v-if="w.error" /><CloudCheck v-else-if="!w.dirty && !w.operation && !w.deleting" />{{ w.status }}
-        <span v-if="excludedFromDraft" class="draft-note">本次草稿不含 {{ excludedFromDraft }} 未确认的改动</span>
+        <CloudOff v-if="w.error" /><CloudCheck
+          v-else-if="!w.dirty && !w.operation && !w.deleting"
+        />{{ w.status }}
+        <span v-if="excludedFromDraft" class="draft-note"
+          >本次草稿不含 {{ excludedFromDraft }} 未确认的改动</span
+        >
       </span>
       <template v-if="!w.doc.submitted">
-        <ToolButton class="outline" label="保存" shortcut="Ctrl+S"
-                    hint="只保存已确认的关系。有改动时每 30 秒自动保存。"
-                    :disabled-reason="w.operation ? '请等待当前操作完成' : w.locked || w.deleting ? block : ''"
-                    @click="w.write('draft')"><Save />保存</ToolButton>
-        <ToolButton class="primary" label="提交" hint="提交整份关系标注"
-                    :disabled-reason="block || (w.operation ? '请等待当前操作完成' : '')"
-                    @click="modal = 'submit'"><Send />提交</ToolButton>
+        <ToolButton
+          class="outline"
+          label="保存"
+          shortcut="Ctrl+S"
+          hint="只保存已确认的关系。有改动时每 30 秒自动保存。"
+          :disabled-reason="
+            w.operation ? '请等待当前操作完成' : w.locked || w.deleting ? block : ''
+          "
+          @click="w.write('draft')"
+          ><Save />保存</ToolButton
+        >
+        <ToolButton
+          class="primary"
+          label="提交"
+          hint="提交整份关系标注"
+          :disabled-reason="block || (w.operation ? '请等待当前操作完成' : '')"
+          @click="modal = 'submit'"
+          ><Send />提交</ToolButton
+        >
       </template>
-      <button v-else-if="w.doc.canWithdraw" class="outline" :disabled="!!w.operation || !!w.uncertain || w.conflict"
-              @click="modal = 'withdraw'">撤回提交</button>
+      <button
+        v-else-if="w.doc.canWithdraw"
+        class="outline"
+        :disabled="!!w.operation || !!w.uncertain || w.conflict"
+        @click="modal = 'withdraw'"
+        >撤回提交</button
+      >
     </div>
     <div v-if="w.error || w.conflict" class="alert row" role="alert">
-      <span>{{ w.error }}{{ w.conflict ? ' 请核对最新版本，当前修改已保留在本页。' : '' }}
+      <span
+        >{{ w.error }}{{ w.conflict ? ' 请核对最新版本，当前修改已保留在本页。' : '' }}
         <template v-if="!w.edit">
           <template v-for="(issue, i) in w.diagnostics" :key="i">
-            <button v-if="issue.id" @click="w.select({ kind:'R', id: issue.id })">{{ issue.id }}</button>
+            <button v-if="issue.id" @click="w.select({ kind: 'R', id: issue.id })">{{
+              issue.id
+            }}</button>
             {{ issue.message }}
           </template>
         </template>
       </span>
       <button v-if="w.conflict" class="outline push" @click="modal = 'reload'">加载最新版本</button>
-      <button v-else-if="w.uncertain" :disabled="!!w.operation" class="outline push" @click="w.retry">重试并核实</button>
+      <button
+        v-else-if="w.uncertain"
+        :disabled="!!w.operation"
+        class="outline push"
+        @click="w.retry"
+        >重试并核实</button
+      >
       <button v-else class="icon push" aria-label="关闭提示" @click="dismissError"><X /></button>
     </div>
-    <main ref="panels" class="relation-panels" :style="{ '--left': left + '%', '--right': right + '%' }"
-          @pointerdown="press = $event" @click="clickBackground">
+    <main
+      ref="panels"
+      class="relation-panels"
+      :style="{ '--left': left + '%', '--right': right + '%' }"
+      @pointerdown="press = $event"
+      @click="clickBackground"
+    >
       <RelationBasis :key="w.doc.id" :w="w" />
-      <div role="separator" tabindex="0" aria-label="调整命题与图宽度" aria-orientation="vertical"
-           :aria-valuenow="left" :aria-valuemin="18" :aria-valuemax="50" class="handle"
-           @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
-           @pointermove="drag($event, 'left')" @dblclick="left = 29"
-           @keydown.left.prevent="resize('left', left - 2)" @keydown.right.prevent="resize('left', left + 2)">
+      <div
+        role="separator"
+        tabindex="0"
+        aria-label="调整命题与图宽度"
+        aria-orientation="vertical"
+        :aria-valuenow="left"
+        :aria-valuemin="18"
+        :aria-valuemax="50"
+        class="handle"
+        @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
+        @pointermove="drag($event, 'left')"
+        @dblclick="left = 29"
+        @keydown.left.prevent="resize('left', left - 2)"
+        @keydown.right.prevent="resize('left', left + 2)"
+      >
         <GripVertical />
       </div>
       <div class="board" ref="board">
-        <RelationGraph :key="w.doc.id" :inert="w.deleting" :propositions="w.propositions" :rows="w.table.rows" :draft="w.graphPreview"
-                       :types="w.doc.types" :selected="w.selected" :selection="w.edit && w.selected ? [w.selected] : w.selection"
-                       :hand="w.tool === 'pan' && !w.edit" :quick="w.quick && !w.edit" :readonly="w.locked || !!w.edit || w.quick"
-                       :ports="w.ports" :can-connect="w.canConnect"
-                       :arguments="w.edit?.partial.args" :candidates="w.choices" :unordered="w.type && !w.type.ordered"
-                       @pan-override="panOverride = $event" @select="pick" @select-many="w.selectMany" @connect="connect" @clear="clearSelection">
+        <RelationGraph
+          :key="w.doc.id"
+          :inert="w.deleting"
+          :propositions="w.propositions"
+          :rows="w.table.rows"
+          :draft="w.graphPreview"
+          :types="w.doc.types"
+          :selected="w.selected"
+          :selection="w.edit && w.selected ? [w.selected] : w.selection"
+          :hand="w.tool === 'pan' && !w.edit"
+          :quick="w.quick && !w.edit"
+          :readonly="w.locked || !!w.edit || w.quick"
+          :ports="w.ports"
+          :can-connect="w.canConnect"
+          :arguments="w.edit?.partial.args"
+          :candidates="w.choices"
+          :unordered="w.type && !w.type.ordered"
+          @pan-override="panOverride = $event"
+          @select="pick"
+          @select-many="w.selectMany"
+          @connect="connect"
+          @clear="clearSelection"
+        >
           <div class="selection row" v-if="!w.edit && !w.locked && (w.quick || w.selection.length)">
             <span role="status">
-              <template v-if="w.selection.length">已选 {{ w.selection.map(item => item.id).join('、') }}，</template>
-              <template v-if="w.quick">{{ !w.choices?.length ? '暂无可用起点' : w.creationTypes.length
-                ? '继续点选或按 Enter 新建' : w.selection.length ? '按方向点选下一项' : '点选起点，灰色对象不可选' }}</template>
-              <template v-else>{{ w.creationTypes.length ? '按 Enter 新建关系' : '按住 Shift 增减选择' }}</template>
+              <template v-if="w.selection.length"
+                >已选 {{ w.selection.map((item) => item.id).join('、') }}，</template
+              >
+              <template v-if="w.quick">{{
+                !w.choices?.length
+                  ? '暂无可用起点'
+                  : w.creationTypes.length
+                    ? '继续点选或按 Enter 新建'
+                    : w.selection.length
+                      ? '按方向点选下一项'
+                      : '点选起点，灰色对象不可选'
+              }}</template>
+              <template v-else>{{
+                w.creationTypes.length ? '按 Enter 新建关系' : '按住 Shift 增减选择'
+              }}</template>
             </span>
             <button v-if="!w.quick" class="push" @click="w.select(null)">取消选中<X /></button>
           </div>
         </RelationGraph>
         <RelationEditor v-if="w.edit" tabindex="-1" :w="w" :board="board!" :anchor="anchor" />
       </div>
-      <div role="separator" tabindex="0" aria-label="调整图与关系列表宽度" aria-orientation="vertical"
-           :aria-valuenow="right" :aria-valuemin="14" :aria-valuemax="36" class="handle"
-           @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
-           @pointermove="drag($event, 'right')" @dblclick="right = 20"
-           @keydown.left.prevent="resize('right', right + 2)" @keydown.right.prevent="resize('right', right - 2)">
+      <div
+        role="separator"
+        tabindex="0"
+        aria-label="调整图与关系列表宽度"
+        aria-orientation="vertical"
+        :aria-valuenow="right"
+        :aria-valuemin="14"
+        :aria-valuemax="36"
+        class="handle"
+        @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
+        @pointermove="drag($event, 'right')"
+        @dblclick="right = 20"
+        @keydown.left.prevent="resize('right', right + 2)"
+        @keydown.right.prevent="resize('right', right - 2)"
+      >
         <GripVertical />
       </div>
       <RelationLedger :key="'ledger-' + w.doc.id" :w="w" />
@@ -307,49 +538,114 @@ onUnmounted(() => {
   </div>
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
     <WorkbenchHelp v-if="modal === 'help'" relations />
-    <p v-else-if="modal === 'submit'">确认提交《{{ w.doc?.title }}》的关系标注？{{ w.table.rows.length ? '共 ' + w.table.rows.length + ' 条关系。' : '本次结果不含关系。' }}提交后内容只读，阶段结束后无法撤回。</p>
+    <p v-else-if="modal === 'submit'"
+      >确认提交《{{ w.doc?.title }}》的关系标注？{{
+        w.table.rows.length ? '共 ' + w.table.rows.length + ' 条关系。' : '本次结果不含关系。'
+      }}提交后内容只读，阶段结束后无法撤回。</p
+    >
     <p v-else-if="modal === 'withdraw'">撤回后可继续编辑。修改完成后请重新提交。</p>
     <p v-else>将丢弃本页尚未保存的修改，并载入服务器上的最新内容。此操作无法撤销。</p>
-    <template v-if="['submit','withdraw','reload'].includes(modal)" #actions>
+    <template v-if="['submit', 'withdraw', 'reload'].includes(modal)" #actions>
       <button @click="modal = undefined">取消</button>
-      <button class="primary" @click="confirm">{{ modal === 'submit' ? '确认提交' : modal === 'withdraw' ? '确认撤回' : '确认加载' }}</button>
+      <button class="primary" @click="confirm">{{
+        modal === 'submit' ? '确认提交' : modal === 'withdraw' ? '确认撤回' : '确认加载'
+      }}</button>
     </template>
   </Modal>
 </template>
 
 <style scoped>
 .draft-note {
-  position: absolute; z-index: 3; right: var(--pad); top: 100%; pointer-events: none;
-  padding: 5px 10px; border-radius: 6px; color: #96580b; background: #fff3d9;
+  position: absolute;
+  z-index: 3;
+  right: var(--pad);
+  top: 100%;
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: 6px;
+  color: #96580b;
+  background: #fff3d9;
 }
 .relation-panels {
-  flex: 1; min-height: 0; display: grid; border: solid transparent; border-width: var(--gap) var(--pad);
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  border: solid transparent;
+  border-width: var(--gap) var(--pad);
   --side-space: calc(100% - 2 * var(--gap) - 360px);
   --ledger-size: clamp(166px, var(--right), var(--side-space) - 246px);
-  grid-template-columns: clamp(246px, var(--left), var(--side-space) - var(--ledger-size))
+  grid-template-columns:
+    clamp(246px, var(--left), var(--side-space) - var(--ledger-size))
     var(--gap) minmax(0, 1fr) var(--gap) var(--ledger-size);
   grid-template-rows: minmax(0, 1fr);
 }
-.board { min-width: 0; position: relative; display: flex; flex-direction: column; gap: 8px }
-.relation-graph { flex: 1; min-height: 0 }
-.selection {
-  position: absolute; inset: 0 0 auto; pointer-events: none;
-  padding: 0 10px; color: var(--teal); background: var(--soft); font-size: 13px;
+.board {
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.selection span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 28px }
-.selection button { pointer-events: auto; min-height: 28px }
-.selection + :deep(.graph-preview.above) { top: 38px }
+.relation-graph {
+  flex: 1;
+  min-height: 0;
+}
+.selection {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+  padding: 0 10px;
+  color: var(--teal);
+  background: var(--soft);
+  font-size: 13px;
+}
+.selection span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 28px;
+}
+.selection button {
+  pointer-events: auto;
+  min-height: 28px;
+}
+.selection + :deep(.graph-preview.above) {
+  top: 38px;
+}
 @container (max-width: 350px) {
-  .selection { padding: 0 4px; gap: 4px; font-size: 12px }
-  .selection button { padding: 0 3px }
+  .selection {
+    padding: 0 4px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .selection button {
+    padding: 0 3px;
+  }
 }
 @media (min-width: 761px) {
-  .handle { display: grid }
+  .handle {
+    display: grid;
+  }
 }
 @media (max-width: 760px) {
-  .relation-panels { display: flex; flex-direction: column; overflow: auto; border-width: 8px; gap: 8px }
-  .board { flex: none }
-  .relation-graph { flex: none; height: 44dvh; min-height: 290px }
-  .basis { flex: none; height: 50dvh }
+  .relation-panels {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    border-width: 8px;
+    gap: 8px;
+  }
+  .board {
+    flex: none;
+  }
+  .relation-graph {
+    flex: none;
+    height: 44dvh;
+    min-height: 290px;
+  }
+  .basis {
+    flex: none;
+    height: 50dvh;
+  }
 }
 </style>

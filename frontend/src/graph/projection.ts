@@ -10,9 +10,13 @@ const symbols = {
   identity: { shape: 'box', mode: 'merge' },
   directed: { shape: 'tag', mode: 'directed' },
   group: { shape: 'tag', mode: 'group' },
-} as const satisfies Record<RelationType['symbol'], {
-  shape: GraphNode['shape'], mode: 'directed' | 'group' | 'merge'
-}>
+} as const satisfies Record<
+  RelationType['symbol'],
+  {
+    shape: GraphNode['shape']
+    mode: 'directed' | 'group' | 'merge'
+  }
+>
 
 export const iconSize = 22
 const markerHeights = { icon: iconSize, tag: 26, plus: 22, solid: 15, hollow: 15 }
@@ -29,16 +33,17 @@ export function legend(type: GraphInput['types'][number]) {
   const { shape, mode } = symbols[symbol]
   if (mode === 'merge') return 'P/P'
   const src = iconUrl(type)
-  if (src) return mode === 'group' ? { before: '─', src, after: '─' } : { before: '', src, after: '→' }
+  if (src)
+    return mode === 'group' ? { before: '─', src, after: '─' } : { before: '', src, after: '→' }
   const mark = shape === 'tag' ? code : { solid: '●', hollow: '○', plus: '⊕' }[shape]
   return mode === 'group' ? '─' + mark + '─' : mark + '→'
 }
 
 // 合框、共用符号只改变图元。每一处引用仍可按原编号定位，不能从图的邻接关系重建参数。
 export function project({ propositions, rows, types }: GraphInput) {
-  const definitions = new Map(types.map(type => [type.code, type.symbol]))
-  const icons = new Map(types.map(type => [type.code, iconUrl(type)]))
-  const byId = new Map(rows.map(row => [row.id, row]))
+  const definitions = new Map(types.map((type) => [type.code, type.symbol]))
+  const icons = new Map(types.map((type) => [type.code, iconUrl(type)]))
+  const byId = new Map(rows.map((row) => [row.id, row]))
   function symbol(row: Row) {
     const value = definitions.get(row.type)
     if (!value) throw new Error(`缺少 ${row.type} 的图示定义`)
@@ -46,7 +51,7 @@ export function project({ propositions, rows, types }: GraphInput) {
     return value
   }
 
-  const identities = new Map(propositions.map(id => [id, new Set<string>()]))
+  const identities = new Map(propositions.map((id) => [id, new Set<string>()]))
   for (const row of rows) {
     if (symbols[symbol(row)].mode !== 'merge') continue
     const [first, ...others] = row.args
@@ -67,8 +72,14 @@ export function project({ propositions, rows, types }: GraphInput) {
     ids.sort((a, b) => order.get(a)! - order.get(b)!)
     const label = ids.join('/')
     nodes.set(ids[0], {
-      id: ids[0], shape: 'box', label, refs: ids.map(id => ({ kind: 'P', id })),
-      width: boxWidth(ids), height: 36, x: 0, y: 0,
+      id: ids[0],
+      shape: 'box',
+      label,
+      refs: ids.map((id) => ({ kind: 'P', id })),
+      width: boxWidth(ids),
+      height: 36,
+      x: 0,
+      y: 0,
     })
     for (const id of ids) anchors.set(id, ids[0])
   }

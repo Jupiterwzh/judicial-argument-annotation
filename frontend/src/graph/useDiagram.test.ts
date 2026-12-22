@@ -25,7 +25,9 @@ it('切换图时丢弃旧进度和结果，失败后可按最新快照重试', a
   vi.stubGlobal('Worker', TestWorker)
   const scope = effectScope()
   const propositions = ref(['P1'])
-  const view = scope.run(() => useDiagram(() => ({ propositions: propositions.value, rows: [], types: [] })))!
+  const view = scope.run(() =>
+    useDiagram(() => ({ propositions: propositions.value, rows: [], types: [] })),
+  )!
   const [first] = TestWorker.instances
   first.send({ progress: 40 })
   expect(view.progress.value).toEqual(40)
@@ -41,7 +43,11 @@ it('切换图时丢弃旧进度和结果，失败后可按最新快照重试', a
   view.retry.value++
   await nextTick()
   const retry = TestWorker.instances[2]
-  expect(retry.postMessage).toHaveBeenCalledWith({ propositions: ['P1', 'P2'], rows: [], types: [] })
+  expect(retry.postMessage).toHaveBeenCalledWith({
+    propositions: ['P1', 'P2'],
+    rows: [],
+    types: [],
+  })
   retry.send({ result: { nodes: [], links: [], groups: [['P1', 'P2']] } })
   expect(view.error.value).toBe('')
   expect(view.progress.value).toBe(100)
@@ -53,14 +59,19 @@ it('编辑沿用上一次完成的图与手工位置，恢复自动布局时清�
   vi.stubGlobal('Worker', TestWorker)
   const scope = effectScope()
   const propositions = ref(['P1'])
-  const view = scope.run(() => useDiagram(() => ({ propositions: propositions.value, rows: [], types: [] })))!
+  const view = scope.run(() =>
+    useDiagram(() => ({ propositions: propositions.value, rows: [], types: [] })),
+  )!
   const diagram = { nodes: [], links: [], groups: [] }
   TestWorker.instances[0].send({ result: diagram })
   view.pins.value.set('P1', { x: 10, y: 20 })
   propositions.value.push('P2')
   await nextTick()
   const [request] = TestWorker.instances[1].postMessage.mock.calls[0]
-  expect(structuredClone(request).previous).toEqual({ diagram, pins: new Map([['P1', { x: 10, y: 20 }]]) })
+  expect(structuredClone(request).previous).toEqual({
+    diagram,
+    pins: new Map([['P1', { x: 10, y: 20 }]]),
+  })
   view.reset()
   await nextTick()
   expect(view.pins.value.size).toBe(0)
