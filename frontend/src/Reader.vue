@@ -147,6 +147,11 @@ const direction = ref<'above' | 'below'>()
 let hintTimer: number | undefined
 let rangePulses: Animation[] = []
 
+function onScroll() {
+  cut.value = undefined
+  direction.value = undefined
+}
+
 function clearRangeHint() {
   window.clearTimeout(hintTimer)
   direction.value = undefined
@@ -274,7 +279,7 @@ onUnmounted(() => events.abort())
         <button class="primary" :disabled="!!drag || locked" @click="apply">应用范围</button>
       </div>
     </div>
-    <div ref="scroll" class="paper-scroll" @scroll="cut = undefined; direction = undefined"
+    <div ref="scroll" class="paper-scroll" @scroll="onScroll"
          @pointerdown.capture="ignoreClick = false" @click="clearOnBlank">
       <div class="paper">
         <h1>{{ w.doc!.title }}</h1>
