@@ -1,11 +1,13 @@
 package cn.edu.nju.annotation;
 
-import org.junit.jupiter.api.Test;
+import static cn.edu.nju.annotation.Elements.Item;
+import static cn.edu.nju.annotation.Elements.Label;
+import static cn.edu.nju.annotation.Elements.Range;
+import static cn.edu.nju.annotation.Elements.check;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-
-import static cn.edu.nju.annotation.Elements.*;
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
 
 class ElementsTest {
     private final List<Label> labels;
@@ -43,14 +45,15 @@ class ElementsTest {
 
     @Test
     void invalidDraftNeverPasses() {
-        for (Item invalid : List.of(
-                new Item("a", 2, 3, "乙", List.of()),
-                new Item("b", 1, 3, "𠮷乙", List.of()),
-                new Item("b", 0, 1, "甲", List.of()),
-                new Item("b", 2, 2, "", List.of()),
-                new Item("b", 2, 3, "甲", List.of()),
-                new Item("b", 2, 3, "乙", List.of("GM-L")),
-                new Item("b", 2, 3, "乙", List.of("GM", "SM-C")))) {
+        for (Item invalid :
+                List.of(
+                        new Item("a", 2, 3, "乙", List.of()),
+                        new Item("b", 1, 3, "𠮷乙", List.of()),
+                        new Item("b", 0, 1, "甲", List.of()),
+                        new Item("b", 2, 2, "", List.of()),
+                        new Item("b", 2, 3, "甲", List.of()),
+                        new Item("b", 2, 3, "乙", List.of("GM-L")),
+                        new Item("b", 2, 3, "乙", List.of("GM", "SM-C")))) {
             assertThat(check(labels, text, range, List.of(first, invalid), false)).isNotEmpty();
         }
     }

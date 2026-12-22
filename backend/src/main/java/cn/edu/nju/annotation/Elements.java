@@ -1,6 +1,10 @@
 package cn.edu.nju.annotation;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
 
 final class Elements {
     record Range(Integer start, Integer end) {
@@ -10,8 +14,17 @@ final class Elements {
     }
 
     record Item(String id, Integer start, Integer end, String text, List<String> labels) {}
-    record Label(String code, String name, String parent, boolean terminal, boolean proposition,
-                 Boolean individual, Boolean normative, String description) {}
+
+    record Label(
+            String code,
+            String name,
+            String parent,
+            boolean terminal,
+            boolean proposition,
+            Boolean individual,
+            Boolean normative,
+            String description) {}
+
     record Issue(String message, String itemId) {}
 
     static Label resolve(List<Label> labels, List<String> path) {
