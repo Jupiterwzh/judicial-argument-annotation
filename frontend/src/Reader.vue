@@ -8,9 +8,10 @@ import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
 
-const { w, tool } = defineProps<{
+const { w, tool, editingResults } = defineProps<{
   w: Workbench
   tool: 'split' | 'select'
+  editingResults: boolean
 }>()
 const emit = defineEmits<{
   select: [id: string | null]
@@ -103,40 +104,43 @@ type Run = {
   text: string
   focused?: boolean
   group?: string
+  groupNumber?: number
+  pending?: boolean
   previewLabel?: string
   first?: boolean
 }
-const groupNumbers = computed(
-  () => new Map(preview.value ? [] : w.groups.map(({ span }, index) => [span.start, index + 1])),
-)
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
-  const boundaries = [range.value.start, range.value.end, ...groupNumbers.value.keys()]
+  const groups = preview.value ? [] : w.groups
+  const boundaries = [
+    range.value.start,
+    range.value.end,
+    ...groups.flatMap(({ span }) => [span.start, span.end]),
+  ]
   const items = candidates.value
   const highlighted = items ? undefined : focus.value
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
   for (const item of items ?? []) boundaries.push(item.start, item.end)
   boundaries.sort((a, b) => a - b)
-  const unmarked = preview.value ? [] : w.pending
-  const breakpoints = [...boundaries, ...unmarked.flatMap((span) => [span.start, span.end])].sort(
-    (a, b) => a - b,
-  )
   function add(from: number, to: number, item?: Item) {
     if (from >= to) return
     const runs: Run[] = []
     let left = from
-    const edges = item ? boundaries : breakpoints
-    for (const right of [...edges.filter((point) => point > from && point < to), to]) {
+    for (const right of [...boundaries.filter((point) => point > from && point < to), to]) {
       if (left === right) continue
       const span = { start: left, end: right }
       const match = items?.find((entry) => inside(span, entry))
+      const index = groups.findIndex((group) => inside(span, group.span))
+      const group = groups[index]
       runs.push({
         start: left,
         active: inside(span, range.value),
         focused: highlighted && inside(span, highlighted),
         previewLabel: match?.labels.at(-1),
         first: match?.start === left,
-        group: item ? undefined : unmarked.find((group) => inside(span, group))?.id,
+        group: item && editingResults ? undefined : group?.id,
+        groupNumber: group?.span.start === left ? index + 1 : undefined,
+        pending: group && !group.confirmed && !item,
         text: chars.value.slice(left, right).join(''),
       })
       left = right
@@ -144,7 +148,15 @@ const sections = computed(() => {
     // 预览边界穿过命题时只拆分文字样式，编号和选中状态仍归同一片段。
     if (!item) parts.push(...runs)
     else if (runs.length === 1) parts.push({ ...runs[0], item })
-    else parts.push({ start: from, active: false, text: '', item, runs })
+    else
+      parts.push({
+        start: from,
+        active: false,
+        text: '',
+        item,
+        runs,
+        groupNumber: runs[0].groupNumber,
+      })
   }
   let pos = origin.value
   for (const item of w.items) {
@@ -243,6 +255,14 @@ function selection() {
   const end = start + Array.from(r.toString()).length
   if (start < end) return { start, end }
 }
+
+watch(
+  () => w.resolving,
+  (resolving) => {
+    // 进入编辑时，浏览器会把在旧选区内开始的划选当成拖放。
+    if (!resolving && selection()) window.getSelection()?.removeAllRanges()
+  },
+)
 
 const drawing = ref<number>()
 const invalidSelection = ref(false)
@@ -456,16 +476,19 @@ onUnmounted(() => events.abort())
             @pointerleave="cut = undefined"
             @pointerdown="start"
             ><template v-for="part in sections" :key="part.start"
-              ><i
-                v-if="groupNumbers.has(part.start)"
-                :data-group-number="groupNumbers.get(part.start)"
-              ></i
+              ><button
+                v-if="part.groupNumber"
+                :data-group-number="part.groupNumber"
+                :aria-label="'查看第 ' + part.groupNumber + ' 组'"
+                @pointerdown.stop
+                @click.stop="emit('group', w.groups[part.groupNumber - 1].id)"
+              ></button
               ><span
                 :data-start="part.runs ? undefined : part.start"
                 :data-id="part.item?.id"
                 :data-preview="part.first ? part.previewLabel : undefined"
                 :data-group="part.group"
-                :title="part.group && '查看未处理的分歧'"
+                :title="part.group && !splitting ? '查看分歧组' : undefined"
                 :style="
                   part.previewLabel
                     ? labelStyles.get(part.previewLabel)
@@ -474,6 +497,7 @@ onUnmounted(() => events.abort())
                 :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
                 :class="{
                   inside: part.active,
+                  'pending-group': part.pending,
                   focused: part.focused,
                   previewed: part.previewLabel,
                   masked: part.item && candidates?.some((item) => overlaps(part.item!, item)),
@@ -484,12 +508,18 @@ onUnmounted(() => events.abort())
                 @click="click($event, part.item, part.group)"
                 >{{ part.text
                 }}<template v-for="run in part.runs" :key="run.start"
-                  ><i
-                    v-if="run.start !== part.start && groupNumbers.has(run.start)"
-                    :data-group-number="groupNumbers.get(run.start)"
-                  ></i
+                  ><button
+                    v-if="run.start !== part.start && run.groupNumber"
+                    :data-group-number="run.groupNumber"
+                    :aria-label="'查看第 ' + run.groupNumber + ' 组'"
+                    @pointerdown.stop
+                    @click.stop="emit('group', w.groups[run.groupNumber - 1].id)"
+                  ></button
                   ><span
                     :data-start="run.start"
+                    :data-group="run.group"
+                    :title="run.group && !splitting ? '查看分歧组' : undefined"
+                    @click.stop="click($event, part.item, run.group)"
                     :data-preview="run.first ? run.previewLabel : undefined"
                     :style="run.previewLabel && labelStyles.get(run.previewLabel)"
                     :class="[
@@ -545,10 +575,11 @@ onUnmounted(() => events.abort())
 </template>
 
 <style scoped>
-.source-text [data-group-number]::before {
-  content: attr(data-group-number);
+.source-text [data-group-number] {
   display: inline-block;
   box-sizing: border-box;
+  min-height: 0;
+  border: none;
   min-width: 21px;
   padding: 0 3px;
   margin: 0 4px;
@@ -563,11 +594,17 @@ onUnmounted(() => events.abort())
   letter-spacing: normal;
   user-select: none;
 }
-.source-text [data-group-number]::after {
-  content: '\2060';
+.source-text [data-group-number]::before {
+  content: attr(data-group-number);
 }
-#source [data-group] {
+.source-text [data-group-number]:hover {
+  color: white;
+  background: #874800;
+}
+#source:not(.splitting) [data-group] {
   cursor: pointer;
+}
+#source .pending-group {
   background: #fff4dc;
   border-bottom: 2px dashed #c78428;
 }
