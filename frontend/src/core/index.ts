@@ -10,6 +10,8 @@ export type Workbench = ReturnType<typeof useWorkbench>
 
 type Operation = 'loading' | 'saving' | 'autosaving' | 'submitting' | 'withdrawing'
 type Action = 'draft' | 'submit' | 'withdraw' | 'reset'
+// “拟舍弃”只在本页等待确认，可随编辑撤销，未确认的意向不作为裁定决定写入服务端。
+type WorkingDraft = Draft & { discarding?: string[] }
 const operations = {
   draft: 'saving',
   submit: 'submitting',
@@ -22,10 +24,10 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const api = createApi(adjudicating)
   const documents = shallowRef<Summary[]>([])
   const doc = shallowRef<DocumentCopy | null>(null)
-  const draft = shallowRef<Draft>({ range: { start: 0, end: 0 }, items: [] })
+  const draft = shallowRef<WorkingDraft>({ range: { start: 0, end: 0 }, items: [] })
   const saved = shallowRef(draft.value)
-  const past = shallowRef<Draft[]>([])
-  const future = shallowRef<Draft[]>([])
+  const past = shallowRef<WorkingDraft[]>([])
+  const future = shallowRef<WorkingDraft[]>([])
   const selectedId = ref<string | null>(null)
   const operation = ref<Operation | null>(null)
   const failed = ref<Operation | null>(null)
@@ -38,6 +40,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const items = computed(() => describe(draft.value.items, labels.value))
   const range = computed(() => draft.value.range)
   const review = computed(() => draft.value.review)
+  const discarding = computed(() => draft.value.discarding ?? [])
   const ranges = computed(() => review.value?.ranges ?? [range.value])
   const groups = computed(() => doc.value?.comparison?.groups ?? [])
   const pending = computed(() =>
@@ -97,7 +100,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     failed.value = null
   }
 
-  function change(next: Draft) {
+  function change(next: WorkingDraft) {
     clearMessages()
     past.value = [...past.value, draft.value]
     future.value = []
@@ -130,19 +133,24 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     return draft.value.items.find((item) => item.id === id)
   }
 
-  function replace(ids: string[], ...segments: Segment[]) {
+  function replace(ids: string[], segments: Segment[] = [], discard?: string) {
     if (!canEditItems.value) return false
     const current = draft.value
     const next = current.items.filter((item) => !ids.includes(item.id))
     const affected = [...current.items.filter((item) => ids.includes(item.id)), ...segments]
-    const confirmed = current.review?.confirmed.filter((id) => {
+    function unaffected(id: string) {
       const group = groups.value.find((entry) => entry.id === id)
       return group && !affected.some((item) => affects(group, item))
-    })
+    }
+    const pendingDiscard = discarding.value.filter(unaffected)
+    if (discard && !pendingDiscard.includes(discard)) pendingDiscard.push(discard)
     return change({
       range: range.value,
       items: next.concat(segments).sort((a, b) => a.start - b.start),
-      ...(current.review && { review: { ...current.review, confirmed: confirmed! } }),
+      ...(current.review && {
+        review: { ...current.review, confirmed: current.review.confirmed.filter(unaffected) },
+        discarding: pendingDiscard,
+      }),
     })
   }
 
@@ -155,21 +163,31 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       return reject('请至少保留一段有效的裁判理由')
     const ranges = mergeRanges(spans)
     return change({
+      ...draft.value,
       range: envelope(ranges),
-      items: draft.value.items,
       review: { ...review.value, ranges, rangeConfirmed: true },
     })
   }
 
   function decide(id: string, confirm: boolean) {
     const current = review.value
-    if (!canEditItems.value || !current || !groups.value.some((group) => group.id === id))
-      return false
+    const group = groups.value.find((entry) => entry.id === id)
+    if (!canEditItems.value || !current || !group) return false
+    if (
+      confirm &&
+      !discarding.value.includes(id) &&
+      !items.value.some((item) => affects(group, item))
+    )
+      return reject('请先选择要保留的条目，或明确舍弃本组')
     if (current.confirmed.includes(id) === confirm) return false
     const confirmed = confirm
       ? [...current.confirmed, id]
       : current.confirmed.filter((key) => key !== id)
-    return change({ ...draft.value, review: { ...current, confirmed } })
+    return change({
+      ...draft.value,
+      discarding: discarding.value.filter((key) => key !== id),
+      review: { ...current, confirmed },
+    })
   }
 
   function choose(id: string, candidateIds: string[]) {
@@ -177,6 +195,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     if (!canEditItems.value || !group || review.value?.confirmed.includes(id)) return false
     const originals = group.candidates.map((entry) => entry.item)
     const chosen = originals.filter((item) => candidateIds.includes(item.id))
+    if (chosen.length !== candidateIds.length) return false
     const replaced = draft.value.items.filter((item) =>
       originals.some((original) => sameItem(original, item)),
     )
@@ -189,7 +208,8 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     }
     return replace(
       replaced.map((item) => item.id),
-      ...chosen,
+      chosen,
+      chosen.length === 0 ? id : undefined,
     )
   }
 
@@ -210,7 +230,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       return reject('命题重叠')
     }
     if (old && old.start === start && old.end === end) return true
-    return replace(old ? [old.id] : [], segment(start, end, old?.labels ?? [], old?.id))
+    return replace(old ? [old.id] : [], [segment(start, end, old?.labels ?? [], old?.id)])
   }
 
   function redraw(id: string, start: number, end: number) {
@@ -224,7 +244,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     const path = labelPath(labels.value, code)
     if (!path) return reject('标签不属于当前标注规范')
     if ((old.labels.at(-1) ?? '') === code) return true
-    return replace([id], { ...old, labels: path })
+    return replace([id], [{ ...old, labels: path }])
   }
 
   function remove(id: string) {
@@ -255,7 +275,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     if (!editable.value || !old) return false
     if (!Number.isInteger(at) || at <= old.start || at >= old.end)
       return reject('请选择片段内部的拆分位置')
-    return replace([id], segment(old.start, at, old.labels, id), segment(at, old.end, old.labels))
+    return replace([id], [segment(old.start, at, old.labels, id), segment(at, old.end, old.labels)])
   }
 
   async function run(task: Operation, execute: () => Promise<void>) {
@@ -346,6 +366,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     range,
     ranges,
     review,
+    discarding,
     groups,
     pending,
     origin,
