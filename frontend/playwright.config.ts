@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test'
 
-const baseURL = 'http://127.0.0.1:5183'
+const port = Number(process.env.E2E_FRONTEND_PORT ?? 5183)
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('临时前端端口无效')
+const baseURL = 'http://127.0.0.1:' + port
 
 export default defineConfig({
   testDir: './e2e',
@@ -14,7 +16,7 @@ export default defineConfig({
   },
   grepInvert: process.env.E2E_EXTENSION ? undefined : /@extension/,
   webServer: {
-    command: 'npm run dev -- --config e2e/vite.config.ts --port 5183 --strictPort',
+    command: `npm run dev -- --config e2e/vite.config.ts --port ${port} --strictPort`,
     url: baseURL,
   },
 })
