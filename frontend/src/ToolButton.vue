@@ -10,6 +10,7 @@ const props = defineProps<{
   hint?: string
   shortcut?: string
   explainOnClick?: boolean
+  preferAbove?: boolean
   disabledReason?: string
 }>()
 const emit = defineEmits<{ click: [event: MouseEvent] }>()
@@ -42,7 +43,9 @@ function position() {
   const x = Math.min(left + (width - box.width) / 2, window.innerWidth - box.width - 8)
   const toolbar = button.value.closest('.commands')
   const below = toolbar ? toolbar.getBoundingClientRect().bottom : bottom + 8
-  const y = below + box.height + 8 <= window.innerHeight ? below : top - box.height - 8
+  const above = top - box.height - 8
+  const y =
+    (props.preferAbove && above >= 8) || below + box.height + 8 > window.innerHeight ? above : below
   tip.value.style.left = Math.max(8, x) + 'px'
   tip.value.style.top = Math.max(8, y) + 'px'
 }

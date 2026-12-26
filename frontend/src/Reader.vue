@@ -27,9 +27,9 @@ const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
 const focus = ref<Span>()
-const pinned = ref<Segment>()
-const hovering = ref<Segment>()
-const candidate = computed(() => hovering.value ?? pinned.value)
+const pinned = ref<Segment[]>()
+const hovering = ref<Segment[]>()
+const candidates = computed(() => hovering.value ?? pinned.value)
 const size = ref(19)
 const editing = computed(() => w.canEditItems && !preview.value)
 const origin = computed(() => (full.value ? 0 : w.range.start))
@@ -109,10 +109,10 @@ type Run = {
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
   const boundaries = [range.value.start, range.value.end]
-  const itemPreview = candidate.value
-  const highlighted = itemPreview ? undefined : focus.value
+  const items = candidates.value
+  const highlighted = items ? undefined : focus.value
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
-  if (itemPreview) boundaries.push(itemPreview.start, itemPreview.end)
+  for (const item of items ?? []) boundaries.push(item.start, item.end)
   boundaries.sort((a, b) => a - b)
   const unmarked = preview.value ? [] : w.pending
   const breakpoints = [...boundaries, ...unmarked.flatMap((span) => [span.start, span.end])].sort(
@@ -126,7 +126,7 @@ const sections = computed(() => {
     for (const right of [...edges.filter((point) => point > from && point < to), to]) {
       if (left === right) continue
       const span = { start: left, end: right }
-      const match = itemPreview && inside(span, itemPreview) ? itemPreview : undefined
+      const match = items?.find((entry) => inside(span, entry))
       runs.push({
         start: left,
         active: inside(span, range.value),
@@ -172,7 +172,7 @@ let fullBeforeAdjust = false
 function adjust(enabled: boolean) {
   if (enabled && !preview.value) fullBeforeAdjust = full.value
   focus.value = undefined
-  previewItem(undefined, true)
+  previewItems(undefined, true)
   preview.value = enabled ? { ...w.range } : undefined
   emit('adjust', enabled)
   show(enabled || fullBeforeAdjust).then(() => {
@@ -198,18 +198,18 @@ function locate() {
 }
 
 function compare(span?: Span) {
-  previewItem(undefined, true)
+  previewItems(undefined, true)
   focus.value = span
   if (!span) return
   if (!inside(span, w.range)) show(true)
   nextTick(() => source.value?.querySelector('.focused')?.scrollIntoView({ block: 'center' }))
 }
 
-function previewItem(item?: Segment, pin = false) {
-  if (pin) pinned.value = item
-  hovering.value = pin ? undefined : item
-  if (!item) return
-  if (!inside(item, w.range)) show(true)
+function previewItems(items?: Segment[], pin = false) {
+  if (pin) pinned.value = items
+  hovering.value = pin ? undefined : items
+  if (!items) return
+  if (items.some((item) => !inside(item, w.range))) show(true)
   nextTick(() =>
     source.value?.querySelector('[data-preview],.focused')?.scrollIntoView({ block: 'nearest' }),
   )
@@ -219,13 +219,13 @@ watch(
   () => w.doc?.id,
   () => {
     readingPosition = 0
-    previewItem(undefined, true)
+    previewItems(undefined, true)
     focus.value = undefined
     full.value = false
     if (scroll.value) scroll.value.scrollTop = 0
   },
 )
-defineExpose({ locate, adjust, compare, previewItem })
+defineExpose({ locate, adjust, compare, previewItems })
 
 // 序号用伪元素渲染，Range 的字符串仅包含原文，换行也按正文码点计数。
 function selection() {
@@ -470,7 +470,7 @@ onUnmounted(() => events.abort())
                 inside: part.active,
                 focused: part.focused,
                 previewed: part.previewLabel,
-                masked: candidate && part.item && overlaps(part.item, candidate),
+                masked: part.item && candidates?.some((item) => overlaps(part.item!, item)),
                 outside: !part.active && !part.runs,
                 selected: !preview && part.item?.id === w.selectedId,
               }"
@@ -527,7 +527,7 @@ onUnmounted(() => events.abort())
       {{ direction === 'above' ? '↑ 裁判理由在上方' : '↓ 裁判理由在下方' }}
     </span>
     <span class="word-count"
-      ><span v-if="candidate" class="preview-label">预览原始条目</span
+      ><span v-if="candidates" class="preview-label">预览 {{ candidates.length }} 条原始标注</span
       >{{ full ? chars.length : count }} 字</span
     >
   </section>
