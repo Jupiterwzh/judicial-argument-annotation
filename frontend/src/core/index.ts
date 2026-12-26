@@ -91,7 +91,6 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       !conflict.value &&
       !uncertain.value,
   )
-  const canEditItems = computed(() => editable.value && review.value?.rangeConfirmed !== false)
   const dirty = computed(() => draft.value !== saved.value)
   const status = computed(() => {
     if (operation.value) return operation.value
@@ -155,7 +154,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   }
 
   function replace(ids: string[], segments: Segment[] = [], discard?: string) {
-    if (!canEditItems.value) return false
+    if (!editable.value) return false
     const current = draft.value
     const next = current.items.filter((item) => !ids.includes(item.id))
     const affected = [...current.items.filter((item) => ids.includes(item.id)), ...segments]
@@ -178,7 +177,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   function decide(id: string, confirm: boolean) {
     const current = review.value
     const group = groups.value.find((entry) => entry.id === id)
-    if (!canEditItems.value || !current || !group) return false
+    if (!editable.value || !current || !group) return false
     if (
       confirm &&
       !discarding.value.includes(id) &&
@@ -198,7 +197,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
 
   function choose(id: string, candidateIds: string[]) {
     const group = groups.value.find((entry) => entry.id === id)
-    if (!canEditItems.value || !group || review.value?.confirmed.includes(id)) return false
+    if (!editable.value || !group || review.value?.confirmed.includes(id)) return false
     const originals = group.candidates.map((entry) => entry.item)
     const chosen = originals.filter((item) => candidateIds.includes(item.id))
     if (chosen.length !== candidateIds.length) return false
@@ -207,6 +206,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     )
     const kept = draft.value.items.filter((item) => !replaced.includes(item))
     for (const item of chosen) {
+      if (!inside(item, range.value)) return reject('超出裁判理由范围')
       const conflict = [...kept, ...chosen.filter((other) => other !== item)].find(
         (other) => other.id === item.id || overlaps(item, other),
       )
@@ -224,7 +224,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   }
 
   function draw(start: number, end: number, old?: Segment) {
-    if (!canEditItems.value || start === end) return false
+    if (!editable.value || start === end) return false
     if (!inside({ start, end }, range.value)) return reject('请在裁判理由范围内划选')
     const conflicts = items.value.filter(
       (item) => item.id !== old?.id && overlaps(item, { start, end }),
@@ -261,7 +261,6 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     if (!editable.value) return false
     if (!inside(next, { start: 0, end: points.value.length }))
       return reject('请选择有效的裁判理由范围')
-    if (review.value) return true
     const outside = items.value.filter((item) => !inside(item, next))
     if (outside.length)
       return reject(
@@ -273,14 +272,8 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   function setRange(start: number, end: number) {
     const next = { start, end }
     if (!checkRange(next)) return false
-    const current = review.value
-    if (start === range.value.start && end === range.value.end && current?.rangeConfirmed !== false)
-      return true
-    return change({
-      ...draft.value,
-      range: next,
-      review: current && { ...current, rangeConfirmed: true },
-    })
+    if (start === range.value.start && end === range.value.end) return true
+    return change({ ...draft.value, range: next })
   }
 
   function split(id: string, at: number) {
@@ -360,11 +353,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     if (action === 'withdraw' ? !submitted.value || !current.canWithdraw : submitted.value)
       return false
     if (action === 'reset' && !review.value) return false
-    if (
-      action === 'submit' &&
-      (issues.value.length || review.value?.rangeConfirmed === false || pending.value.length)
-    )
-      return false
+    if (action === 'submit' && (issues.value.length || pending.value.length)) return false
     return send({ current, action, snapshot: draft.value }, automatic)
   }
 

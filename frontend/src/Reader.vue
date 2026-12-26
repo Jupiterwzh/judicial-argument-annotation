@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
-import { envelope, type Proposal } from './core/adjudication'
+import { envelope, rangeNoticeKey, type Proposal } from './core/adjudication'
 import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -32,7 +32,7 @@ const pinned = ref<Proposal>()
 const hovering = ref<Proposal>()
 const proposal = computed(() => hovering.value ?? pinned.value)
 const size = ref(19)
-const editing = computed(() => !locked && !preview.value && w.review?.rangeConfirmed !== false)
+const editing = computed(() => !locked && !preview.value)
 const origin = computed(() => (full.value ? 0 : w.range.start))
 function invalidItem(span: Span, id?: string) {
   return !inside(span, w.range) || w.items.some((item) => item.id !== id && overlaps(item, span))
@@ -43,7 +43,7 @@ watch([splitting, size, () => w.items], () => {
   cut.value = undefined
 })
 function excludesItem(span: Span) {
-  return !w.review && w.items.some((item) => !inside(item, span))
+  return w.items.some((item) => !inside(item, span))
 }
 const edgeTarget = computed<EdgeTarget | undefined>(() => {
   if (locked) return
@@ -75,6 +75,29 @@ const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => (preview.value ? (target.value ?? preview.value) : w.range))
 const count = computed(() => range.value.end - range.value.start)
 const outside = computed(() => (w.review ? w.items.filter((item) => !inside(item, w.range)) : []))
+const noticeKey = computed(() => w.doc && rangeNoticeKey(w.doc))
+const dismissed = ref(new Set<string>())
+const showNotice = computed(() => {
+  const key = noticeKey.value
+  if (!key || dismissed.value.has(key)) return false
+  try {
+    return localStorage.getItem(key) !== '1'
+  } catch {
+    return true
+  }
+})
+
+function dismissNotice() {
+  const key = noticeKey.value
+  if (!key) return
+  dismissed.value.add(key)
+  try {
+    localStorage.setItem(key, '1')
+  } catch {
+    // 禁用本地存储时，本页内仍记住已关闭的提醒。
+  }
+}
+
 type Run = {
   start: number
   active: boolean
@@ -385,20 +408,16 @@ onUnmounted(() => events.abort())
         ><ScanLine />调整裁判理由范围</button
       >
     </header>
-    <div v-if="w.submitted && w.doc?.comparison?.legacyCoverage" class="notice"
-      >此终版原按多个区间定稿，现按首尾连续显示，原范围已保留。</div
-    >
-    <div v-if="w.review && !w.review.rangeConfirmed && !preview" class="notice row">
-      <span v-if="w.doc?.comparison?.legacyCoverage"
-        >裁判理由已扩展成连续范围，请核对后重新确认。</span
-      >
-      <span v-else>请核对裁判理由。默认从各份提交的最早起点到最晚终点，共 {{ count }} 字。</span>
-      <button
-        class="primary push"
-        :disabled="locked"
-        @click="w.setRange(w.range.start, w.range.end)"
-        >确认范围</button
-      >
+    <div v-if="w.doc?.comparison?.legacyCoverage && !preview" class="notice">
+      {{
+        w.submitted
+          ? '此终版原按多个区间定稿，现按首尾连续显示，原范围已保留。'
+          : '旧裁定副本的范围已扩展，请核对裁判理由。'
+      }}
+    </div>
+    <div v-if="showNotice && !preview" class="notice row">
+      <span>各份提交的裁判理由范围不同，默认取最早起点到最晚终点。</span>
+      <button class="outline push" @click="dismissNotice">好的</button>
     </div>
     <div v-if="!preview && outside.length" class="notice row overflow-note">
       <span>{{ outside.length }} 条标注超出裁判理由范围，请在定稿前处理。</span>

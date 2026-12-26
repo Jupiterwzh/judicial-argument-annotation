@@ -64,10 +64,7 @@ const editBlock = computed(() => {
   return interactionBlock.value
 })
 const writeBlock = computed(() => editBlock.value || navigationBlock.value)
-const itemBlock = computed(
-  () => editBlock.value || (w.review?.rangeConfirmed === false ? '请先确认裁判理由范围' : ''),
-)
-const blocked = computed(() => !!itemBlock.value)
+const blocked = computed(() => !!editBlock.value)
 const choosing = ref(false)
 const modal = ref<'help' | 'submit' | 'withdraw' | 'reload' | 'reset'>()
 const defaultWidth = adjudicating ? 54 : 62
@@ -211,7 +208,6 @@ function reportSubmissionIssue() {
 
 function requestSubmit() {
   if (w.review) {
-    if (!w.review.rangeConfirmed) return showToast('请先确认裁判理由范围')
     if (w.pending.length) {
       panel.value?.pending()
       return showToast('请先确认剩余的 ' + w.pending.length + ' 组分歧')
@@ -325,9 +321,7 @@ onUnmounted(() => {
               ? '点击高亮片段查看对应标注'
               : '拖动划选新增标注。点击高亮片段选中，拖动两端调整范围。'
           "
-          :disabled-reason="
-            interactionBlock || (w.review?.rangeConfirmed === false ? itemBlock : '')
-          "
+          :disabled-reason="interactionBlock"
           @click="chooseTool('select')"
           ><MousePointer2
         /></ToolButton>
@@ -336,7 +330,7 @@ onUnmounted(() => {
           label="拆分"
           :aria-pressed="tool === 'split'"
           hint="点击高亮片段中的分隔线拆分，可连续操作。按 Esc 退出。"
-          :disabled-reason="itemBlock"
+          :disabled-reason="editBlock"
           @click="chooseTool('split')"
           ><Scissors
         /></ToolButton>
@@ -346,7 +340,7 @@ onUnmounted(() => {
           label="删除"
           shortcut="Delete"
           hint="删除当前选中的标注"
-          :disabled-reason="itemBlock || (!w.selectedId ? '请先选中一条标注' : '')"
+          :disabled-reason="editBlock || (!w.selectedId ? '请先选中一条标注' : '')"
           @click="w.selectedId && w.remove(w.selectedId)"
           ><Trash2
         /></ToolButton>

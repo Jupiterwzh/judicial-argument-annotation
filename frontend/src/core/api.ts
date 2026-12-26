@@ -110,7 +110,12 @@ export function createApi(adjudicating = false) {
       draft: Draft,
     ) {
       const { version, binding } = doc
-      const content = { range: draft.range, items: draft.items, ...draft.review }
+      const content = {
+        range: draft.range,
+        items: draft.items,
+        ...draft.review,
+        ...(doc.comparison?.legacyConfirmation && { rangeConfirmed: true }),
+      }
       const payload =
         action === 'withdraw' || action === 'reset'
           ? { version, binding }
