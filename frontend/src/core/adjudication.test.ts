@@ -80,6 +80,8 @@ it('确认多段范围后可处理条目，跨间隙项可保存，不能定稿'
   expect(w.confirmRange(ranges)).toBe(true)
   expect(w.redraw(common.id, 3, 6)).toBe(false)
   expect(w.issues[0].id).toBe(common.id)
+  expect(w.decide('g', true)).toBe(false)
+  w.choose('g', [])
   w.decide('g', true)
   expect(await w.submit()).toBe(false)
   fetch.mockResolvedValueOnce(
@@ -135,6 +137,10 @@ it('重新比对清空历史，定稿后不能修改、重置或撤回', async (
   expect(w.canUndo).toBe(false)
   expect(w.review?.rangeConfirmed).toBe(false)
   w.confirmRange([range])
+  w.choose('g', [])
+  w.undo()
+  expect(w.decide('g', true)).toBe(false)
+  w.redo()
   w.decide('g', true)
   fetch.mockResolvedValueOnce(
     Response.json({ ...copy, version: 3, submitted: true, rangeConfirmed: true, confirmed: ['g'] }),
