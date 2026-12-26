@@ -6,13 +6,12 @@ import type { Workbench } from './core'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
 
-const { w, locked, disableSelection } = defineProps<{
+const { w, disableSelection } = defineProps<{
   w: Workbench
-  locked: boolean
   disableSelection: boolean
 }>()
 const emit = defineEmits<{ locate: [id: string | null] }>()
-const readOnly = computed(() => w.submitted || w.resolving)
+const locked = computed(() => disableSelection || !w.canEditItems)
 const active = computed(() => w.items.find((item) => item.id === w.selectedId))
 const problems = computed(() => {
   const ids = new Set(w.items.map((item) => item.id))
@@ -146,7 +145,7 @@ function label(code: string) {
           <span class="excerpt">{{ item.text }}</span>
         </button>
         <ToolButton
-          v-if="!readOnly"
+          v-if="!w.itemsReadOnly"
           class="icon remove"
           :disabled-reason="locked ? '当前不可编辑' : ''"
           :label="'删除 ' + (item.number ? 'P' + item.number : item.label)"
@@ -157,7 +156,7 @@ function label(code: string) {
       </article>
     </div>
 
-    <div class="palette" v-if="!readOnly">
+    <div class="palette" v-if="!w.itemsReadOnly">
       <div class="row palette-head">
         <button class="palette-title" @click="folded = !folded" :aria-expanded="!folded">
           <Tags />{{ active ? '选择标签' : '标签速览'

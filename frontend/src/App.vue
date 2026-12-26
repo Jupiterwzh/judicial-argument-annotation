@@ -47,7 +47,6 @@ const annotations = ref<InstanceType<typeof Annotations>>()
 const adjusting = ref(false)
 const dragging = ref(false)
 const tool = ref<'select' | 'split'>('select')
-const locked = computed(() => (w.busy && !w.autosaving) || w.submitted || w.conflict || w.uncertain)
 const interactionBlock = computed(() => {
   if (w.uncertain) return '请先核实上次操作结果'
   if (w.busy && !w.autosaving) return '请等待当前操作完成'
@@ -65,9 +64,8 @@ const editBlock = computed(() => {
 })
 const writeBlock = computed(() => editBlock.value || navigationBlock.value)
 const itemBlock = computed(
-  () => editBlock.value || (w.resolving ? '确认全部分歧后可编辑裁定结果' : ''),
+  () => editBlock.value || (w.canEditItems ? '' : '确认全部分歧后可编辑裁定结果'),
 )
-const blocked = computed(() => !!editBlock.value)
 const choosing = ref(false)
 const modal = ref<'help' | 'submit' | 'withdraw' | 'reload' | 'reset'>()
 const defaultWidth = adjudicating ? 54 : 62
@@ -104,13 +102,7 @@ const titles = {
 // 从首次未保存的改动开始计时，连续编辑不会重新计时。
 watch(
   () =>
-    w.dirty &&
-    !w.busy &&
-    !w.submitted &&
-    !w.conflict &&
-    !w.uncertain &&
-    !choosing.value &&
-    (!modal.value || modal.value === 'help'),
+    w.dirty && !w.busy && w.editable && !choosing.value && (!modal.value || modal.value === 'help'),
   (pending, _, onCleanup) => {
     if (!pending) return
     const timer = window.setTimeout(() => w.autosave(), 30_000)
@@ -136,9 +128,9 @@ function stopPulses() {
 
 watch(() => w.items, stopPulses)
 watch(
-  () => w.resolving,
-  (resolving) => {
-    if (resolving) tool.value = 'select'
+  () => w.itemsReadOnly,
+  (readOnly) => {
+    if (readOnly) tool.value = 'select'
   },
 )
 
@@ -326,7 +318,7 @@ onUnmounted(() => {
           label="选择"
           :aria-pressed="tool === 'select' && !adjusting"
           :hint="
-            locked || w.resolving
+            !w.canEditItems
               ? '点击高亮片段查看对应标注'
               : '拖动划选新增标注。点击高亮片段选中，拖动两端调整范围。'
           "
@@ -406,7 +398,6 @@ onUnmounted(() => {
         ref="reader"
         :w="w"
         :tool="tool"
-        :locked="locked"
         @dragging="dragging = $event"
         @toast="showToast"
         @adjust="adjust"
@@ -437,7 +428,7 @@ onUnmounted(() => {
         ref="panel"
         :key="w.doc.id"
         :w="w"
-        :locked="blocked"
+        :locked="!w.editable || !!interactionBlock"
         :disabled="!!interactionBlock"
         @compare="reader?.compare($event)"
         @preview="(plan, pin) => reader?.previewPlan(plan, pin)"
@@ -446,7 +437,6 @@ onUnmounted(() => {
         <Annotations
           :w="w"
           ref="annotations"
-          :locked="blocked"
           :disable-selection="!!interactionBlock"
           @locate="locate"
         />
@@ -455,7 +445,6 @@ onUnmounted(() => {
         v-else
         :w="w"
         ref="annotations"
-        :locked="blocked"
         :disable-selection="!!interactionBlock"
         @locate="locate"
       />

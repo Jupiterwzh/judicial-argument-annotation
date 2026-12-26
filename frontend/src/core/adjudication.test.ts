@@ -343,6 +343,9 @@ it('分歧期间仅可选取原件或调整范围，确认后立即解锁，撤�
   const { w } = await setup()
   const expectReadOnly = () => {
     expect(w.resolving).toBe(true)
+    expect(w.editable).toBe(true)
+    expect(w.itemsReadOnly).toBe(true)
+    expect(w.canEditItems).toBe(false)
     expect(w.add(3, 4)).toBe(false)
     expect(w.remove(common.id)).toBe(false)
     expect(w.redraw(common.id, 4, 5)).toBe(false)
@@ -357,6 +360,7 @@ it('分歧期间仅可选取原件或调整范围，确认后立即解锁，撤�
   expect(w.remove('b')).toBe(false)
   expect(w.decide('g', true)).toBe(true)
   expect(w.resolving).toBe(false)
+  expect(w.canEditItems).toBe(true)
   expect(w.undo()).toBe(true)
   expectReadOnly()
   expect(w.redo()).toBe(true)
@@ -489,6 +493,9 @@ it('重新比对清空历史，定稿后不能修改、重置或撤回', async (
     Response.json({ ...copy, version: 3, submitted: true, confirmed: ['g'] }),
   )
   expect(await w.submit()).toBe(true)
+  expect(w.editable).toBe(false)
+  expect(w.itemsReadOnly).toBe(true)
+  expect(w.canEditItems).toBe(false)
   expect(fetch.mock.calls.at(-1)?.[0]).toBe('/api/adjudications/one/finalize')
   expect(w.decisions[0].summary).toBe('已舍弃')
   expect(await w.reset()).toBe(false)
