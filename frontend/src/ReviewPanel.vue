@@ -2,11 +2,16 @@
 import { computed, nextTick, ref } from 'vue'
 import { Check, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { Segment, Span, Workbench } from './core'
-import { affects, covers, sameItem, type Group } from './core/adjudication'
+import { affects, covers, sameItem, type Group, type Proposal } from './core/adjudication'
+import GroupProposals from './GroupProposals.vue'
 import { useLabelStyles } from './labelStyle'
 
 const { w, locked, disabled } = defineProps<{ w: Workbench; locked: boolean; disabled: boolean }>()
-const emit = defineEmits<{ compare: [span?: Span]; locate: [id: string] }>()
+const emit = defineEmits<{
+  compare: [span?: Span]
+  locate: [id: string]
+  preview: [proposal?: Proposal, pin?: boolean]
+}>()
 const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
 const label = ref('')
@@ -14,6 +19,7 @@ const onlyPending = ref(false)
 const styles = useLabelStyles(w)
 const labels = computed(() => new Map(w.labels.map((entry) => [entry.code, entry.name])))
 const submissions = computed(() => w.doc!.comparison!.submissions)
+const sources = computed(() => submissions.value.map((entry) => entry.source))
 const rows = computed(() => {
   const items: { item: Segment; sources: string[] }[] = []
   for (const { source, items: entries } of submissions.value) {
@@ -41,12 +47,6 @@ const groups = computed(() =>
       const modified = w.items.filter(
         (item) => affects(group, item) && !candidates.some((c) => sameItem(c.item, item)),
       )
-      const columns: { sources: string[]; items: Segment[] }[] = []
-      for (const { sources, item } of candidates) {
-        const column = columns.find((entry) => entry.sources.join() === sources.join())
-        if (column) column.items.push(item)
-        else columns.push({ sources, items: [item] })
-      }
       const first = candidates[0].item
       const boundsDiffer = candidates.some(
         ({ item }) => item.start !== first.start || item.end !== first.end,
@@ -60,7 +60,7 @@ const groups = computed(() =>
               ? '范围和标签不同'
               : '范围不同'
             : '标签不同'
-      return { group, index, confirmed, selected, modified, columns, difference }
+      return { group, index, confirmed, selected, modified, difference }
     })
     .filter(
       ({ group, confirmed }) =>
@@ -91,15 +91,14 @@ function locateGroup(id: string) {
 
 defineExpose({ results: () => switchTab('results'), pending, locateGroup })
 
-function adopt(group: Group, source: string) {
-  const chosen = group.candidates.filter((entry) => entry.sources.includes(source))
+function adopt(group: Group, plan: Proposal) {
   if (
     w.choose(
       group.id,
-      chosen.map(({ item }) => item.id),
+      plan.items.map((item) => item.id),
     )
   )
-    emit('compare', chosen[0].item)
+    emit('compare', plan.span)
 }
 
 function toggle(id: string, item: Segment, selected: string[]) {
@@ -205,7 +204,7 @@ function discard(event: MouseEvent, group: Group) {
           >
         </div>
         <article
-          v-for="{ group, index, confirmed, selected, modified, columns, difference } in groups"
+          v-for="{ group, index, confirmed, selected, modified, difference } in groups"
           :key="group.id"
           :data-group="group.id"
         >
@@ -218,46 +217,38 @@ function discard(event: MouseEvent, group: Group) {
             <span v-if="confirmed" class="ready push"><CircleCheck />已确认</span>
             <span v-else class="pending push">待处理</span>
           </header>
-          <div class="columns">
-            <div v-for="{ sources, items } in columns" :key="sources.join()" class="proposal">
-              <strong>{{ sources.join('、') }}</strong>
-              <div
-                v-for="item in items"
-                :key="item.id"
-                class="choice"
-                :class="{ kept: selected.includes(item.id) }"
+          <GroupProposals
+            :group="group"
+            :sources="sources"
+            :locked="locked"
+            :disabled="disabled"
+            :confirmed="confirmed"
+            @adopt="adopt(group, $event)"
+            @preview="(plan, pin) => emit('preview', plan, pin)"
+            @locate="emit('compare', $event)"
+            v-slot="{ item }"
+          >
+            <div class="choice" :class="{ kept: selected.includes(item.id) }">
+              <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
+                <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
+                <span v-if="!covers(w.ranges, item)" class="pending">越界或跨越间隙</span>
+                {{ item.text }}
+              </button>
+              <button
+                v-if="!confirmed"
+                :aria-pressed="selected.includes(item.id)"
+                :disabled="locked"
+                @click="toggle(group.id, item, selected)"
               >
-                <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
-                  <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
-                  <span v-if="!covers(w.ranges, item)" class="pending">越界或跨越间隙</span>
-                  {{ item.text }}
-                </button>
-                <button
-                  v-if="!confirmed"
-                  :aria-pressed="selected.includes(item.id)"
-                  :disabled="locked"
-                  @click="toggle(group.id, item, selected)"
-                >
-                  <Check v-if="selected.includes(item.id)" />{{
-                    selected.includes(item.id) ? '移除' : '保留'
-                  }}
-                </button>
-                <span v-else :class="selected.includes(item.id) ? 'ready' : ''">{{
-                  selected.includes(item.id) ? '已保留' : '已舍弃'
-                }}</span>
-              </div>
+                <Check v-if="selected.includes(item.id)" />{{
+                  selected.includes(item.id) ? '移除' : '保留'
+                }}
+              </button>
+              <span v-else :class="selected.includes(item.id) ? 'ready' : ''">{{
+                selected.includes(item.id) ? '已保留' : '已舍弃'
+              }}</span>
             </div>
-          </div>
-          <div class="row adopt" v-if="!confirmed && group.candidates.length > 1">
-            <button
-              v-for="source in new Set(group.candidates.flatMap((c) => c.sources))"
-              :key="source"
-              class="outline"
-              :disabled="locked"
-              @click="adopt(group, source)"
-              >采纳{{ source }}</button
-            >
-          </div>
+          </GroupProposals>
           <button
             v-for="item in modified"
             :key="item.id"
@@ -380,35 +371,23 @@ header strong {
   color: var(--ink);
   font-size: 15px;
 }
-.columns {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(min(145px, 100%), 1fr);
-  overflow: auto;
-  gap: 10px;
-  margin: 10px 0;
-}
-.proposal {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .choice {
   display: flex;
-  flex-direction: column;
-  flex: 1;
-  align-items: flex-start;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 6px;
+  border-radius: 5px;
+}
+.choice .excerpt {
+  flex: 1;
 }
 .choice.kept {
   border-color: #72b8ae;
   background: #f1faf8;
 }
 .choice > :last-child {
-  align-self: flex-end;
-  margin-top: auto;
+  flex: none;
   color: var(--teal);
 }
 .choice [aria-pressed='false'] {
@@ -425,11 +404,10 @@ header strong {
 }
 .excerpt .tag,
 .excerpt .pending {
-  display: flex;
-  width: fit-content;
-  margin-bottom: 6px;
+  display: inline-flex;
+  margin-right: 6px;
+  vertical-align: middle;
 }
-.adopt,
 footer {
   flex-wrap: wrap;
   gap: 6px;
@@ -494,10 +472,13 @@ td:first-child {
   .comparisons article {
     padding: 8px;
   }
-  .columns {
-    gap: 5px;
-    grid-auto-columns: minmax(120px, 1fr);
-  }
+}
+.comparisons :deep(.comparing) .choice {
+  align-items: stretch;
+  flex-direction: column;
+}
+.comparisons :deep(.comparing) .choice > :last-child {
+  align-self: flex-end;
 }
 @media (max-width: 825px) {
   .review {
