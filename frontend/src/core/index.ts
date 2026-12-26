@@ -1,5 +1,6 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
+import { affects, covers, envelope, mergeRanges, sameItem } from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -8,12 +9,17 @@ export type { Item } from './annotations'
 export type Workbench = ReturnType<typeof useWorkbench>
 
 type Operation = 'loading' | 'saving' | 'autosaving' | 'submitting' | 'withdrawing'
-type Action = 'draft' | 'submit' | 'withdraw'
-const operations = { draft: 'saving', submit: 'submitting', withdraw: 'withdrawing' } as const
+type Action = 'draft' | 'submit' | 'withdraw' | 'reset'
+const operations = {
+  draft: 'saving',
+  submit: 'submitting',
+  withdraw: 'withdrawing',
+  reset: 'loading',
+} as const
 
 /** 编辑失败逐次通知，网络与版本错误保留在 error 中供用户恢复。 */
-export function useWorkbench(onEditError?: (message: string) => void) {
-  const api = createApi()
+export function useWorkbench(onEditError?: (message: string) => void, adjudicating = false) {
+  const api = createApi(adjudicating)
   const documents = shallowRef<Summary[]>([])
   const doc = shallowRef<DocumentCopy | null>(null)
   const draft = shallowRef<Draft>({ range: { start: 0, end: 0 }, items: [] })
@@ -31,12 +37,35 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   const labels = computed(() => doc.value?.labels ?? [])
   const items = computed(() => describe(draft.value.items, labels.value))
   const range = computed(() => draft.value.range)
+  const review = computed(() => draft.value.review)
+  const ranges = computed(() => review.value?.ranges ?? [range.value])
+  const groups = computed(() => doc.value?.comparison?.groups ?? [])
+  const pending = computed(() =>
+    groups.value.filter((group) => !review.value?.confirmed.includes(group.id)),
+  )
+  const origin = computed(() => {
+    const originals = doc.value?.comparison?.submissions.flatMap((entry) => entry.items) ?? []
+    return new Map(
+      items.value.map((item) => {
+        const count = originals.filter((other) => sameItem(item, other)).length
+        return [
+          item.id,
+          count === 0
+            ? '裁定增改'
+            : count === doc.value?.comparison?.submissions.length
+              ? '共同项'
+              : '采纳原标注',
+        ]
+      }),
+    )
+  })
   const busy = computed(() => operation.value !== null)
   const autosaving = computed(() => operation.value === 'autosaving')
   const submitted = computed(() => !!doc.value?.submitted)
   const editable = computed(
     () => !!doc.value && (!busy.value || autosaving.value) && !submitted.value && !conflict.value,
   )
+  const canEditItems = computed(() => editable.value && review.value?.rangeConfirmed !== false)
   const dirty = computed(() => draft.value !== saved.value)
   const status = computed(() => {
     if (operation.value) return operation.value
@@ -48,7 +77,9 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   const canUndo = computed(() => editable.value && past.value.length > 0)
   const canRedo = computed(() => editable.value && future.value.length > 0)
   const issues = computed(() =>
-    doc.value ? [...validate(range.value, items.value, points.value), ...serverIssues.value] : [],
+    doc.value
+      ? [...validate(range.value, items.value, points.value, ranges.value), ...serverIssues.value]
+      : [],
   )
 
   function select(id: string | null) {
@@ -100,11 +131,66 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   }
 
   function replace(ids: string[], ...segments: Segment[]) {
-    const next = draft.value.items.filter((item) => !ids.includes(item.id))
+    if (!canEditItems.value) return false
+    const current = draft.value
+    const next = current.items.filter((item) => !ids.includes(item.id))
+    const affected = [...current.items.filter((item) => ids.includes(item.id)), ...segments]
+    const confirmed = current.review?.confirmed.filter((id) => {
+      const group = groups.value.find((entry) => entry.id === id)
+      return group && !affected.some((item) => affects(group, item))
+    })
     return change({
       range: range.value,
       items: next.concat(segments).sort((a, b) => a.start - b.start),
+      ...(current.review && { review: { ...current.review, confirmed: confirmed! } }),
     })
+  }
+
+  function confirmRange(spans: Span[]) {
+    if (!editable.value || !review.value) return false
+    if (
+      !spans.length ||
+      spans.some((span) => !inside(span, { start: 0, end: points.value.length }))
+    )
+      return reject('请至少保留一段有效的裁判理由')
+    const ranges = mergeRanges(spans)
+    return change({
+      range: envelope(ranges),
+      items: draft.value.items,
+      review: { ...review.value, ranges, rangeConfirmed: true },
+    })
+  }
+
+  function decide(id: string, confirm: boolean) {
+    const current = review.value
+    if (!canEditItems.value || !current || !groups.value.some((group) => group.id === id))
+      return false
+    if (current.confirmed.includes(id) === confirm) return false
+    const confirmed = confirm
+      ? [...current.confirmed, id]
+      : current.confirmed.filter((key) => key !== id)
+    return change({ ...draft.value, review: { ...current, confirmed } })
+  }
+
+  function choose(id: string, candidateIds: string[]) {
+    const group = groups.value.find((entry) => entry.id === id)
+    if (!canEditItems.value || !group || review.value?.confirmed.includes(id)) return false
+    const originals = group.candidates.map((entry) => entry.item)
+    const chosen = originals.filter((item) => candidateIds.includes(item.id))
+    const replaced = draft.value.items.filter((item) =>
+      originals.some((original) => sameItem(original, item)),
+    )
+    const kept = draft.value.items.filter((item) => !replaced.includes(item))
+    for (const item of chosen) {
+      const conflict = [...kept, ...chosen.filter((other) => other !== item)].find(
+        (other) => other.id === item.id || overlaps(item, other),
+      )
+      if (conflict) return reject('与「' + conflict.text + '」冲突，请先移除或调整该片段')
+    }
+    return replace(
+      replaced.map((item) => item.id),
+      ...chosen,
+    )
   }
 
   function segment(start: number, end: number, codes: string[], id: string = crypto.randomUUID()) {
@@ -112,8 +198,8 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   }
 
   function draw(start: number, end: number, old?: Segment) {
-    if (!editable.value || start === end) return false
-    if (!inside({ start, end }, range.value)) return reject('请在裁判理由范围内划选')
+    if (!canEditItems.value || start === end) return false
+    if (!covers(ranges.value, { start, end })) return reject('请在裁判理由范围内划选')
     const conflicts = items.value.filter(
       (item) => item.id !== old?.id && overlaps(item, { start, end }),
     )
@@ -146,7 +232,7 @@ export function useWorkbench(onEditError?: (message: string) => void) {
   }
 
   function checkRange(next: Span) {
-    if (!editable.value) return false
+    if (!editable.value || review.value) return false
     if (!inside(next, { start: 0, end: points.value.length }))
       return reject('请选择有效的裁判理由范围')
     const outside = items.value.filter((item) => !inside(item, next))
@@ -206,7 +292,7 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     selectedId.value = null
     past.value = []
     future.value = []
-    draft.value = { range: copy.range, items: copy.items }
+    draft.value = { range: copy.range, items: copy.items, review: copy.review }
     saved.value = draft.value
     autoSaved.value = false
   }
@@ -224,7 +310,12 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     if (!current || busy.value || conflict.value) return false
     if (action === 'withdraw' ? !submitted.value || !current.canWithdraw : submitted.value)
       return false
-    if (action === 'submit' && issues.value.length) return false
+    if (action === 'reset' && !review.value) return false
+    if (
+      action === 'submit' &&
+      (issues.value.length || review.value?.rangeConfirmed === false || pending.value.length)
+    )
+      return false
     const snapshot = draft.value
     return run(automatic ? 'autosaving' : operations[action], async () => {
       const copy = await api.write(current, action, snapshot)
@@ -253,6 +344,15 @@ export function useWorkbench(onEditError?: (message: string) => void) {
     doc,
     labels,
     range,
+    ranges,
+    review,
+    groups,
+    pending,
+    origin,
+    decide,
+    choose,
+    confirmRange,
+    reset: () => write('reset'),
     items,
     selectedId,
     canUndo,

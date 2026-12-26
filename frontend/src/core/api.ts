@@ -1,3 +1,5 @@
+import { asWorkbenchCopy, type Comparison, type Review, type ReviewCopy } from './adjudication'
+
 export interface Span {
   start: number
   end: number
@@ -12,6 +14,7 @@ export interface Segment extends Span {
 export interface Draft {
   range: Span
   items: Segment[]
+  review?: Review
 }
 
 export interface Label {
@@ -32,6 +35,7 @@ export interface Summary {
 }
 
 export interface DocumentCopy extends Summary, Draft {
+  comparison?: Comparison
   text: string
   canWithdraw: boolean
   version: number
@@ -85,25 +89,35 @@ export async function request<T>(
   return response.json()
 }
 
-export function createApi() {
+export function createApi(adjudicating = false) {
+  const base = adjudicating ? '/api/adjudications' : '/api/documents'
+  async function copy(...args: Parameters<typeof request>) {
+    return adjudicating
+      ? asWorkbenchCopy(await request<ReviewCopy>(...args))
+      : request<DocumentCopy>(...args)
+  }
   // 响应丢失时，同一版本的同一写入必须沿用原请求标识。
   const pending = new Map<string, string>()
   return {
-    list: () => request<Summary[]>('/api/documents'),
-    load: (id: string) => request<DocumentCopy>('/api/documents/' + encodeURIComponent(id)),
-    async write(doc: DocumentCopy, action: 'draft' | 'submit' | 'withdraw', draft: Draft) {
+    list: () => request<Summary[]>(base),
+    load: (id: string) => copy(base + '/' + encodeURIComponent(id)),
+    async write(
+      doc: DocumentCopy,
+      action: 'draft' | 'submit' | 'withdraw' | 'reset',
+      draft: Draft,
+    ) {
       const { version, binding } = doc
-      const payload = action === 'withdraw' ? { version, binding } : { version, binding, ...draft }
-      const path = `/api/documents/${encodeURIComponent(doc.id)}/${action}`
+      const content = draft.review ? { items: draft.items, ...draft.review } : draft
+      const payload =
+        action === 'withdraw' || action === 'reset'
+          ? { version, binding }
+          : { version, binding, ...content }
+      const verb = adjudicating && action === 'submit' ? 'finalize' : action
+      const path = `${base}/${encodeURIComponent(doc.id)}/${verb}`
       const body = JSON.stringify(payload)
       const key = pending.get(path + body) ?? crypto.randomUUID()
       pending.set(path + body, key)
-      const result = await request<DocumentCopy>(
-        path,
-        action === 'draft' ? 'PUT' : 'POST',
-        body,
-        key,
-      )
+      const result = await copy(path, action === 'draft' ? 'PUT' : 'POST', body, key)
       pending.clear()
       return result
     },
