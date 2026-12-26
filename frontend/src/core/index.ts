@@ -1,12 +1,6 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
-import {
-  affectedGroups,
-  assessChoice,
-  describeGroup,
-  prepareGroups,
-  sameItem,
-} from './adjudication'
+import { affectedGroups, describeGroup, prepareGroups, sameItem } from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -208,21 +202,16 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     })
   }
 
-  /** 只补入缺少的条目，若已全部保留则取消这批条目。 */
-  function choose(id: string, candidateIds: string[]) {
+  function choose(id: string, candidateId: string) {
     const group = groups.value.find((entry) => entry.id === id)
     if (!editable.value || !group || group.confirmed) return false
-    const entries = [...group.choices.values()]
-    const chosen = entries.filter(({ item }) => candidateIds.includes(item.id))
-    if (!chosen.length || chosen.length !== candidateIds.length) return false
-    const { selected, retained, additions, reason } = assessChoice(chosen)
+    const choice = group.candidates.find(({ item }) => item.id === candidateId)
+    if (!choice) return false
+    const { item, retained, reason } = choice
     if (reason) return reject(reason)
-    if (selected) return replace(retained)
-    // 已重划到别处的片段仍占用原标识，重新采纳时保留两者。
-    return replace(
-      [],
-      additions.map((item) => (find(item.id) ? { ...item, id: crypto.randomUUID() } : item)),
-    )
+    if (retained !== undefined) return replace([retained])
+    // 已重划到别处的片段仍占用原标识，重新保留时两条并存。
+    return replace([], [find(item.id) ? { ...item, id: crypto.randomUUID() } : item])
   }
 
   function segment(start: number, end: number, codes: string[], id: string = crypto.randomUUID()) {

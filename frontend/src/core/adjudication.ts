@@ -16,48 +16,6 @@ export interface Comparison {
   groups: Group[]
 }
 
-export interface Proposal {
-  name: string
-  sources: string[]
-  items: Segment[]
-  span: Span
-}
-
-function proposalName(index: number): string {
-  const prefix = index < 26 ? '' : proposalName(Math.floor(index / 26) - 1)
-  return prefix + String.fromCharCode(65 + (index % 26))
-}
-
-function proposals(group: Group, sources: string[], span: Span): Proposal[] {
-  const plans = new Map<string, Proposal>()
-  for (const source of sources) {
-    const items = group.candidates
-      .filter((candidate) => candidate.sources.includes(source))
-      .map((candidate) => candidate.item)
-      .sort((a, b) => a.start - b.start)
-    if (!items.length) continue
-    const key = JSON.stringify(items.map((item) => item.id))
-    const plan = plans.get(key)
-    if (plan) plan.sources.push(source)
-    else plans.set(key, { name: proposalName(plans.size), sources: [source], items, span })
-  }
-  return [...plans.values()]
-}
-
-function sharedItems(plans: Proposal[]) {
-  const entries = new Map<string, { item: Segment; names: string[] }>()
-  for (const { name, items } of plans) {
-    for (const item of items) {
-      const entry = entries.get(item.id)
-      if (entry) entry.names.push(name)
-      else entries.set(item.id, { item, names: [name] })
-    }
-  }
-  return [...entries.values()]
-    .filter((entry) => entry.names.length > 1)
-    .sort((a, b) => a.item.start - b.item.start)
-}
-
 export type ReviewCopy = Omit<DocumentCopy, 'canWithdraw' | 'review' | 'comparison'> &
   Comparison &
   Review
@@ -76,8 +34,16 @@ function envelope(spans: Span[]) {
   }
 }
 
+function byPosition(a: { item: Segment }, b: { item: Segment }) {
+  return a.item.start - b.item.start || a.item.end - b.item.end
+}
+
+function sameLabels(a: Segment, b: Segment) {
+  return a.labels.length === b.labels.length && a.labels.every((code, i) => code === b.labels[i])
+}
+
 export function sameItem(a: Segment, b: Segment) {
-  return a.start === b.start && a.end === b.end && a.labels.join('/') === b.labels.join('/')
+  return a.start === b.start && a.end === b.end && sameLabels(a, b)
 }
 
 function difference({ candidates }: Group) {
@@ -87,31 +53,29 @@ function difference({ candidates }: Group) {
     ({ item }) => item.start !== first.start || item.end !== first.end,
   )
   if (!boundsDiffer) return '标签不同'
-  return candidates.some(({ item }) => item.labels.at(-1) !== first.labels.at(-1))
-    ? '范围和标签不同'
-    : '范围不同'
+  return candidates.some(({ item }) => !sameLabels(item, first)) ? '范围和标签不同' : '范围不同'
 }
 
 export function prepareGroups({ submissions, groups }: Comparison, points: string[]) {
-  const sources = submissions.map(({ source }) => source)
   return groups.map((group) => {
     const span = envelope(group.candidates.map(({ item }) => item))
-    const plans = proposals(group, sources, span)
-    const shared = sharedItems(plans)
     return {
       ...group,
       span,
       text: points.slice(span.start, span.end).join(''),
       difference: difference(group),
-      total: sources.length,
-      plans,
-      shared,
-      sharedNumbers: new Map(shared.map(({ item }, i) => [item.id, i + 1])),
+      total: submissions.length,
+      candidates: [...group.candidates].sort(byPosition),
     }
   })
 }
 
-function assessCandidate(item: Segment, kept: Segment[], range: Span, group: Group) {
+function assessCandidate(
+  { item, sources }: Group['candidates'][number],
+  kept: Segment[],
+  range: Span,
+  group: Group,
+) {
   const match = kept.find((other) => sameItem(item, other))
   const outside = !inside(item, range)
   let reason = ''
@@ -127,24 +91,7 @@ function assessCandidate(item: Segment, kept: Segment[], range: Span, group: Gro
         (original ? '请先移除该条目' : '请先改判本组，撤销冲突的自定义内容')
     }
   }
-  return { item, retained: match?.id, selected: !!match, outside, reason }
-}
-
-export function assessChoice(entries: ReturnType<typeof assessCandidate>[]) {
-  const retained: string[] = []
-  const additions: Segment[] = []
-  let reason = ''
-  for (const entry of entries) {
-    if (entry.retained !== undefined) {
-      retained.push(entry.retained)
-      continue
-    }
-    if (entry.outside) reason = entry.reason
-    else if (entry.reason) reason ||= entry.reason
-    else if (additions.some((other) => overlaps(other, entry.item))) reason ||= '所选片段互相重叠'
-    additions.push(entry.item)
-  }
-  return { selected: !additions.length, retained, additions, reason }
+  return { item, sources, retained: match?.id, selected: !!match, outside, reason }
 }
 
 export function describeGroup(
@@ -153,29 +100,17 @@ export function describeGroup(
   range: Span,
   confirmed: boolean,
 ) {
-  const { plans, ...details } = group
   const kept = items.filter((item) => group.candidates.some((c) => overlaps(c.item, item)))
-  const entries = group.candidates.map(({ item }) => assessCandidate(item, kept, range, group))
-  const choices = new Map(entries.map((entry) => [entry.item.id, entry]))
-  const retained = entries.flatMap((entry) => entry.retained ?? [])
-  const modified = kept.filter((item) => !retained.includes(item.id))
-  const options = plans.map((plan) => ({
-    plan,
-    ...assessChoice(plan.items.map((item) => choices.get(item.id)!)),
-  }))
-  const match = options.find(({ plan, selected }) => selected && plan.items.length === kept.length)
-  const summary = !kept.length
-    ? '已舍弃'
-    : match
-      ? '已采纳方案 ' + match.plan.name
-      : '自定义保留 ' + kept.length + ' 条'
+  const candidates = group.candidates.map((entry) => assessCandidate(entry, kept, range, group))
+  const retained = new Set(candidates.map((entry) => entry.retained))
+  const modified = kept.filter((item) => !retained.has(item.id))
+  const summary = kept.length ? '已保留 ' + kept.length + ' 条' : '已舍弃'
   return {
-    ...details,
+    ...group,
+    candidates,
     confirmed,
     kept,
     modified,
-    options,
-    choices,
     summary: confirmed ? summary : undefined,
     canConfirm: !!kept.length,
   }
@@ -193,17 +128,21 @@ export function affectedGroups(group: GroupView, groups: GroupView[]) {
   )
 }
 
+export function originalKey(item: Segment) {
+  return JSON.stringify([item.start, item.end, item.labels])
+}
+
 export function originalRows(submissions: Comparison['submissions']) {
   const rows = new Map<string, { item: Segment; sources: string[] }>()
   for (const { source, items } of submissions) {
     for (const item of items) {
-      const key = JSON.stringify([item.start, item.end, item.labels])
+      const key = originalKey(item)
       const row = rows.get(key)
       if (row) row.sources.push(source)
       else rows.set(key, { item, sources: [source] })
     }
   }
-  return [...rows.values()].sort((a, b) => a.item.start - b.item.start)
+  return [...rows.values()].sort(byPosition)
 }
 
 export function asWorkbenchCopy(copy: ReviewCopy): DocumentCopy {
