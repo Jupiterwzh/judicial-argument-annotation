@@ -310,6 +310,9 @@ function discard(event: MouseEvent, group: Group) {
               >
             </div>
             <template v-else>
+              <p v-if="modified.length" class="modified-note"
+                >本组保留了裁定增改，可直接确认。确认全部分歧后可在「裁定结果」修改。</p
+              >
               <button
                 v-for="item in modified"
                 :key="item.id"
@@ -327,6 +330,7 @@ function discard(event: MouseEvent, group: Group) {
                       : '请选择方案'
                 }}</span>
                 <button
+                  v-if="!modified.length || count > modified.length"
                   class="push"
                   :disabled="locked || w.discarding.includes(group.id)"
                   @click="discard($event, group)"
@@ -340,6 +344,7 @@ function discard(event: MouseEvent, group: Group) {
                 >
                 <button
                   class="primary"
+                  :class="{ push: modified.length && count === modified.length }"
                   :disabled="locked || (!count && !w.discarding.includes(group.id))"
                   @click="decide(group.id, true)"
                   >确认本组</button
@@ -392,6 +397,10 @@ function discard(event: MouseEvent, group: Group) {
 }
 .original-title {
   margin-top: 6px;
+}
+.modified-note {
+  margin: 10px 0 4px;
+  color: var(--teal);
 }
 .verdict-detail {
   padding: 8px;

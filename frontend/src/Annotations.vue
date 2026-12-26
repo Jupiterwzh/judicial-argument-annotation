@@ -12,6 +12,7 @@ const { w, locked, disableSelection } = defineProps<{
   disableSelection: boolean
 }>()
 const emit = defineEmits<{ locate: [id: string | null] }>()
+const readOnly = computed(() => w.submitted || w.resolving)
 const active = computed(() => w.items.find((item) => item.id === w.selectedId))
 const problems = computed(() => {
   const ids = new Set(w.items.map((item) => item.id))
@@ -69,6 +70,7 @@ function label(code: string) {
         <span v-else-if="w.submitted" class="ready"
           ><CircleCheck />{{ w.review ? '已定稿' : '已提交' }}</span
         >
+        <span v-else-if="w.resolving">只读 · 还有 {{ w.pending.length }} 组分歧</span>
         <template v-else-if="w.issues.length">
           <span v-for="(message, i) in problems.global" :key="i">{{ message }}</span>
           <button
@@ -82,7 +84,6 @@ function label(code: string) {
             }}<ChevronRight />
           </button>
         </template>
-        <span v-else-if="w.pending.length">还有 {{ w.pending.length }} 组分歧</span>
         <span v-else class="ready"
           ><CircleCheck />{{ w.review ? '满足定稿条件' : '满足提交条件' }}</span
         >
@@ -118,7 +119,8 @@ function label(code: string) {
           <path d="m71 42 28 13-12 4-4 12z" stroke="white" stroke-width="2.5" fill="#126e68" />
         </svg>
         <strong>还没有标注</strong>
-        <span>在裁判理由中划选文字，再为片段选择标签</span>
+        <span v-if="w.resolving">确认全部分歧后可补充标注</span>
+        <span v-else-if="!w.submitted">在裁判理由中划选文字，再为片段选择标签</span>
       </div>
       <article
         v-for="item in w.items"
@@ -144,7 +146,7 @@ function label(code: string) {
           <span class="excerpt">{{ item.text }}</span>
         </button>
         <ToolButton
-          v-if="!w.submitted"
+          v-if="!readOnly"
           class="icon remove"
           :disabled-reason="locked ? '当前不可编辑' : ''"
           :label="'删除 ' + (item.number ? 'P' + item.number : item.label)"
@@ -155,7 +157,7 @@ function label(code: string) {
       </article>
     </div>
 
-    <div class="palette" v-if="!w.submitted">
+    <div class="palette" v-if="!readOnly">
       <div class="row palette-head">
         <button class="palette-title" @click="folded = !folded" :aria-expanded="!folded">
           <Tags />{{ active ? '选择标签' : '标签速览'

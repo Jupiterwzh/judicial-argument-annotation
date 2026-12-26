@@ -32,7 +32,7 @@ const pinned = ref<Proposal>()
 const hovering = ref<Proposal>()
 const proposal = computed(() => hovering.value ?? pinned.value)
 const size = ref(19)
-const editing = computed(() => !locked && !preview.value)
+const editing = computed(() => !locked && !preview.value && !w.resolving)
 const origin = computed(() => (full.value ? 0 : w.range.start))
 function invalidItem(span: Span, id?: string) {
   return !inside(span, w.range) || w.items.some((item) => item.id !== id && overlaps(item, span))
