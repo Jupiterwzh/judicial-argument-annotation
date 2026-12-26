@@ -66,7 +66,9 @@ function label(code: string) {
       <ClipboardList /><h2>标注列表</h2><span class="count">{{ w.items.length }}</span>
       <div ref="validation" class="validation push" role="status" tabindex="-1">
         <span v-if="w.conflict">请核对版本</span>
-        <span v-else-if="w.submitted" class="ready"><CircleCheck />已提交</span>
+        <span v-else-if="w.submitted" class="ready"
+          ><CircleCheck />{{ w.review ? '已定稿' : '已提交' }}</span
+        >
         <template v-else-if="w.issues.length">
           <span v-for="(message, i) in problems.global" :key="i">{{ message }}</span>
           <button
@@ -80,7 +82,11 @@ function label(code: string) {
             }}<ChevronRight />
           </button>
         </template>
-        <span v-else class="ready"><CircleCheck />满足提交条件</span>
+        <span v-else-if="w.review && !w.review.rangeConfirmed">请先确认范围</span>
+        <span v-else-if="w.pending.length">还有 {{ w.pending.length }} 组分歧</span>
+        <span v-else class="ready"
+          ><CircleCheck />{{ w.review ? '满足定稿条件' : '满足提交条件' }}</span
+        >
       </div>
     </header>
 
@@ -131,6 +137,7 @@ function label(code: string) {
           <span class="row">
             <b v-if="item.number" class="badge">P{{ item.number }}</b>
             <span v-if="item.label" class="tag">{{ item.label }} {{ labels.get(item.label) }}</span>
+            <span v-if="w.review" class="count">{{ w.origin.get(item.id) }}</span>
             <span v-for="(message, i) in problems.messages.get(item.id)" :key="i" class="pending">{{
               message
             }}</span>

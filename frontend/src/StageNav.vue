@@ -1,10 +1,11 @@
 <script setup lang="ts">
-defineProps<{ relations?: boolean }>()
+defineProps<{ relations?: boolean; adjudicating?: boolean }>()
 </script>
 
 <template>
   <nav class="stage row" aria-label="演示阶段">
-    <a href="?" :aria-current="!relations ? 'page' : undefined">命题标注</a>
+    <a href="?" :aria-current="!relations && !adjudicating ? 'page' : undefined">命题标注</a>
+    <a href="?stage=adjudication" :aria-current="adjudicating ? 'page' : undefined">命题裁定</a>
     <a href="?stage=relations" :aria-current="relations ? 'page' : undefined">关系标注</a>
   </nav>
 </template>

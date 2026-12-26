@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
+import { covers, envelope, mergeRanges } from './core/adjudication'
 import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -18,17 +19,22 @@ const emit = defineEmits<{
   dragging: [value: boolean]
   adjust: [value: boolean]
   toast: [message: string]
+  group: [id: string]
 }>()
 const source = ref<HTMLElement>()
 const labelStyles = useLabelStyles(w)
 const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
+const intervals = ref<Span[]>([])
+const current = ref(0)
+const adding = ref(false)
+const focus = ref<Span>()
 const size = ref(19)
-const editing = computed(() => !locked && !preview.value)
-const origin = computed(() => (full.value ? 0 : w.range.start))
+const editing = computed(() => !locked && !preview.value && w.review?.rangeConfirmed !== false)
+const origin = computed(() => (full.value || w.review ? 0 : w.range.start))
 function invalidItem(span: Span, id?: string) {
-  return !inside(span, w.range) || w.items.some((item) => item.id !== id && overlaps(item, span))
+  return !covers(w.ranges, span) || w.items.some((item) => item.id !== id && overlaps(item, span))
 }
 const splitting = computed(() => editing.value && tool === 'split')
 const cut = ref<ReturnType<typeof splitPoint>>()
@@ -36,10 +42,10 @@ watch([splitting, size, () => w.items], () => {
   cut.value = undefined
 })
 function excludesItem(span: Span) {
-  return w.items.some((item) => !inside(item, span))
+  return !w.review && w.items.some((item) => !inside(item, span))
 }
 const edgeTarget = computed<EdgeTarget | undefined>(() => {
-  if (locked) return
+  if (locked || adding.value) return
   if (preview.value)
     return {
       kind: 'range',
@@ -47,7 +53,7 @@ const edgeTarget = computed<EdgeTarget | undefined>(() => {
       origin: 0,
       invalid: excludesItem,
       commit: (span) => {
-        if (w.checkRange(span)) preview.value = span
+        if (w.review || w.checkRange(span)) preview.value = span
       },
     }
   if (!editing.value || splitting.value) return
@@ -66,20 +72,43 @@ const { drag, target, handles, highlights, invalid, begin, move, release, cancel
 watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => (preview.value ? (target.value ?? preview.value) : w.range))
-type Run = { start: number; active: boolean; text: string }
+const coverage = computed(() => {
+  if (!preview.value) return w.ranges
+  return mergeRanges(
+    intervals.value.map((span, index) => (index === current.value ? range.value : span)),
+  )
+})
+const count = computed(() => coverage.value.reduce((sum, span) => sum + span.end - span.start, 0))
+type Run = { start: number; active: boolean; text: string; focused?: boolean; group?: string }
+const disputes = computed(() =>
+  w.pending.map(({ id, candidates }) => ({ id, ...envelope(candidates.map(({ item }) => item)) })),
+)
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
-  const { start, end } = range.value
+  const boundaries = coverage.value.flatMap((span) => [span.start, span.end])
+  if (focus.value) boundaries.push(focus.value.start, focus.value.end)
+  boundaries.sort((a, b) => a - b)
+  const unmarked = preview.value ? [] : disputes.value
+  const breakpoints = [...boundaries, ...unmarked.flatMap((span) => [span.start, span.end])].sort(
+    (a, b) => a - b,
+  )
   function add(from: number, to: number, item?: Item) {
     if (from >= to) return
     const runs: Run[] = []
-    function run(left: number, right: number, active: boolean) {
-      if (left < right)
-        runs.push({ start: left, active, text: chars.value.slice(left, right).join('') })
+    let left = from
+    const edges = item ? boundaries : breakpoints
+    for (const right of [...edges.filter((point) => point > from && point < to), to]) {
+      if (left === right) continue
+      const span = { start: left, end: right }
+      runs.push({
+        start: left,
+        active: covers(coverage.value, span),
+        focused: focus.value && inside(span, focus.value),
+        group: item ? undefined : unmarked.find((group) => inside(span, group))?.id,
+        text: chars.value.slice(left, right).join(''),
+      })
+      left = right
     }
-    run(from, Math.min(to, start), false)
-    run(Math.max(from, start), Math.min(to, end), true)
-    run(Math.max(from, end), to, false)
     // 预览边界穿过命题时只拆分文字样式，编号和选中状态仍归同一片段。
     if (!item) parts.push(...runs)
     else if (runs.length === 1) parts.push({ ...runs[0], item })
@@ -94,7 +123,7 @@ const sections = computed(() => {
     add(left, item.end, item)
     pos = item.end
   }
-  add(pos, full.value ? chars.value.length : end)
+  add(pos, full.value || w.review ? chars.value.length : w.range.end)
   return parts
 })
 
@@ -111,12 +140,31 @@ async function show(all: boolean) {
 
 let fullBeforeAdjust = false
 function adjust(enabled: boolean) {
-  if (enabled) fullBeforeAdjust = full.value
-  preview.value = enabled ? { ...w.range } : undefined
+  if (enabled && !preview.value) fullBeforeAdjust = full.value
+  focus.value = undefined
+  adding.value = false
+  intervals.value = [...w.ranges]
+  current.value = 0
+  preview.value = enabled ? intervals.value[0] : undefined
   emit('adjust', enabled)
   show(enabled || fullBeforeAdjust).then(() => {
     if (enabled) jump('start')
   })
+}
+
+function switchRange(index: number) {
+  intervals.value[current.value] = preview.value!
+  current.value = index
+  preview.value = intervals.value[index]
+  adding.value = false
+  nextTick(() => jump('start'))
+}
+
+function removeRange() {
+  intervals.value.splice(current.value, 1)
+  current.value = Math.min(current.value, intervals.value.length - 1)
+  preview.value = intervals.value[current.value]
+  nextTick(() => jump('start'))
 }
 
 function jump(edge: 'start' | 'end') {
@@ -124,24 +172,39 @@ function jump(edge: 'start' | 'end') {
 }
 
 function apply() {
+  if (w.review) {
+    if (w.confirmRange(coverage.value)) adjust(false)
+    return
+  }
   const { start, end } = preview.value!
   if (w.setRange(start, end)) adjust(false)
 }
 
 function locate() {
   if (preview.value) adjust(false)
+  focus.value = undefined
+  const item = w.items.find((entry) => entry.id === w.selectedId)
+  if (item && !covers(w.ranges, item)) show(true)
   nextTick(() => source.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
+}
+
+function compare(span?: Span) {
+  focus.value = span
+  if (!span) return
+  if (!covers(w.ranges, span)) show(true)
+  nextTick(() => source.value?.querySelector('.focused')?.scrollIntoView({ block: 'center' }))
 }
 
 watch(
   () => w.doc?.id,
   () => {
     readingPosition = 0
+    focus.value = undefined
     full.value = false
     if (scroll.value) scroll.value.scrollTop = 0
   },
 )
-defineExpose({ locate, adjust })
+defineExpose({ locate, adjust, compare })
 
 // 序号用伪元素渲染，Range 的字符串仅包含原文，换行也按正文码点计数。
 function selection() {
@@ -210,7 +273,12 @@ let ignoreClick = false
 function start(event: PointerEvent) {
   clearRangeHint()
   ignoreClick = false
-  if (event.button === 0 && event.isPrimary && editing.value && !splitting.value) {
+  if (
+    event.button === 0 &&
+    event.isPrimary &&
+    (editing.value || adding.value) &&
+    !splitting.value
+  ) {
     drawing.value = event.pointerId
     invalidSelection.value = false
   }
@@ -231,12 +299,19 @@ function finish(event: PointerEvent) {
   if (drawing.value !== event.pointerId) return
   drawing.value = undefined
   const span = selection()
+  if (adding.value && span && !locked) {
+    window.getSelection()?.removeAllRanges()
+    intervals.value.push(span)
+    switchRange(intervals.value.length - 1)
+    ignoreClick = true
+    return
+  }
   if (!span || !editing.value || splitting.value) return
   window.getSelection()?.removeAllRanges()
   ignoreClick = true
   if (w.add(span.start, span.end))
     emit('added', w.items.find((item) => item.start === span.start)!.id)
-  else if (full.value && !inside(span, w.range)) hintRange()
+  else if (full.value && !covers(w.ranges, span)) hintRange()
 }
 
 function abort(event: Event) {
@@ -254,10 +329,13 @@ function aim(event: MouseEvent, item?: Item) {
       : undefined
 }
 
-function click(event: MouseEvent, item?: Item) {
+function click(event: MouseEvent, item?: Item, group?: string) {
   if (ignoreClick || preview.value || drag.value) return
   if (!splitting.value) {
-    if (!selection()) emit('select', item?.id ?? null)
+    if (!selection()) {
+      if (group) emit('group', group)
+      else emit('select', item?.id ?? null)
+    }
     return
   }
   aim(event, item)
@@ -317,8 +395,33 @@ onUnmounted(() => events.abort())
         ><ScanLine />调整裁判理由范围</button
       >
     </header>
+    <div v-if="w.review && !w.review.rangeConfirmed && !preview" class="notice row">
+      <span>各份提交的范围并集共 {{ w.ranges.length }} 段，{{ count }} 字。请先核对裁判理由。</span>
+      <button class="primary push" :disabled="locked" @click="w.confirmRange(w.ranges)"
+        >确认范围</button
+      >
+    </div>
     <div v-if="preview" class="notice">
-      <span>拖动两端竖线调整裁判理由范围，已选 {{ range.end - range.start }} 字</span>
+      <span v-if="adding">在全文中划选要补充的区间，重叠或相邻的区间将自动合并。</span>
+      <span v-else>拖动两端竖线调整裁判理由范围，已选 {{ count }} 字</span>
+      <div v-if="w.review" class="row">
+        <select
+          aria-label="当前区间"
+          :value="current"
+          :disabled="!!drag"
+          @change="switchRange(Number(($event.target as HTMLSelectElement).value))"
+        >
+          <option v-for="(_, index) in intervals" :key="index" :value="index"
+            >区间 {{ index + 1 }} / {{ intervals.length }}</option
+          >
+        </select>
+        <button class="outline" :disabled="!!drag" @click="adding = !adding">{{
+          adding ? '取消新增' : '新增区间'
+        }}</button>
+        <button :disabled="!!drag || intervals.length < 2 || adding" @click="removeRange"
+          >删除区间</button
+        >
+      </div>
       <div class="row">
         <button class="outline" :disabled="!!drag" @click="jump('start')"
           ><ArrowUpToLine />定位起点</button
@@ -326,9 +429,16 @@ onUnmounted(() => events.abort())
         <button class="outline" :disabled="!!drag" @click="jump('end')"
           ><ArrowDownToLine />定位终点</button
         >
-        <button class="outline" :disabled="!!drag" @click="preview = { ...w.range }">还原</button>
+        <button
+          class="outline"
+          :disabled="!!drag"
+          @click="w.review ? adjust(true) : (preview = { ...w.range })"
+          >还原</button
+        >
         <button class="push" :disabled="!!drag" @click="adjust(false)">取消</button>
-        <button class="primary" :disabled="!!drag || locked" @click="apply">应用范围</button>
+        <button class="primary" :disabled="!!drag || locked || adding" @click="apply">{{
+          w.review ? '确认范围' : '应用范围'
+        }}</button>
       </div>
     </div>
     <div
@@ -348,10 +458,11 @@ onUnmounted(() => events.abort())
             :style="{ fontSize: size + 'px' }"
             :class="{
               full,
-              adjusting: preview,
+              adjusting: preview && !adding,
+              condensed: w.review && !full,
               splitting,
               splittable: cut,
-              rejected: drawing !== undefined && invalidSelection,
+              rejected: drawing !== undefined && invalidSelection && !adding,
             }"
             @pointerleave="cut = undefined"
             @pointerdown="start"
@@ -360,21 +471,24 @@ onUnmounted(() => events.abort())
               :key="part.start"
               :data-start="part.runs ? undefined : part.start"
               :data-id="part.item?.id"
+              :data-group="part.group"
+              :title="part.group && '查看未处理的分歧'"
               :style="part.item && labelStyles.get(part.item.label)"
               :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
               :class="{
                 inside: part.active,
+                focused: part.focused,
                 outside: !part.active && !part.runs,
                 selected: !preview && part.item?.id === w.selectedId,
               }"
               @pointermove="aim($event, part.item)"
-              @click="click($event, part.item)"
+              @click="click($event, part.item, part.group)"
               >{{ part.text
               }}<span
                 v-for="run in part.runs"
                 :key="run.start"
                 :data-start="run.start"
-                :class="run.active ? 'inside' : 'outside'"
+                :class="[{ focused: run.focused }, run.active ? 'inside' : 'outside']"
                 >{{ run.text }}</span
               ></span
             ></div
@@ -414,11 +528,29 @@ onUnmounted(() => events.abort())
     <span v-if="direction" class="range-direction" :class="direction" role="status">
       {{ direction === 'above' ? '↑ 裁判理由在上方' : '↓ 裁判理由在下方' }}
     </span>
-    <span class="word-count">{{ full ? chars.length : range.end - range.start }} 字</span>
+    <span class="word-count">{{ full ? chars.length : count }} 字</span>
   </section>
 </template>
 
 <style scoped>
+#source.condensed .outside {
+  display: none;
+}
+#source [data-group] {
+  cursor: pointer;
+  background: #fff4dc;
+  border-bottom: 2px dashed #c78428;
+}
+#source .focused {
+  background: #ffe0a3;
+  box-shadow: inset 0 -2px #be7318;
+}
+.notice select {
+  min-height: 30px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 5px;
+}
 .reader {
   position: relative;
 }
