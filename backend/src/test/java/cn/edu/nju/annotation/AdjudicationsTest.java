@@ -52,24 +52,22 @@ class AdjudicationsTest {
                 copy.version(), copy.binding(), copy.range(), items, copy.groups().stream().map(Group::id).toList());
     }
 
-    private List<Item> proposal(Group group, String source) {
-        return group.candidates().stream()
-                .filter(candidate -> candidate.sources().contains(source))
-                .map(Candidate::item)
-                .toList();
-    }
-
-    private void checkProposals(Copy copy) {
+    private void checkCandidates(Copy copy) {
         assertThat(copy.submissions()).extracting(Submission::source).containsExactly("标注者甲", "标注者乙", "标注者丙");
         assertThat(copy.groups()).extracting(g -> g.candidates().size()).containsExactly(4, 2, 1);
-        var split = copy.groups().getFirst();
-        var first = proposal(split, "标注者甲");
-        var second = proposal(split, "标注者乙");
-        var third = proposal(split, "标注者丙");
-        assertThat(first).extracting(Item::labels).containsExactly(List.of("SM"), List.of("SF"));
-        assertThat(second).extracting(Item::text).containsExactly(first.getFirst().text() + first.getLast().text());
-        assertThat(third).extracting(Item::labels).containsExactly(List.of("SF"), List.of("SF"));
-        assertThat(third.getLast()).isEqualTo(first.getLast());
+        var split = copy.groups().getFirst().candidates();
+        assertThat(split)
+                .extracting(Candidate::sources)
+                .containsExactly(List.of("标注者甲"), List.of("标注者乙"), List.of("标注者丙"), List.of("标注者甲", "标注者丙"));
+        var left = split.getFirst().item();
+        var whole = split.get(1).item();
+        var alternate = split.get(2).item();
+        var right = split.getLast().item();
+        assertThat(alternate.text()).isEqualTo(left.text());
+        assertThat(left.labels()).containsExactly("SM");
+        assertThat(alternate.labels()).containsExactly("SF");
+        assertThat(whole.text()).isEqualTo(left.text() + right.text());
+        assertThat(right.labels()).containsExactly("SF");
         assertThat(copy.groups().get(1).candidates())
                 .extracting(Candidate::sources)
                 .containsExactly(List.of("标注者甲", "标注者丙"), List.of("标注者乙"));
@@ -88,7 +86,7 @@ class AdjudicationsTest {
             assertThat(status(api.get().uri("/adjudications/01"))).isEqualTo(403);
             assertThat(status(api.get().uri("/documents/review-01"))).isEqualTo(403);
             initial = get(api, FIRST);
-            checkProposals(initial);
+            checkCandidates(initial);
             assertThat(initial.items()).isNotEmpty();
             var candidate = initial.groups().getFirst().candidates().getFirst().item();
             var revised = new Item(candidate.id(), candidate.start(), candidate.end(), candidate.text(), List.of());
@@ -136,8 +134,8 @@ class AdjudicationsTest {
             assertThat(status(api.post().uri(FIRST + "/finalize").body(decided(reset, List.of())))).isEqualTo(422);
             assertThat(get(api, FIRST)).isEqualTo(reset);
             var selected = new ArrayList<>(reset.items());
-            var third = proposal(reset.groups().getFirst(), "标注者丙");
-            selected.addAll(third);
+            var candidates = reset.groups().getFirst().candidates();
+            selected.add(candidates.getLast().item());
             var finish = decided(reset, selected);
             var sealed =
                     api.post()
@@ -225,16 +223,16 @@ class AdjudicationsTest {
     }
 
     @Test
-    void reportsAllAffectedItemsAndRejectsWholeInvalidProposalsWithoutSaving() {
+    void rejectsOutOfRangeItemsAndReportsEveryAffectedItemWithoutSaving() {
         try (var context = start()) {
             var api = client(context);
             var initial = get(api, SECOND);
-            var proposal = initial.submissions().getFirst().items();
-            var selected = new Change(initial.version(), initial.binding(), initial.range(), proposal, List.of());
+            var items = initial.submissions().getFirst().items();
+            var selected = new Change(initial.version(), initial.binding(), initial.range(), items, List.of());
             assertThat(status(api.put().uri(SECOND + "/draft").body(selected))).isEqualTo(200);
             var saved = get(api, SECOND);
-            var shortened = new Range(initial.range().start(), proposal.getFirst().end() - 1);
-            var outside = new Change(saved.version(), saved.binding(), shortened, proposal, List.of());
+            var shortened = new Range(initial.range().start(), items.getFirst().end() - 1);
+            var outside = new Change(saved.version(), saved.binding(), shortened, items, List.of());
             record Rejection(String message, List<Elements.Issue> issues) {}
             var problem =
                     api.put()
@@ -246,14 +244,14 @@ class AdjudicationsTest {
                             });
             assertThat(Objects.requireNonNull(problem).issues())
                     .extracting(Elements.Issue::itemId)
-                    .containsExactlyElementsOf(proposal.stream().map(Item::id).toList());
+                    .containsExactlyElementsOf(items.stream().map(Item::id).toList());
             assertThat(get(api, SECOND)).isEqualTo(saved);
             var partial = new Change(saved.version(), saved.binding(), shortened, List.of(), List.of());
             assertThat(status(api.put().uri(SECOND + "/draft").body(partial))).isEqualTo(200);
             var narrowed = get(api, SECOND);
             assertThat(narrowed.range()).isEqualTo(shortened);
             assertThat(narrowed.groups()).isEqualTo(initial.groups());
-            var retry = new Change(narrowed.version(), narrowed.binding(), shortened, proposal, List.of());
+            var retry = new Change(narrowed.version(), narrowed.binding(), shortened, items, List.of());
             assertThat(status(api.put().uri(SECOND + "/draft").body(retry))).isEqualTo(422);
             assertThat(get(api, SECOND)).isEqualTo(narrowed);
         }
