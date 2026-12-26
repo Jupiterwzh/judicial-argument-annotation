@@ -86,13 +86,12 @@ it('五人提交按整组分段与标签合并，相同方案中的共享条目�
   expect(sharedItems(plans.slice(0, 2))).toEqual([])
 })
 
-it('部分提交保留空方案人数，按提交顺序列出，人数不影响采纳', async () => {
+it('部分提交仅列非空方案，总人数仍包括未标注者，整组舍弃后可改判', async () => {
   const sources = ['甲', '乙', '丙', '丁', '戊']
   const group = { id: 'g', candidates: [{ item: whole, sources: ['乙', '丙', '丁'] }] }
   const plans = proposals(group, sources)
-  expect(plans.map(({ sources, items }) => [sources, items])).toEqual([
-    [['甲', '戊'], []],
-    [['乙', '丙', '丁'], [whole]],
+  expect(plans.map(({ name, sources, items }) => [name, sources, items])).toEqual([
+    ['A', ['乙', '丙', '丁'], [whole]],
   ])
   const { w } = await setup({
     ...copy,
@@ -100,18 +99,48 @@ it('部分提交保留空方案人数，按提交顺序列出，人数不影响�
     submissions: sources.map((source) => ({
       source,
       range,
-      items: [...plans.find((plan) => plan.sources.includes(source))!.items, common],
+      items: [...(plans.find((plan) => plan.sources.includes(source))?.items ?? []), common],
     })),
   })
   w.setRange(range.start, range.end)
   expect(w.items.map((item) => item.id)).toEqual(['common'])
+  expect(w.pending).toHaveLength(1)
+  expect(w.doc?.comparison?.submissions).toHaveLength(5)
+  expect(w.decisions).toEqual([])
+  w.choose('g', [])
+  expect(w.decide('g', true)).toBe(true)
+  expect(w.pending).toEqual([])
+  expect(w.decisions).toMatchObject([{ id: 'g', number: 1, text: whole.text, kept: [] }])
+  expect(w.decide('g', false)).toBe(true)
   expect(w.pending).toHaveLength(1)
   w.choose(
     'g',
     plans[0].items.map((item) => item.id),
   )
   expect(w.decide('g', true)).toBe(true)
-  expect(w.items.map((item) => item.id)).toEqual(['common'])
+  expect(w.decisions[0].kept.map((item) => item.id)).toEqual([whole.id])
+  expect(w.items.map((item) => item.id)).toEqual([whole.id, 'common'])
+})
+
+it('裁定决定随撤销重做和重新加载恢复，改动关联条目时只重开相应组', async () => {
+  const groups = [...copy.groups, { id: 'h', candidates: [{ item: common, sources: ['甲'] }] }]
+  const initial = { ...copy, groups, items: [whole], rangeConfirmed: true, confirmed: ['h', 'g'] }
+  const { w, fetch } = await setup(initial)
+  expect(w.pending).toEqual([])
+  expect(w.decisions.map((entry) => [entry.number, entry.kept.length])).toEqual([
+    [1, 1],
+    [2, 0],
+  ])
+  w.remove(whole.id)
+  expect(w.pending.map((group) => group.id)).toEqual(['g'])
+  expect(w.decisions.map((entry) => entry.number)).toEqual([2])
+  w.undo()
+  expect(w.pending).toEqual([])
+  w.redo()
+  expect(w.decisions.map((entry) => entry.id)).toEqual(['h'])
+  fetch.mockResolvedValueOnce(Response.json(initial))
+  await w.reload()
+  expect(w.decisions.map((entry) => entry.kept.length)).toEqual([1, 0])
 })
 
 it('裁定自动保存回执丢失后暂停新写入，核实原请求只确认发出时的快照', async () => {

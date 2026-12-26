@@ -1,6 +1,6 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
-import { affects, sameItem } from './adjudication'
+import { affects, envelope, sameItem } from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -52,6 +52,15 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const groups = computed(() => doc.value?.comparison?.groups ?? [])
   const pending = computed(() =>
     groups.value.filter((group) => !review.value?.confirmed.includes(group.id)),
+  )
+  const decisions = computed(() =>
+    groups.value.flatMap((group, index) => {
+      if (!review.value?.confirmed.includes(group.id)) return []
+      const span = envelope(group.candidates.map(({ item }) => item))
+      const kept = items.value.filter((item) => affects(group, item))
+      const text = points.value.slice(span.start, span.end).join('')
+      return [{ id: group.id, number: index + 1, span, text, kept }]
+    }),
   )
   const origin = computed(() => {
     const originals = doc.value?.comparison?.submissions.flatMap((entry) => entry.items) ?? []
@@ -405,6 +414,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     discarding,
     groups,
     pending,
+    decisions,
     origin,
     decide,
     choose,
