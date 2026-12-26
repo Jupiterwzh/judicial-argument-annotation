@@ -148,7 +148,7 @@ it('部分提交仅列非空方案，总人数仍包括未标注者，整组舍�
   expect(w.items.map((item) => item.id)).toEqual([whole.id, 'common'])
 })
 
-it('裁定决定随撤销重做和重新加载恢复，改动关联条目时只重开相应组', async () => {
+it('裁定决定随撤销重做和重新加载恢复，删除关联条目仅更新摘要', async () => {
   const groups = [...copy.groups, { id: 'h', candidates: [{ item: common, sources: ['甲'] }] }]
   const initial = { ...copy, groups, items: [whole], confirmed: ['h', 'g'] }
   const { w, fetch } = await setup(initial)
@@ -158,12 +158,12 @@ it('裁定决定随撤销重做和重新加载恢复，改动关联条目时只�
     [2, 0],
   ])
   w.remove(whole.id)
-  expect(w.pending.map((group) => group.id)).toEqual(['g'])
-  expect(w.decisions.map((entry) => entry.number)).toEqual([2])
+  expect(w.pending).toEqual([])
+  expect(w.decisions.map((entry) => entry.summary)).toEqual(['已舍弃', '已舍弃'])
   w.undo()
   expect(w.pending).toEqual([])
   w.redo()
-  expect(w.decisions.map((entry) => entry.id)).toEqual(['h'])
+  expect(w.decisions.map((entry) => entry.id)).toEqual(['g', 'h'])
   fetch.mockResolvedValueOnce(Response.json(initial))
   await w.reload()
   expect(w.decisions.map((entry) => entry.kept.length)).toEqual([1, 0])
@@ -365,6 +365,80 @@ it('共享条目不阻止补齐整组，取消采纳只移除该方案，撤销�
   expect(w.choice(split).reason).toBe('')
 })
 
+it('分歧期间仅可选取原件或调整范围，确认后立即解锁，撤销重做切换权限', async () => {
+  const { w } = await setup()
+  const expectReadOnly = () => {
+    expect(w.resolving).toBe(true)
+    expect(w.add(3, 4)).toBe(false)
+    expect(w.remove(common.id)).toBe(false)
+    expect(w.redraw(common.id, 4, 5)).toBe(false)
+    expect(w.split(common.id, 5)).toBe(false)
+    expect(w.setLabel(common.id, '')).toBe(false)
+  }
+  expectReadOnly()
+  expect(w.dirty).toBe(false)
+  expect(w.setRange(1, 6)).toBe(true)
+  expect(w.choose('g', ['b'])).toBe(true)
+  expectReadOnly()
+  expect(w.remove('b')).toBe(false)
+  expect(w.decide('g', true)).toBe(true)
+  expect(w.resolving).toBe(false)
+  expect(w.undo()).toBe(true)
+  expectReadOnly()
+  expect(w.redo()).toBe(true)
+  expect(w.add(3, 4)).toBe(true)
+  expect(w.setLabel(w.items[1].id, 'SF')).toBe(true)
+  expect(w.redraw(common.id, 4, 5)).toBe(true)
+  expect(w.split('b', 2)).toBe(true)
+  expect(w.remove('b')).toBe(true)
+  expect(w.resolving).toBe(false)
+  expect(w.decisions[0].summary).toBe('自定义保留 1 条')
+})
+
+it('没有分歧时直接编辑，无须逐组确认', async () => {
+  const { w } = await setup({ ...copy, groups: [] })
+  expect(w.resolving).toBe(false)
+  expect(w.add(0, 1)).toBe(true)
+  expect(w.remove(common.id)).toBe(true)
+})
+
+it('手改后改判保留快照，保存重载仍可直接确认，跨阶段撤销重做保留对应基准', async () => {
+  const { w, fetch } = await setup({ ...copy, confirmed: ['g'] })
+  expect(w.add(0, 2)).toBe(true)
+  const custom = { id: w.items[0].id, start: 0, end: 2, labels: [], text: '𠮷乙' }
+  const items = [custom, common]
+  const editingBase = { range, items, confirmed: ['g'] }
+  expect(w.decide('g', false)).toBe(true)
+  expect(w.review?.editingBase).toEqual(editingBase)
+  expect(w.setRange(0, 6)).toBe(true)
+  expect(w.remove(custom.id)).toBe(false)
+  expect(w.choice(split).reason).toContain('确认全部分歧')
+  expect(w.choose('g', ['a', 'b'])).toBe(false)
+  expect(w.undo()).toBe(true)
+  expect(w.resolving).toBe(false)
+  expect(w.review?.editingBase).toBeUndefined()
+  expect(w.redo()).toBe(true)
+  const reopened = { ...copy, version: 2, items, editingBase }
+  fetch.mockResolvedValueOnce(Response.json(reopened))
+  expect(await w.save()).toBe(true)
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({
+    confirmed: [],
+    editingBase,
+    items,
+  })
+  fetch.mockResolvedValueOnce(Response.json(reopened))
+  expect(await w.reload()).toBe(true)
+  expect(w.resolving).toBe(true)
+  expect(w.review?.editingBase).toEqual(editingBase)
+  expect(w.decide('g', true)).toBe(true)
+  expect(w.review?.editingBase).toBeUndefined()
+  expect(w.remove(custom.id)).toBe(true)
+  expect(w.decide('g', false)).toBe(true)
+  expect(w.choose('g', ['a', 'b'])).toBe(true)
+  expect(w.decide('g', true)).toBe(true)
+  expect(w.decisions[0].summary).toBe('已采纳方案 A')
+})
+
 it('范围限制作用于实际候选条目，手动重标与原件重叠时阻止采纳，取消不删除额外条目', async () => {
   const { w } = await setup()
   expect(w.setRange(1, 6)).toBe(true)
@@ -373,24 +447,31 @@ it('范围限制作用于实际候选条目，手动重标与原件重叠时阻�
   expect(w.choice([split[1]]).reason).toBe('')
   expect(w.undo()).toBe(true)
   expect(w.choice(split).reason).toBe('')
+  expect(w.choose('g', [])).toBe(true)
+  expect(w.decide('g', true)).toBe(true)
   expect(w.add(1, 2)).toBe(true)
+  expect(w.decide('g', false)).toBe(true)
   const custom = w.items[0]
   expect(w.choice(split).reason).toContain(custom.text)
   expect(w.choose('g', ['a', 'b'])).toBe(false)
   expect(w.choose('g', ['a'])).toBe(true)
   expect(w.choose('g', ['a'])).toBe(true)
   expect(w.items.map((item) => item.id)).toEqual([custom.id, common.id])
+  expect(w.decide('g', true)).toBe(true)
   expect(w.remove(custom.id)).toBe(true)
+  expect(w.decide('g', false)).toBe(true)
   expect(w.choice(split).reason).toBe('')
   expect(w.choose('g', ['a'])).toBe(true)
+  expect(w.decide('g', true)).toBe(true)
   expect(w.redraw('a', 3, 4)).toBe(true)
+  expect(w.decide('g', false)).toBe(true)
   expect(w.choose('g', ['a', 'b'])).toBe(true)
   expect(w.issues).toEqual([])
   expect(w.choose('g', ['a', 'b'])).toBe(true)
   expect(w.items.map((item) => item.text)).toEqual(['丁', common.text])
 })
 
-it('整组采纳和逐条取舍可撤销，增改关联片段后撤销该组确认，原提交不变', async () => {
+it('整组采纳和逐条取舍可撤销，增改关联片段后分歧仍已确认，原提交不变', async () => {
   const { w } = await setup()
   expect(await w.submit()).toBe(false)
   expect(w.choose('g', ['a', 'c'])).toBe(false)
@@ -405,17 +486,15 @@ it('整组采纳和逐条取舍可撤销，增改关联片段后撤销该组确�
   expect(w.pending).toHaveLength(0)
   expect(w.choose('g', [])).toBe(false)
   w.remove('b')
-  expect(w.pending).toHaveLength(1)
-  w.decide('g', true)
+  expect(w.pending).toHaveLength(0)
   expect(w.decisions[0].summary).toBe('自定义保留 1 条')
-  w.undo()
   w.undo()
   expect(w.pending).toHaveLength(0)
   expect(w.decisions[0].summary).toBe('已采纳方案 A')
   w.decide('g', false)
   w.choose('g', [])
-  w.add(0, 2)
-  expect(w.choose('g', ['c'])).toBe(false)
+  expect(w.add(0, 2)).toBe(false)
+  expect(w.choose('g', ['c'])).toBe(true)
   expect(w.doc?.comparison?.submissions).toEqual(copy.submissions)
 })
 
