@@ -369,6 +369,7 @@ it('范围限制作用于实际候选条目，手动重标与原件重叠时阻�
   const { w } = await setup()
   expect(w.setRange(1, 6)).toBe(true)
   expect(w.choice(split).reason).toContain('超出裁判理由范围')
+  expect(w.choice(split).reason).toContain(split[0].text)
   expect(w.choice([split[1]]).reason).toBe('')
   expect(w.undo()).toBe(true)
   expect(w.choice(split).reason).toBe('')
