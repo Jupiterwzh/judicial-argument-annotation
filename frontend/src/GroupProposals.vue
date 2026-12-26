@@ -3,12 +3,11 @@ import { computed } from 'vue'
 import { proposals, sharedItems, type Group, type Proposal } from './core/adjudication'
 import type { Segment } from './core'
 
-const { group, sources, locked, disabled, confirmed } = defineProps<{
+const { group, sources, locked, disabled } = defineProps<{
   group: Group
   sources: string[]
   locked: boolean
   disabled: boolean
-  confirmed: boolean
 }>()
 const emit = defineEmits<{
   adopt: [proposal: Proposal]
@@ -54,7 +53,7 @@ function hover(event: PointerEvent, plan?: Proposal) {
           plan.sources.join('、')
         }}</span>
         <button
-          v-if="!confirmed && group.candidates.length > 1 && plan.items.length"
+          v-if="group.candidates.length > 1"
           class="outline adopt"
           :aria-label="'采纳' + plan.sources.join('、')"
           :disabled="locked"
@@ -62,7 +61,6 @@ function hover(event: PointerEvent, plan?: Proposal) {
           >采纳</button
         >
       </header>
-      <div v-if="!plan.items.length" class="missing">本组未标注</div>
       <template v-for="item in plan.items" :key="item.id">
         <button
           v-if="sharedNumbers.has(item.id)"
@@ -84,13 +82,13 @@ function hover(event: PointerEvent, plan?: Proposal) {
   margin-top: 8px;
   gap: 10px;
 }
-.proposal,
-.shared {
+.proposal {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border-top: 1px solid var(--line);
-  padding-top: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
 }
 .shared {
   margin-top: 8px;
@@ -128,13 +126,10 @@ header {
   min-height: 28px;
   padding: 0 10px;
 }
-.reference,
-.missing {
+.reference {
   padding: 2px 6px;
   min-height: 24px;
   align-self: flex-start;
-}
-.reference {
   color: var(--teal);
 }
 @container (max-width:440px) {
