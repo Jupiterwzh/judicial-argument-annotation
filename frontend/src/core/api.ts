@@ -92,9 +92,11 @@ export async function request<T>(
 export function createApi(adjudicating = false) {
   const base = adjudicating ? '/api/adjudications' : '/api/documents'
   async function copy(...args: Parameters<typeof request>) {
-    return adjudicating
-      ? asWorkbenchCopy(await request<ReviewCopy>(...args))
-      : request<DocumentCopy>(...args)
+    if (!adjudicating) return request<DocumentCopy>(...args)
+    const result = await request<ReviewCopy>(...args)
+    if (!Number.isInteger(result.range?.start) || !Number.isInteger(result.range?.end))
+      throw new ApiError('裁定服务版本不匹配，请更新后端后重新加载。', 409, [])
+    return asWorkbenchCopy(result)
   }
   // 响应丢失时，同一版本的同一写入必须沿用原请求标识。
   const pending = new Map<string, string>()
@@ -108,7 +110,7 @@ export function createApi(adjudicating = false) {
       draft: Draft,
     ) {
       const { version, binding } = doc
-      const content = draft.review ? { items: draft.items, ...draft.review } : draft
+      const content = { range: draft.range, items: draft.items, ...draft.review }
       const payload =
         action === 'withdraw' || action === 'reset'
           ? { version, binding }

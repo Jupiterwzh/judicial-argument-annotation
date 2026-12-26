@@ -1,8 +1,7 @@
-import { inside, overlaps } from './annotations'
+import { overlaps } from './annotations'
 import type { DocumentCopy, Segment, Span } from './api'
 
 export interface Review {
-  ranges: Span[]
   rangeConfirmed: boolean
   confirmed: string[]
 }
@@ -13,6 +12,7 @@ export interface Group {
 }
 
 export interface Comparison {
+  legacyCoverage?: boolean
   submissions: { source: string; range: Span; items: Segment[] }[]
   groups: Group[]
 }
@@ -59,7 +59,7 @@ export function sharedItems(plans: Proposal[]) {
     .sort((a, b) => a.item.start - b.item.start)
 }
 
-export type ReviewCopy = Omit<DocumentCopy, 'range' | 'canWithdraw' | 'review' | 'comparison'> &
+export type ReviewCopy = Omit<DocumentCopy, 'canWithdraw' | 'review' | 'comparison'> &
   Comparison &
   Review
 
@@ -68,20 +68,6 @@ export function envelope(spans: Span[]) {
     start: Math.min(...spans.map((span) => span.start)),
     end: Math.max(...spans.map((span) => span.end)),
   }
-}
-
-export function mergeRanges(spans: Span[]) {
-  const result: Span[] = []
-  for (const span of [...spans].sort((a, b) => a.start - b.start)) {
-    const last = result.at(-1)
-    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end)
-    else result.push({ ...span })
-  }
-  return result
-}
-
-export function covers(ranges: Span[], span: Span) {
-  return ranges.some((range) => inside(span, range))
 }
 
 export function sameItem(a: Segment, b: Segment) {
@@ -95,12 +81,11 @@ export function affects(group: Group, item: Segment) {
 }
 
 export function asWorkbenchCopy(copy: ReviewCopy): DocumentCopy {
-  const { submissions, groups, ranges, rangeConfirmed, confirmed, ...common } = copy
+  const { submissions, groups, legacyCoverage, rangeConfirmed, confirmed, ...common } = copy
   return {
     ...common,
     canWithdraw: false,
-    range: envelope(ranges),
-    review: { ranges, rangeConfirmed, confirmed },
-    comparison: { submissions, groups },
+    review: { rangeConfirmed, confirmed },
+    comparison: { submissions, groups, legacyCoverage },
   }
 }

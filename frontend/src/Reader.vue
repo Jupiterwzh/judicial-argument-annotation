@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
-import { covers, envelope, mergeRanges, type Proposal } from './core/adjudication'
+import { envelope, type Proposal } from './core/adjudication'
 import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -15,6 +15,7 @@ const { w, locked, tool } = defineProps<{
 }>()
 const emit = defineEmits<{
   select: [id: string | null]
+  locate: [id: string]
   added: [id: string]
   dragging: [value: boolean]
   adjust: [value: boolean]
@@ -26,18 +27,15 @@ const labelStyles = useLabelStyles(w)
 const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
-const intervals = ref<Span[]>([])
-const current = ref(0)
-const adding = ref(false)
 const focus = ref<Span>()
 const pinned = ref<Proposal>()
 const hovering = ref<Proposal>()
 const proposal = computed(() => hovering.value ?? pinned.value)
 const size = ref(19)
 const editing = computed(() => !locked && !preview.value && w.review?.rangeConfirmed !== false)
-const origin = computed(() => (full.value || w.review ? 0 : w.range.start))
+const origin = computed(() => (full.value ? 0 : w.range.start))
 function invalidItem(span: Span, id?: string) {
-  return !covers(w.ranges, span) || w.items.some((item) => item.id !== id && overlaps(item, span))
+  return !inside(span, w.range) || w.items.some((item) => item.id !== id && overlaps(item, span))
 }
 const splitting = computed(() => editing.value && tool === 'split')
 const cut = ref<ReturnType<typeof splitPoint>>()
@@ -48,7 +46,7 @@ function excludesItem(span: Span) {
   return !w.review && w.items.some((item) => !inside(item, span))
 }
 const edgeTarget = computed<EdgeTarget | undefined>(() => {
-  if (locked || adding.value) return
+  if (locked) return
   if (preview.value)
     return {
       kind: 'range',
@@ -56,7 +54,7 @@ const edgeTarget = computed<EdgeTarget | undefined>(() => {
       origin: 0,
       invalid: excludesItem,
       commit: (span) => {
-        if (w.review || w.checkRange(span)) preview.value = span
+        if (w.checkRange(span)) preview.value = span
       },
     }
   if (!editing.value || splitting.value) return
@@ -75,13 +73,8 @@ const { drag, target, handles, highlights, invalid, begin, move, release, cancel
 watch(size, paint, { flush: 'post' })
 const chars = computed(() => Array.from(w.doc!.text))
 const range = computed(() => (preview.value ? (target.value ?? preview.value) : w.range))
-const coverage = computed(() => {
-  if (!preview.value) return w.ranges
-  return mergeRanges(
-    intervals.value.map((span, index) => (index === current.value ? range.value : span)),
-  )
-})
-const count = computed(() => coverage.value.reduce((sum, span) => sum + span.end - span.start, 0))
+const count = computed(() => range.value.end - range.value.start)
+const outside = computed(() => (w.review ? w.items.filter((item) => !inside(item, w.range)) : []))
 type Run = {
   start: number
   active: boolean
@@ -96,7 +89,7 @@ const disputes = computed(() =>
 )
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
-  const boundaries = coverage.value.flatMap((span) => [span.start, span.end])
+  const boundaries = [range.value.start, range.value.end]
   const plan = proposal.value
   const highlighted = plan ? (plan.items.length ? undefined : plan.span) : focus.value
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
@@ -117,7 +110,7 @@ const sections = computed(() => {
       const match = plan?.items.find((entry) => inside(span, entry))
       runs.push({
         start: left,
-        active: covers(coverage.value, span),
+        active: inside(span, range.value),
         focused: highlighted && inside(span, highlighted),
         proposed: match?.labels.at(-1),
         first: match?.start === left,
@@ -133,6 +126,7 @@ const sections = computed(() => {
   }
   let pos = origin.value
   for (const item of w.items) {
+    if (!full.value && !inside(item, w.range)) continue
     const moving = !preview.value && drag.value?.edge === 'start' && item.id === w.selectedId
     const left =
       moving && target.value && target.value.start >= pos ? target.value.start : item.start
@@ -140,7 +134,7 @@ const sections = computed(() => {
     add(left, item.end, item)
     pos = item.end
   }
-  add(pos, full.value || w.review ? chars.value.length : w.range.end)
+  add(pos, full.value ? chars.value.length : w.range.end)
   return parts
 })
 
@@ -160,29 +154,11 @@ function adjust(enabled: boolean) {
   if (enabled && !preview.value) fullBeforeAdjust = full.value
   focus.value = undefined
   previewPlan(undefined, true)
-  adding.value = false
-  intervals.value = [...w.ranges]
-  current.value = 0
-  preview.value = enabled ? intervals.value[0] : undefined
+  preview.value = enabled ? { ...w.range } : undefined
   emit('adjust', enabled)
   show(enabled || fullBeforeAdjust).then(() => {
     if (enabled) jump('start')
   })
-}
-
-function switchRange(index: number) {
-  intervals.value[current.value] = preview.value!
-  current.value = index
-  preview.value = intervals.value[index]
-  adding.value = false
-  nextTick(() => jump('start'))
-}
-
-function removeRange() {
-  intervals.value.splice(current.value, 1)
-  current.value = Math.min(current.value, intervals.value.length - 1)
-  preview.value = intervals.value[current.value]
-  nextTick(() => jump('start'))
 }
 
 function jump(edge: 'start' | 'end') {
@@ -190,10 +166,6 @@ function jump(edge: 'start' | 'end') {
 }
 
 function apply() {
-  if (w.review) {
-    if (w.confirmRange(coverage.value)) adjust(false)
-    return
-  }
   const { start, end } = preview.value!
   if (w.setRange(start, end)) adjust(false)
 }
@@ -202,7 +174,7 @@ function locate() {
   if (preview.value) adjust(false)
   focus.value = undefined
   const item = w.items.find((entry) => entry.id === w.selectedId)
-  if (item && !covers(w.ranges, item)) show(true)
+  if (item && !inside(item, w.range)) show(true)
   nextTick(() => source.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
 }
 
@@ -210,7 +182,7 @@ function compare(span?: Span) {
   previewPlan(undefined, true)
   focus.value = span
   if (!span) return
-  if (!covers(w.ranges, span)) show(true)
+  if (!inside(span, w.range)) show(true)
   nextTick(() => source.value?.querySelector('.focused')?.scrollIntoView({ block: 'center' }))
 }
 
@@ -218,7 +190,7 @@ function previewPlan(plan?: Proposal, pin = false) {
   if (pin) pinned.value = plan
   hovering.value = pin ? undefined : plan
   if (!plan) return
-  if (!covers(w.ranges, plan.span)) show(true)
+  if (!inside(plan.span, w.range)) show(true)
   nextTick(() =>
     source.value?.querySelector('[data-preview],.focused')?.scrollIntoView({ block: 'nearest' }),
   )
@@ -303,12 +275,7 @@ let ignoreClick = false
 function start(event: PointerEvent) {
   clearRangeHint()
   ignoreClick = false
-  if (
-    event.button === 0 &&
-    event.isPrimary &&
-    (editing.value || adding.value) &&
-    !splitting.value
-  ) {
+  if (event.button === 0 && event.isPrimary && editing.value && !splitting.value) {
     drawing.value = event.pointerId
     invalidSelection.value = false
   }
@@ -329,19 +296,12 @@ function finish(event: PointerEvent) {
   if (drawing.value !== event.pointerId) return
   drawing.value = undefined
   const span = selection()
-  if (adding.value && span && !locked) {
-    window.getSelection()?.removeAllRanges()
-    intervals.value.push(span)
-    switchRange(intervals.value.length - 1)
-    ignoreClick = true
-    return
-  }
   if (!span || !editing.value || splitting.value) return
   window.getSelection()?.removeAllRanges()
   ignoreClick = true
   if (w.add(span.start, span.end))
     emit('added', w.items.find((item) => item.start === span.start)!.id)
-  else if (full.value && !covers(w.ranges, span)) hintRange()
+  else if (full.value && !inside(span, w.range)) hintRange()
 }
 
 function abort(event: Event) {
@@ -425,33 +385,29 @@ onUnmounted(() => events.abort())
         ><ScanLine />调整裁判理由范围</button
       >
     </header>
+    <div v-if="w.submitted && w.doc?.comparison?.legacyCoverage" class="notice"
+      >此终版原按多个区间定稿，现按首尾连续显示，原范围已保留。</div
+    >
     <div v-if="w.review && !w.review.rangeConfirmed && !preview" class="notice row">
-      <span>各份提交的范围并集共 {{ w.ranges.length }} 段，{{ count }} 字。请先核对裁判理由。</span>
-      <button class="primary push" :disabled="locked" @click="w.confirmRange(w.ranges)"
+      <span v-if="w.doc?.comparison?.legacyCoverage"
+        >裁判理由已扩展成连续范围，请核对后重新确认。</span
+      >
+      <span v-else>请核对裁判理由。默认从各份提交的最早起点到最晚终点，共 {{ count }} 字。</span>
+      <button
+        class="primary push"
+        :disabled="locked"
+        @click="w.setRange(w.range.start, w.range.end)"
         >确认范围</button
       >
     </div>
+    <div v-if="!preview && outside.length" class="notice row overflow-note">
+      <span>{{ outside.length }} 条标注超出裁判理由范围，请在定稿前处理。</span>
+      <button class="outline push" :disabled="!!drag" @click="emit('locate', outside[0].id)"
+        >定位越界片段</button
+      >
+    </div>
     <div v-if="preview" class="notice">
-      <span v-if="adding">在全文中划选要补充的区间，重叠或相邻的区间将自动合并。</span>
-      <span v-else>拖动两端竖线调整裁判理由范围，已选 {{ count }} 字</span>
-      <div v-if="w.review" class="row">
-        <select
-          aria-label="当前区间"
-          :value="current"
-          :disabled="!!drag"
-          @change="switchRange(Number(($event.target as HTMLSelectElement).value))"
-        >
-          <option v-for="(_, index) in intervals" :key="index" :value="index"
-            >区间 {{ index + 1 }} / {{ intervals.length }}</option
-          >
-        </select>
-        <button class="outline" :disabled="!!drag" @click="adding = !adding">{{
-          adding ? '取消新增' : '新增区间'
-        }}</button>
-        <button :disabled="!!drag || intervals.length < 2 || adding" @click="removeRange"
-          >删除区间</button
-        >
-      </div>
+      <span>拖动两端竖线调整裁判理由范围，已选 {{ count }} 字</span>
       <div class="row">
         <button class="outline" :disabled="!!drag" @click="jump('start')"
           ><ArrowUpToLine />定位起点</button
@@ -459,16 +415,9 @@ onUnmounted(() => events.abort())
         <button class="outline" :disabled="!!drag" @click="jump('end')"
           ><ArrowDownToLine />定位终点</button
         >
-        <button
-          class="outline"
-          :disabled="!!drag"
-          @click="w.review ? adjust(true) : (preview = { ...w.range })"
-          >还原</button
-        >
+        <button class="outline" :disabled="!!drag" @click="preview = { ...w.range }">还原</button>
         <button class="push" :disabled="!!drag" @click="adjust(false)">取消</button>
-        <button class="primary" :disabled="!!drag || locked || adding" @click="apply">{{
-          w.review ? '确认范围' : '应用范围'
-        }}</button>
+        <button class="primary" :disabled="!!drag || locked" @click="apply">应用范围</button>
       </div>
     </div>
     <div
@@ -488,11 +437,10 @@ onUnmounted(() => events.abort())
             :style="{ fontSize: size + 'px' }"
             :class="{
               full,
-              adjusting: preview && !adding,
-              condensed: w.review && !full,
+              adjusting: preview,
               splitting,
               splittable: cut,
-              rejected: drawing !== undefined && invalidSelection && !adding,
+              rejected: drawing !== undefined && invalidSelection,
             }"
             @pointerleave="cut = undefined"
             @pointerdown="start"
@@ -580,9 +528,6 @@ onUnmounted(() => events.abort())
 </template>
 
 <style scoped>
-#source.condensed .outside {
-  display: none;
-}
 #source [data-group] {
   cursor: pointer;
   background: #fff4dc;
@@ -622,14 +567,12 @@ onUnmounted(() => events.abort())
   border-radius: 4px;
   vertical-align: 0.2em;
 }
-.notice select {
-  min-height: 30px;
-  border: 1px solid var(--line);
-  color: var(--ink);
-  border-radius: 5px;
-}
 .reader {
   position: relative;
+}
+.overflow-note {
+  color: #96580b;
+  background: #fff3d9;
 }
 .range-direction {
   position: absolute;
