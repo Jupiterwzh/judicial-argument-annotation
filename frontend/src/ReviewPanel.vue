@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Check, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
+import { Check, ChevronDown, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { Segment, Span, Workbench } from './core'
 import { affects, sameItem, type Group, type Proposal } from './core/adjudication'
 import { inside } from './core/annotations'
@@ -13,10 +13,10 @@ const emit = defineEmits<{
   locate: [id: string]
   preview: [proposal?: Proposal, pin?: boolean]
 }>()
-const tab = ref<'groups' | 'results' | 'sources'>(
-  w.submitted || (w.groups.length && !w.pending.length) ? 'results' : 'groups',
-)
+const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
+const expanded = ref(new Set<string>())
+const decisions = computed(() => new Map(w.decisions.map((d) => [d.id, d])))
 const label = ref('')
 const styles = useLabelStyles(w)
 const labels = computed(() => new Map(w.labels.map((entry) => [entry.code, entry.name])))
@@ -39,11 +39,10 @@ function matches(item: Segment) {
 }
 
 const groups = computed(() =>
-  w.pending
-    .filter((group) => group.candidates.some(({ item }) => matches(item)))
-    .map((group) => {
+  w.groups
+    .map((group, index) => {
       const { candidates } = group
-      const index = w.groups.findIndex((entry) => entry.id === group.id)
+      const decision = decisions.value.get(group.id)
       const selected = candidates
         .filter(({ item }) => w.items.some((other) => sameItem(item, other)))
         .map(({ item }) => item.id)
@@ -63,8 +62,9 @@ const groups = computed(() =>
               ? '范围和标签不同'
               : '范围不同'
             : '标签不同'
-      return { group, index, selected, modified, difference }
-    }),
+      return { group, index, decision, selected, modified, difference }
+    })
+    .filter(({ group }) => group.candidates.some(({ item }) => matches(item))),
 )
 
 function switchTab(value: typeof tab.value) {
@@ -76,7 +76,11 @@ function switchTab(value: typeof tab.value) {
 function pending() {
   switchTab('groups')
   label.value = ''
-  nextTick(() => list.value?.scrollTo(0, 0))
+  nextTick(() =>
+    list.value
+      ?.querySelector<HTMLElement>('article:not(.confirmed)')
+      ?.scrollIntoView({ block: 'nearest' }),
+  )
 }
 
 function locateGroup(id: string) {
@@ -89,17 +93,31 @@ function locateGroup(id: string) {
 
 watch(label, () => emit('compare'))
 watch(
-  () => w.pending.map((group) => group.id),
-  (remaining, previous) => {
-    if (tab.value !== 'groups' || remaining.join() === previous.join()) return
+  () => w.review?.confirmed ?? [],
+  (confirmed, previous) => {
+    const changed = [...new Set([...confirmed, ...previous])].filter(
+      (id) => confirmed.includes(id) !== previous.includes(id),
+    )
+    if (!changed.length) return
+    for (const id of changed) expanded.value.delete(id)
     emit('compare')
-    if (!remaining.length && w.groups.length) switchTab('results')
-    else if (!groups.value.length) label.value = ''
   },
 )
 
-function reopen(id: string) {
-  if (w.decide(id, false)) locateGroup(id)
+function inspect(id: string) {
+  if (expanded.value.has(id)) expanded.value.delete(id)
+  else expanded.value.add(id)
+  emit('compare')
+}
+
+function decide(id: string, confirm: boolean) {
+  if (!w.decide(id, confirm)) return
+  nextTick(() => {
+    const article = list.value?.querySelector<HTMLElement>(`[data-group="${CSS.escape(id)}"]`)
+    const control = article?.querySelector<HTMLElement>(confirm ? '.summary' : '.excerpt')
+    control?.focus({ preventScroll: true })
+    control?.scrollIntoView({ block: 'nearest' })
+  })
 }
 
 defineExpose({ results: () => switchTab('results'), pending, locateGroup })
@@ -157,31 +175,6 @@ function discard(event: MouseEvent, group: Group) {
         ><FileSearch />原始提交</button
       >
     </header>
-    <div v-if="tab === 'results' && w.decisions.length" class="decisions" aria-label="已确认的决定">
-      <div class="row ready"
-        ><CircleCheck />已确认的决定 {{ w.decisions.length }} / {{ w.groups.length }}</div
-      >
-      <div
-        v-for="{ id, number, span, text, kept } in w.decisions"
-        :key="id"
-        class="row decision"
-        :data-decision="id"
-      >
-        <button
-          class="summary"
-          :disabled="disabled"
-          :title="text"
-          @click="kept.length ? emit('locate', kept[0].id) : emit('compare', span)"
-        >
-          <strong>第 {{ number }} 组</strong>
-          <span :class="kept.length ? 'ready' : 'count'">{{
-            kept.length ? '保留 ' + kept.length + ' 条' : '整组舍弃'
-          }}</span>
-          <span class="quote">{{ text }}</span>
-        </button>
-        <button v-if="!w.submitted" :disabled="locked" @click="reopen(id)">改判</button>
-      </div>
-    </div>
     <div v-show="tab === 'results'" class="results"><slot /></div>
     <template v-if="tab !== 'results'">
       <div class="row filters">
@@ -230,20 +223,32 @@ function discard(event: MouseEvent, group: Group) {
       </div>
       <div v-else ref="list" class="entries comparisons">
         <div class="empty" v-if="!groups.length">
-          <strong>{{
-            label ? '没有匹配的分歧' : w.groups.length ? '所有分歧均已确认' : '各份提交的标注一致'
-          }}</strong>
+          <strong>{{ label ? '没有匹配的分歧' : '各份提交的标注一致' }}</strong>
           <button class="outline" v-if="label" @click="label = ''">清除筛选</button>
           <button class="outline" v-else :disabled="disabled" @click="switchTab('results')"
             >查看裁定结果</button
           >
         </div>
         <article
-          v-for="{ group, index, selected, modified, difference } in groups"
+          v-for="{ group, index, decision, selected, modified, difference } in groups"
           :key="group.id"
           :data-group="group.id"
+          :class="{ confirmed: decision, open: expanded.has(group.id) }"
         >
-          <header class="row">
+          <header v-if="decision">
+            <button
+              class="summary"
+              :aria-expanded="expanded.has(group.id)"
+              :disabled="disabled"
+              @click="inspect(group.id)"
+            >
+              <CircleCheck /><strong>第 {{ index + 1 }} 组</strong>
+              <span class="quote" :title="decision.text">{{ decision.text }}</span>
+              <span class="push">{{ decision.summary }}</span>
+              <ChevronDown />
+            </button>
+          </header>
+          <header v-else class="row">
             <strong>第 {{ index + 1 }} 组</strong>
             <span>{{ difference }}</span>
             <span v-if="group.candidates.length === 1"
@@ -251,66 +256,118 @@ function discard(event: MouseEvent, group: Group) {
             >
             <span class="pending push">待处理</span>
           </header>
-          <GroupProposals
-            :group="group"
-            :sources="sources"
-            :locked="locked"
-            :disabled="disabled"
-            @adopt="adopt(group, $event)"
-            @preview="(plan, pin) => emit('preview', plan, pin)"
-            @locate="emit('compare', $event)"
-            v-slot="{ item }"
-          >
-            <div class="choice" :class="{ kept: selected.includes(item.id) }">
-              <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
-                <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
-                <span v-if="!inside(item, w.range)" class="pending">超出裁判理由范围</span>
+          <template v-if="!decision || expanded.has(group.id)">
+            <div v-if="decision" class="row original-title"
+              ><strong>原始方案</strong>{{ difference }}
+              <span v-if="group.candidates.length === 1"
+                >{{ group.candidates[0].sources.length }} / {{ submissions.length }} 份</span
+              ></div
+            >
+            <GroupProposals
+              :confirmed="!!decision"
+              :group="group"
+              :sources="sources"
+              :locked="locked"
+              :disabled="disabled"
+              @adopt="adopt(group, $event)"
+              @preview="(plan, pin) => emit('preview', plan, pin)"
+              @locate="emit('compare', $event)"
+              v-slot="{ item }"
+            >
+              <div class="choice" :class="{ kept: selected.includes(item.id) }">
+                <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
+                  <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
+                  <span v-if="!inside(item, w.range)" class="pending">超出裁判理由范围</span>
+                  {{ item.text }}
+                </button>
+                <span v-if="decision" class="verdict">{{
+                  selected.includes(item.id) ? '已保留' : '未保留'
+                }}</span>
+                <button
+                  v-else
+                  :aria-pressed="selected.includes(item.id)"
+                  :disabled="locked"
+                  @click="toggle(group.id, item, selected)"
+                >
+                  <Check v-if="selected.includes(item.id)" />{{
+                    selected.includes(item.id) ? '移除' : '保留'
+                  }}
+                </button>
+              </div>
+            </GroupProposals>
+            <div v-if="decision" class="verdict-detail">
+              <div class="row">
+                <strong>当前裁定</strong>
+                <span>{{ decision.summary }}</span>
+                <button
+                  v-if="!w.submitted"
+                  class="outline push"
+                  :disabled="locked"
+                  @click="decide(group.id, false)"
+                  >改判</button
+                >
+              </div>
+              <button
+                v-for="item in decision.kept"
+                :key="item.id"
+                class="excerpt"
+                :disabled="disabled"
+                @click="emit('compare', item)"
+              >
+                <span class="tag" :style="styles.get(item.label)">{{
+                  item.label ? tag(item) : '待补全'
+                }}</span>
                 {{ item.text }}
               </button>
               <button
-                :aria-pressed="selected.includes(item.id)"
-                :disabled="locked"
-                @click="toggle(group.id, item, selected)"
+                v-if="!decision.kept.length"
+                class="excerpt"
+                :disabled="disabled"
+                @click="emit('compare', decision.span)"
+                >{{ decision.text }}</button
               >
-                <Check v-if="selected.includes(item.id)" />{{
-                  selected.includes(item.id) ? '移除' : '保留'
-                }}
-              </button>
             </div>
-          </GroupProposals>
-          <button
-            v-for="item in modified"
-            :key="item.id"
-            class="excerpt"
-            :disabled="disabled"
-            @click="emit('locate', item.id)"
-            >裁定增改 · {{ item.label }} {{ item.text }}</button
-          >
-          <footer class="row">
-            <span>{{
-              selected.length + modified.length
-                ? '保留 ' + (selected.length + modified.length) + ' 条'
-                : w.discarding.includes(group.id)
-                  ? '拟舍弃，待确认'
-                  : '请选择方案'
-            }}</span>
-            <button
-              class="push"
-              :disabled="locked || w.discarding.includes(group.id)"
-              @click="discard($event, group)"
-              >{{
-                modified.length ? '舍弃原标注' : group.candidates.length === 1 ? '舍弃' : '舍弃本组'
-              }}</button
-            >
-            <button
-              class="primary"
-              :disabled="
-                locked || (!selected.length && !modified.length && !w.discarding.includes(group.id))
-              "
-              @click="w.decide(group.id, true)"
-              >确认本组</button
-            >
-          </footer>
+            <template v-else>
+              <button
+                v-for="item in modified"
+                :key="item.id"
+                class="excerpt"
+                :disabled="disabled"
+                @click="emit('locate', item.id)"
+                >裁定增改 · {{ item.label }} {{ item.text }}</button
+              >
+              <footer class="row">
+                <span>{{
+                  selected.length + modified.length
+                    ? '保留 ' + (selected.length + modified.length) + ' 条'
+                    : w.discarding.includes(group.id)
+                      ? '拟舍弃，待确认'
+                      : '请选择方案'
+                }}</span>
+                <button
+                  class="push"
+                  :disabled="locked || w.discarding.includes(group.id)"
+                  @click="discard($event, group)"
+                  >{{
+                    modified.length
+                      ? '舍弃原标注'
+                      : group.candidates.length === 1
+                        ? '舍弃'
+                        : '舍弃本组'
+                  }}</button
+                >
+                <button
+                  class="primary"
+                  :disabled="
+                    locked ||
+                    (!selected.length && !modified.length && !w.discarding.includes(group.id))
+                  "
+                  @click="decide(group.id, true)"
+                  >确认本组</button
+                >
+              </footer>
+            </template>
+          </template>
         </article>
       </div>
     </template>
@@ -323,36 +380,53 @@ function discard(event: MouseEvent, group: Group) {
   min-height: 0;
   --inset: clamp(8px, 3cqi, 18px);
 }
-.decisions {
-  max-height: min(30%, 180px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 6px var(--inset);
-  font-size: 13px;
-  background: #f7f9fb;
-  border-bottom: 1px solid var(--line);
+.comparisons {
+  overflow-anchor: none;
 }
-.decisions > .ready {
-  font-weight: 600;
-  padding: 4px;
+.comparisons article.confirmed {
+  padding: 0;
+  background: #f7fbfa;
 }
-.decision {
-  gap: 4px;
+.comparisons article.confirmed.open {
+  padding: 0 12px 12px;
+  background: white;
 }
 .summary {
-  flex: 1;
-  gap: 9px;
-  min-width: 0;
-  padding: 0 4px;
+  width: 100%;
+  padding: 10px 12px;
   justify-content: flex-start;
+  gap: 8px;
+  color: var(--teal);
+  text-align: left;
+}
+.open .summary {
+  padding-inline: 0;
+}
+.summary[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
 }
 .quote {
+  font-weight: 400;
   color: var(--gray);
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.decision > button:last-child:not(.summary) {
+.original-title {
+  margin-top: 6px;
+}
+.verdict-detail {
+  padding: 8px;
+  margin-top: 10px;
+  border-radius: 6px;
   color: var(--teal);
+  background: var(--soft);
+}
+.verdict-detail .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.verdict-detail .excerpt {
+  margin-top: 4px;
 }
 .results {
   flex: 1;

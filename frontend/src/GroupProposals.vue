@@ -3,11 +3,12 @@ import { computed } from 'vue'
 import { proposals, sharedItems, type Group, type Proposal } from './core/adjudication'
 import type { Segment } from './core'
 
-const { group, sources, locked, disabled } = defineProps<{
+const { group, sources, locked, disabled, confirmed } = defineProps<{
   group: Group
   sources: string[]
   locked: boolean
   disabled: boolean
+  confirmed: boolean
 }>()
 const emit = defineEmits<{
   adopt: [proposal: Proposal]
@@ -53,7 +54,7 @@ function hover(event: PointerEvent, plan?: Proposal) {
           plan.sources.join('、')
         }}</span>
         <button
-          v-if="group.candidates.length > 1"
+          v-if="!confirmed && group.candidates.length > 1"
           class="outline adopt"
           :aria-label="'采纳' + plan.sources.join('、')"
           :disabled="locked"
