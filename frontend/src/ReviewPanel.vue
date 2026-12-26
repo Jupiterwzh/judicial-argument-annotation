@@ -11,11 +11,12 @@ const { w, locked, disabled } = defineProps<{ w: Workbench; locked: boolean; dis
 const emit = defineEmits<{
   compare: [span?: Span]
   locate: [id: string]
-  preview: [item?: Segment, pin?: boolean]
+  preview: [items?: Segment[], pin?: boolean]
 }>()
 const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
 const expanded = ref(new Set<string>())
+const highlighted = ref<string[]>([])
 const resetting = ref<string>()
 const conflict = computed(() => w.groups.find((group) => group.id === resetting.value))
 const affected = computed(() =>
@@ -29,6 +30,7 @@ const submissions = computed(() => w.doc!.comparison!.submissions)
 const rows = computed(() => originalRows(submissions.value))
 
 function switchTab(value: typeof tab.value) {
+  highlighted.value = []
   tab.value = value
   emit('compare')
   if (value !== 'results') w.select(null)
@@ -57,6 +59,7 @@ watch(
       (id) => confirmed.includes(id) !== previous.includes(id),
     )
     if (!changed.length) return
+    highlighted.value = []
     for (const id of changed) expanded.value.delete(id)
     emit('compare')
   },
@@ -88,8 +91,16 @@ function decide(id: string, decision: GroupDecision) {
 
 defineExpose({ results: () => switchTab('results'), pending, locateGroup })
 
-function hover(event: PointerEvent, item?: Segment) {
-  if (!disabled && event.pointerType === 'mouse') emit('preview', item)
+function hover(event: PointerEvent, target?: Segment | GroupView['sources'][number]) {
+  if (disabled || event.pointerType !== 'mouse') return
+  if (target && 'entries' in target) {
+    const items = target.entries.map(({ item }) => item)
+    highlighted.value = items.map(({ id }) => id)
+    emit('preview', items)
+  } else {
+    highlighted.value = []
+    emit('preview', target && [target])
+  }
 }
 
 function toggle(id: string, item: Segment) {
@@ -197,16 +208,41 @@ function tag(item: Segment) {
             <div v-if="group.confirmed" class="row original-title">
               <strong>原始条目</strong>{{ group.difference }}
             </div>
+            <div class="source-controls row" role="group" aria-label="本组来源">
+              <ToolButton
+                v-for="source in group.sources"
+                :key="source.name"
+                prefer-above
+                :aria-pressed="source.partial ? 'mixed' : source.selected"
+                :hint="
+                  source.selected
+                    ? '移除该标注者在本组的全部条目，包括多人标注的条目'
+                    : '补齐该标注者在本组的全部条目'
+                "
+                :disabled="locked || group.confirmed"
+                :disabled-reason="group.confirmed ? '本组已确认，仅可预览' : source.reason"
+                :aria-description="group.confirmed ? undefined : source.reason"
+                :explain-on-click="!!source.reason"
+                @pointerenter="hover($event, source)"
+                @pointerleave="hover($event)"
+                @click="w.choose(group.id, { source: source.name })"
+                >{{ source.name }}</ToolButton
+              >
+            </div>
             <div
               v-for="{ item, sources, selected, outside, reason } in group.candidates"
               :key="item.id"
               class="choice"
-              :class="{ kept: selected, unavailable: !group.confirmed && reason }"
+              :class="{
+                kept: selected,
+                unavailable: !group.confirmed && reason,
+                highlighted: highlighted.includes(item.id),
+              }"
               @pointerenter="hover($event, item)"
               @pointerleave="hover($event)"
-              @click.self="!disabled && emit('preview', item, true)"
+              @click.self="!disabled && emit('preview', [item], true)"
             >
-              <button class="excerpt" :disabled="disabled" @click="emit('preview', item, true)">
+              <button class="excerpt" :disabled="disabled" @click="emit('preview', [item], true)">
                 <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
                 <span v-if="outside" class="pending">超出裁判理由范围</span>
                 {{ item.text }}
@@ -421,6 +457,39 @@ header strong {
   color: var(--ink);
   font-size: 15px;
 }
+.source-controls {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.source-controls button {
+  min-height: 28px;
+  max-width: 100%;
+  padding: 2px 11px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.source-controls [aria-pressed='mixed'] {
+  border-color: var(--teal);
+  border-style: dashed;
+  background: var(--soft);
+  color: var(--teal);
+}
+.source-controls [aria-pressed='true'] {
+  background: var(--teal);
+  color: white;
+  border-color: var(--teal);
+}
+.source-controls button:hover {
+  border-color: var(--teal);
+}
+.confirmed .source-controls button {
+  opacity: 1;
+  cursor: default;
+}
 .choice {
   display: flex;
   align-items: center;
@@ -456,6 +525,10 @@ header strong {
 }
 .choice.unavailable {
   background: #f7f9fb;
+}
+.choice.highlighted {
+  border-color: var(--teal);
+  box-shadow: inset 3px 0 var(--teal);
 }
 .choice.unavailable .excerpt,
 .choice .verdict {
