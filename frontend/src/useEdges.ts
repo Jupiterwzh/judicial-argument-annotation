@@ -32,7 +32,7 @@ export function splitPoint(source: HTMLElement, item: Item, x: number, y: number
   const range = document.createRange()
   const left = Array.from(node.data.slice(0, offset)).at(-1)
   const right = node.data.codePointAt(offset)
-  // 组号两侧仍是命题内部的合法切点。软换行时取更靠近指针的一行。
+  // 软换行时取更靠近指针的一行。
   range.setStart(node, offset - (left?.length ?? 0))
   range.setEnd(node, offset)
   const previous = range.getBoundingClientRect()

@@ -398,7 +398,6 @@ onUnmounted(() => {
         ref="reader"
         :w="w"
         :tool="tool"
-        :editing-results="panel?.tab === 'results' && w.canEditItems"
         @dragging="dragging = $event"
         @toast="showToast"
         @adjust="adjust"

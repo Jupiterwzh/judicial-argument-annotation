@@ -8,10 +8,9 @@ import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
 
-const { w, tool, editingResults } = defineProps<{
+const { w, tool } = defineProps<{
   w: Workbench
   tool: 'split' | 'select'
-  editingResults: boolean
 }>()
 const emit = defineEmits<{
   select: [id: string | null]
@@ -109,11 +108,11 @@ type Run = {
 }
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[]; emphasized?: boolean })[] = []
-  const groups = preview.value ? [] : w.groups
+  const groups = preview.value ? [] : w.pending
   const boundaries = [
     range.value.start,
     range.value.end,
-    ...groups.flatMap(({ span }) => [span.start, span.end]),
+    ...groups.flatMap(({ start, end }) => [start, end]),
   ]
   const items = candidates.value
   const highlighted = items ? undefined : focus.value
@@ -128,17 +127,17 @@ const sections = computed(() => {
       if (left === right) continue
       const span = { start: left, end: right }
       const match = item ? undefined : items?.find((entry) => inside(span, entry))
-      const index = groups.findIndex((group) => inside(span, group.span))
-      const group = groups[index]
+      const group = groups.find((group) => inside(span, group))
       runs.push({
         start: left,
         active: inside(span, range.value),
         focused: highlighted && inside(span, highlighted),
         previewLabel: match?.labels.at(-1),
         first: match?.start === left,
-        group: item && editingResults ? undefined : group?.id,
-        groupNumber: group?.span.start === left ? index + 1 : undefined,
-        pending: group && !group.confirmed && !item,
+        group: group?.id,
+        groupNumber:
+          group?.start === left ? w.groups.findIndex((g) => g.id === group.id) + 1 : undefined,
+        pending: group && !item,
         text: chars.value.slice(left, right).join(''),
       })
       left = right
