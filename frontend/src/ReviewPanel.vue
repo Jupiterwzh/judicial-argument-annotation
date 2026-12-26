@@ -473,13 +473,6 @@ td:first-child {
     padding: 8px;
   }
 }
-.comparisons :deep(.comparing) .choice {
-  align-items: stretch;
-  flex-direction: column;
-}
-.comparisons :deep(.comparing) .choice > :last-child {
-  align-self: flex-end;
-}
 @media (max-width: 825px) {
   .review {
     flex: 5;
