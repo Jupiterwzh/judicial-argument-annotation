@@ -537,6 +537,7 @@ onUnmounted(() => events.abort())
             :style="{ fontSize: size + 'px' }"
             :class="{
               full,
+              adjudicating: w.review,
               adjusting: preview,
               splitting,
               splittable: cut,
@@ -599,7 +600,7 @@ onUnmounted(() => events.abort())
             v-for="(box, index) in frames"
             :key="index"
             class="group-focus frame"
-            :class="{ fading }"
+            :class="{ fading, first: index === 0, last: index === frames.length - 1 }"
             :style="{
               top: box.y + 'px',
               left: box.x + 'px',
@@ -662,8 +663,8 @@ onUnmounted(() => events.abort())
   padding: 0 3px;
   margin: 0 4px 0 0;
   border-radius: 50%;
-  color: #874800;
-  background: #ffe0a3;
+  color: #704200;
+  background: #ffdc79;
   font:
     700 13px/21px 'Segoe UI',
     sans-serif;
@@ -682,30 +683,46 @@ onUnmounted(() => events.abort())
 .source-text > .pending-group {
   display: inline;
   cursor: pointer;
-  padding: 0.32em 0.22em 0.4em;
-  box-decoration-break: clone;
-  background: #fff1d9;
-  box-shadow: inset 0 0 0 1px #e6ad60;
+  padding: calc(0.32em - 2px) calc(0.22em - 2px) calc(0.4em - 2px);
+  box-decoration-break: slice;
+  background: #fff8d9;
+  border: 2px solid transparent;
   border-radius: 6px;
-}
-.pending-group :is([data-id], .previewed) {
-  box-decoration-break: clone;
 }
 .frame {
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  border-radius: 6px;
+  border-block: 2px solid transparent;
+}
+.frame.first {
+  border-left: 2px solid transparent;
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+.frame.last {
+  border-right: 2px solid transparent;
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
 }
 .surface .group-focus:not(.fading) {
-  background-color: #ffd489;
-  box-shadow: inset 0 0 0 2px #ba6406;
+  background-color: var(--group-highlight);
+  border-color: var(--group-border);
+  transition: none;
+}
+@media (hover: hover) {
+  .source-text > .pending-group:hover {
+    background-color: var(--group-highlight);
+    border-color: var(--group-border);
+    transition: none;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .surface:not(:has(.group-focus)) .pending-group:not(:hover),
   .group-focus.fading {
     transition:
       background-color 0.4s ease-out,
-      box-shadow 0.4s ease-out;
+      border-color 0.4s ease-out;
   }
 }
 #source .focused {
@@ -724,6 +741,9 @@ onUnmounted(() => events.abort())
   border-bottom: 2px solid var(--tag);
   padding: 0.12em 0;
   scroll-margin: 2em;
+}
+#source:where(.adjudicating) :is([data-id], .previewed):where(:not(.focused)) {
+  background-color: color-mix(in oklab, var(--tint) 72%, white);
 }
 #source [data-preview]::before {
   display: inline-block;
@@ -765,6 +785,8 @@ onUnmounted(() => events.abort())
   position: relative;
   isolation: isolate;
   --edge: var(--teal);
+  --group-highlight: #ffefac;
+  --group-border: #bf7911;
 }
 .drag-map {
   position: absolute;

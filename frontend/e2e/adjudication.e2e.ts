@@ -348,6 +348,8 @@ test('点击分歧标题定位整组原文，重复定位和切换组只保留�
   const other = third.getByRole('button', { name: /第 3 组/ })
   const focused = page.locator('#source .group-focus')
   const frames = page.locator('.frame.group-focus')
+  const target = page.locator('#source [data-group="G1"]')
+  const normal = await target.evaluate((node) => getComputedStyle(node).backgroundColor)
   const split = ['本案中，原、被告之间系劳务合同关系，', '原告已依约提供劳务，']
   const last = '原告主张另有劳务报酬 600 元，'
   await choice(page, 'G1', 0).hover()
@@ -359,14 +361,21 @@ test('点击分歧标题定位整组原文，重复定位和切换组只保留�
   await expect(focused).toHaveCount(0)
 
   await choice(page, 'G1', 3).click()
-  const target = page.locator('#source [data-group="G1"]')
   const kept = target.locator('[data-id]')
   const color = await kept.evaluate((node) => getComputedStyle(node).backgroundColor)
-  const normal = await target.evaluate((node) => getComputedStyle(node).backgroundColor)
   await expect(kept).toHaveText(split[1])
   await expect(target.locator('[data-group-number]')).toHaveCount(1)
   await expect(target).toHaveCSS('display', 'inline')
-  await expect(target).toHaveCSS('box-decoration-break', 'clone')
+  await expect(target).toHaveCSS('box-decoration-break', 'slice')
+  const transparent = 'rgba(0, 0, 0, 0)'
+  await expect(target).toHaveCSS('border-top-color', transparent)
+  await expect(target).toHaveCSS('box-shadow', 'none')
+  await kept.hover()
+  await expect(target).not.toHaveCSS('border-top-color', transparent)
+  await expect(kept).toHaveCSS('background-color', color)
+  await page.locator('h1').hover()
+  await expect(target).toHaveCSS('border-top-color', transparent)
+  await expect(target).toHaveCSS('background-color', normal)
   await page.setViewportSize({ width: 390, height: 844 })
   await other.click()
   await expect(focused).toHaveText(last)
@@ -375,6 +384,7 @@ test('点击分歧标题定位整组原文，重复定位和切换组只保留�
   await expect(title).toBeFocused()
   await expect(focused).toHaveText(split.join(''))
   await expect(focused).toBeInViewport({ ratio: 1 })
+  await expect(focused).not.toHaveCSS('border-top-color', transparent)
   await expect(kept).toHaveCSS('background-color', color)
   const bright = await focused.evaluate((node) => getComputedStyle(node).backgroundColor)
   expect(bright).not.toBe(normal)
@@ -402,6 +412,7 @@ test('点击分歧标题定位整组原文，重复定位和切换组只保留�
   await page.clock.fastForward(1500)
   await expect(focused).toHaveCount(0)
   await expect(target).toHaveCSS('background-color', normal)
+  await expect(target).toHaveCSS('border-top-color', transparent)
   expect(await rects()).toEqual(lines)
   await first.getByRole('button', { name: '确认本组' }).click()
   await title.click()
@@ -412,6 +423,8 @@ test('点击分歧标题定位整组原文，重复定位和切换组只保留�
   )
   expect(rows.length).toBeGreaterThan(1)
   for (const [i, row] of rows.slice(1).entries()) expect(row.top).toBeGreaterThan(rows[i].bottom)
+  await expect(frames.first()).toHaveCSS('border-right-width', '0px')
+  await expect(frames.last()).toHaveCSS('border-left-width', '0px')
   await expect(target).toHaveCount(0)
   await expect(page.locator('#source [data-id]').filter({ hasText: split[1] })).toHaveCSS(
     'background-color',
