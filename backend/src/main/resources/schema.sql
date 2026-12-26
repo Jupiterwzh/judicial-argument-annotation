@@ -59,4 +59,18 @@ create table if not exists proposition_adjudication (
     check (finalized_by is null or finalized_at is not null)
 );
 
-alter table relation_basis add column if not exists ranges jsonb;
+alter table proposition_adjudication add column if not exists legacy_work jsonb;
+
+-- 旧区间按原文顺序存放，标注位置始终相对全文。多段终版保留原件，未定稿副本须重新确认范围。
+update proposition_adjudication
+set legacy_work = case when jsonb_array_length(work->'ranges') > 1 then work end,
+    work = (work - 'ranges') || jsonb_build_object(
+        'range', jsonb_build_object(
+            'start', work->'ranges'->0->'start',
+            'end', work->'ranges'->-1->'end'
+        ),
+        'rangeConfirmed', case when finalized_at is null and jsonb_array_length(work->'ranges') > 1
+            then false else (work->>'rangeConfirmed')::boolean end
+    ),
+    version = version + case when finalized_at is null and jsonb_array_length(work->'ranges') > 1 then 1 else 0 end
+where jsonb_array_length(work->'ranges') > 0;

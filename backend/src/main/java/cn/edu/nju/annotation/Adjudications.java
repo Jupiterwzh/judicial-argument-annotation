@@ -29,7 +29,8 @@ class Adjudications {
             List<Elements.Label> labels,
             List<PropositionComparison.Submission> submissions,
             List<PropositionComparison.Group> groups,
-            List<Range> ranges,
+            Range range,
+            boolean legacyCoverage,
             boolean rangeConfirmed,
             List<Item> items,
             List<String> confirmed) {}
@@ -37,7 +38,7 @@ class Adjudications {
     record Change(
             Long version,
             String binding,
-            List<Range> ranges,
+            Range range,
             boolean rangeConfirmed,
             List<Item> items,
             List<String> confirmed) {}

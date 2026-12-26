@@ -10,7 +10,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-record PropositionComparison(List<Range> ranges, List<Item> common, List<Group> groups, boolean exact) {
+record PropositionComparison(Range range, List<Item> common, List<Group> groups, boolean exact) {
     record Submission(String source, Range range, List<Item> items) {}
 
     record Candidate(Item item, List<String> sources) {}
@@ -58,21 +58,10 @@ record PropositionComparison(List<Range> ranges, List<Item> common, List<Group> 
             groups.getLast().candidates.add(candidate);
             end = Math.max(end, candidate.item.end());
         }
-        var ranges = submissions.stream().map(Submission::range).toList();
-        boolean exact = groups.isEmpty() && ranges.stream().allMatch(ranges.getFirst()::equals);
-        return new PropositionComparison(union(ranges), common, groups, exact);
-    }
-
-    static List<Range> union(List<Range> ranges) {
-        var result = new ArrayList<Range>();
-        for (var range : ranges.stream().sorted(Comparator.comparingInt(Range::start)).toList()) {
-            if (result.isEmpty() || result.getLast().end() < range.start()) {
-                result.add(range);
-            } else {
-                var previous = result.removeLast();
-                result.add(new Range(previous.start(), Math.max(previous.end(), range.end())));
-            }
-        }
-        return result;
+        int start = submissions.stream().mapToInt(s -> s.range.start()).min().orElseThrow();
+        int stop = submissions.stream().mapToInt(s -> s.range.end()).max().orElseThrow();
+        var range = new Range(start, stop);
+        boolean exact = groups.isEmpty() && submissions.stream().allMatch(s -> s.range.equals(range));
+        return new PropositionComparison(range, common, groups, exact);
     }
 }
