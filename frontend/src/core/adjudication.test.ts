@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWorkbench } from './index'
-import { proposals, sharedItems, type ReviewCopy } from './adjudication'
+import { decisionSummary, proposals, sharedItems, type ReviewCopy } from './adjudication'
 
 const text = '𠮷乙丙丁戊己'
 const range = { start: 0, end: 6 }
@@ -84,6 +84,11 @@ it('五人提交按整组分段与标签合并，相同方案中的共享条目�
   ])
   expect(sharedItems(plans)).toEqual([{ item: second, names: ['A', 'C'] }])
   expect(sharedItems(plans.slice(0, 2))).toEqual([])
+  expect(decisionSummary(plans, [second])).toBe('自定义保留 1 条')
+  expect(decisionSummary(plans, [second, { ...alternate, id: 'redrawn' }])).toBe('已采纳方案 C')
+  expect(decisionSummary(plans, [first, second])).toBe('已采纳方案 A')
+  expect(decisionSummary(plans, [{ ...first, labels: ['Non'] }, second])).toBe('自定义保留 2 条')
+  expect(decisionSummary(plans, [])).toBe('已舍弃')
 })
 
 it('部分提交仅列非空方案，总人数仍包括未标注者，整组舍弃后可改判', async () => {
@@ -119,6 +124,7 @@ it('部分提交仅列非空方案，总人数仍包括未标注者，整组舍�
   )
   expect(w.decide('g', true)).toBe(true)
   expect(w.decisions[0].kept.map((item) => item.id)).toEqual([whole.id])
+  expect(w.decisions[0].summary).toBe('已采纳方案 A')
   expect(w.items.map((item) => item.id)).toEqual([whole.id, 'common'])
 })
 
@@ -141,6 +147,7 @@ it('裁定决定随撤销重做和重新加载恢复，改动关联条目时只�
   fetch.mockResolvedValueOnce(Response.json(initial))
   await w.reload()
   expect(w.decisions.map((entry) => entry.kept.length)).toEqual([1, 0])
+  expect(w.decisions.map((entry) => entry.summary)).toEqual(['已采纳方案 B', '已舍弃'])
 })
 
 it('裁定自动保存回执丢失后暂停新写入，核实原请求只确认发出时的快照', async () => {
@@ -294,8 +301,12 @@ it('整组采纳和逐条取舍可撤销，增改关联片段后撤销该组确�
   expect(w.choose('g', [])).toBe(false)
   w.remove('b')
   expect(w.pending).toHaveLength(1)
+  w.decide('g', true)
+  expect(w.decisions[0].summary).toBe('自定义保留 1 条')
+  w.undo()
   w.undo()
   expect(w.pending).toHaveLength(0)
+  expect(w.decisions[0].summary).toBe('已采纳方案 A')
   w.decide('g', false)
   w.choose('g', [])
   w.add(0, 2)
@@ -323,6 +334,7 @@ it('重新比对清空历史，定稿后不能修改、重置或撤回', async (
   )
   expect(await w.submit()).toBe(true)
   expect(fetch.mock.calls.at(-1)?.[0]).toBe('/api/adjudications/one/finalize')
+  expect(w.decisions[0].summary).toBe('已舍弃')
   expect(await w.reset()).toBe(false)
   expect(await w.withdraw()).toBe(false)
   expect(w.decide('g', false)).toBe(false)

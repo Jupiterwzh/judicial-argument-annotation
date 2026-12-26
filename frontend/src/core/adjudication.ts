@@ -75,6 +75,16 @@ export function sameItem(a: Segment, b: Segment) {
   return a.start === b.start && a.end === b.end && a.labels.join('/') === b.labels.join('/')
 }
 
+export function decisionSummary(plans: Proposal[], kept: Segment[]) {
+  if (!kept.length) return '已舍弃'
+  const match = plans.find(
+    (plan) =>
+      plan.items.length === kept.length &&
+      plan.items.every((item) => kept.some((other) => sameItem(item, other))),
+  )
+  return match ? '已采纳方案 ' + match.name : '自定义保留 ' + kept.length + ' 条'
+}
+
 export function affects(group: Group, item: Segment) {
   return group.candidates.some(
     (candidate) => candidate.item.id === item.id || overlaps(candidate.item, item),
