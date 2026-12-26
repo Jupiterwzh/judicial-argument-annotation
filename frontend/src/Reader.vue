@@ -91,7 +91,7 @@ const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
   const boundaries = [range.value.start, range.value.end]
   const plan = proposal.value
-  const highlighted = plan ? (plan.items.length ? undefined : plan.span) : focus.value
+  const highlighted = plan ? undefined : focus.value
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
   if (plan) boundaries.push(...plan.items.flatMap(({ start, end }) => [start, end]))
   boundaries.sort((a, b) => a - b)
@@ -520,8 +520,7 @@ onUnmounted(() => events.abort())
     </span>
     <span class="word-count"
       ><span v-if="proposal" class="preview-label"
-        >预览方案 {{ proposal.name }} ·
-        {{ proposal.items.length ? proposal.items.length + ' 条' : '本组未标注' }}</span
+        >预览方案 {{ proposal.name }} · {{ proposal.items.length }} 条</span
       >{{ full ? chars.length : count }} 字</span
     >
   </section>
