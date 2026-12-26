@@ -25,6 +25,8 @@ create table if not exists assignment (
     range_start integer not null,
     range_end integer not null,
     items jsonb not null default '[]',
+    relation_rows jsonb not null default '[]',
+    next_number integer not null default 1,
     primary key (document_id, actor)
 );
 
@@ -43,9 +45,6 @@ create table if not exists relation_basis (
     range_end integer not null,
     items jsonb not null
 );
-
-alter table assignment add column if not exists relation_rows jsonb not null default '[]';
-alter table assignment add column if not exists next_number integer not null default 1;
 
 create table if not exists proposition_adjudication (
     document_id text primary key references document,
