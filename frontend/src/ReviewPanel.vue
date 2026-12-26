@@ -11,7 +11,7 @@ const { w, locked, disabled } = defineProps<{ w: Workbench; locked: boolean; dis
 const emit = defineEmits<{
   compare: [span?: Span, temporary?: boolean]
   locate: [id: string]
-  preview: [items?: Segment[], pin?: boolean]
+  preview: [items?: Segment[]]
 }>()
 const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
@@ -60,7 +60,7 @@ function locateGroup(id: string) {
       `article[data-group="${CSS.escape(id)}"]`,
     )
     if (!article) return
-    article.querySelector<HTMLElement>('.summary, .excerpt')?.focus({ preventScroll: true })
+    article.querySelector<HTMLElement>('.summary, .choice')?.focus({ preventScroll: true })
     article.scrollIntoView({ block: 'start' })
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
       article.animate([{ borderColor: 'var(--teal)', backgroundColor: '#e0f5f1' }, {}], 900)
@@ -100,7 +100,7 @@ function decide(id: string, decision: GroupDecision) {
   nextTick(() => {
     const article = list.value?.querySelector<HTMLElement>(`[data-group="${CSS.escape(id)}"]`)
     const control = article?.querySelector<HTMLElement>(
-      decision === 'reopen' || decision === 'reset' ? '.excerpt' : '.summary',
+      decision === 'reopen' || decision === 'reset' ? '.choice' : '.summary',
     )
     control?.focus({ preventScroll: true })
     control?.scrollIntoView({ block: 'nearest' })
@@ -109,9 +109,13 @@ function decide(id: string, decision: GroupDecision) {
 
 defineExpose({ tab, results: () => switchTab('results'), pending, locateGroup })
 
-// 键盘定位引起的滚动也会触发 pointerenter，只有移动鼠标才切换预览。
+// 点击取舍后，指针离开原控件前不再预览。用控件判定，避免取舍后条目对象重建。
+let pointerTarget: EventTarget | null = null
 function hover(event: PointerEvent, target?: PreviewTarget) {
-  if (disabled || event.pointerType !== 'mouse' || hovered.value === target) return
+  if (event.pointerType !== 'mouse') return
+  const control = target ? event.currentTarget : null
+  if (control === pointerTarget || (disabled && control)) return
+  pointerTarget = control
   hovered.value = target
   emit(
     'preview',
@@ -119,8 +123,10 @@ function hover(event: PointerEvent, target?: PreviewTarget) {
   )
 }
 
-function toggle(id: string, item: Segment) {
-  if (w.choose(id, item.id)) emit('compare', item)
+function toggle(id: string, target: string | { source: string }) {
+  if (!w.choose(id, target)) return
+  hovered.value = undefined
+  emit('compare')
 }
 
 function tag(item: Segment) {
@@ -248,11 +254,11 @@ function tag(item: Segment) {
                 :explain-on-click="!!source.reason"
                 @pointermove="hover($event, source)"
                 @pointerleave="hover($event)"
-                @click="w.choose(group.id, { source: source.name })"
+                @click="toggle(group.id, { source: source.name })"
                 >{{ source.name }}</ToolButton
               >
             </div>
-            <div
+            <ToolButton
               v-for="{ item, sources, selected, outside, reason } in group.candidates"
               :key="item.id"
               class="choice"
@@ -261,11 +267,17 @@ function tag(item: Segment) {
                 unavailable: !group.confirmed && reason,
                 highlighted: highlighted.includes(item.id),
               }"
+              :aria-pressed="selected"
+              :hint="selected ? '点击取消保留' : '点击保留此条'"
+              :disabled="disabled || (locked && !group.confirmed)"
+              :disabled-reason="group.confirmed ? '本组已确认，仅可预览' : reason"
+              :aria-description="(!group.confirmed && reason) || undefined"
+              :explain-on-click="!group.confirmed && !!reason"
               @pointermove="hover($event, item)"
               @pointerleave="hover($event)"
-              @click.self="!disabled && emit('preview', [item], true)"
+              @click="toggle(group.id, item.id)"
             >
-              <button class="excerpt" :disabled="disabled" @click="emit('preview', [item], true)">
+              <span class="excerpt">
                 <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
                 <span v-if="outside" class="pending">超出裁判理由范围</span>
                 {{ item.text }}
@@ -273,23 +285,9 @@ function tag(item: Segment) {
                   ><span>{{ sources.length }}/{{ group.total }} 人</span
                   >{{ sources.join('、') }}</span
                 >
-              </button>
-              <span v-if="group.confirmed" class="verdict">{{
-                selected ? '已保留' : '未保留'
-              }}</span>
-              <ToolButton
-                v-else
-                :aria-pressed="selected"
-                :hint="selected ? '从裁定结果中移除此条' : '将此条加入裁定结果'"
-                :disabled-reason="reason"
-                :aria-description="reason || undefined"
-                :explain-on-click="!!reason"
-                :disabled="locked"
-                @click="toggle(group.id, item)"
-              >
-                <Check v-if="selected" />{{ selected ? '移除' : '保留' }}
-              </ToolButton>
-            </div>
+              </span>
+              <Check aria-hidden="true" />
+            </ToolButton>
             <div v-if="group.confirmed" class="verdict-detail">
               <div class="row">
                 <strong>当前裁定</strong>
@@ -513,13 +511,13 @@ header strong {
 .source-controls button:hover {
   border-color: var(--teal);
 }
-.confirmed .source-controls button {
+.confirmed .source-controls button,
+.confirmed .choice {
   opacity: 1;
   cursor: default;
 }
 .choice {
-  display: flex;
-  align-items: center;
+  width: 100%;
   margin-top: 8px;
   gap: 6px;
   padding: 4px 8px;
@@ -543,8 +541,16 @@ header strong {
   font-variant-numeric: tabular-nums;
 }
 .choice.kept {
-  border-color: #72b8ae;
-  background: #f1faf8;
+  border-color: var(--teal);
+  background: #e5f6f1;
+}
+.choice > svg {
+  color: var(--teal);
+  stroke-width: 3;
+  visibility: hidden;
+}
+.choice.kept > svg {
+  visibility: visible;
 }
 .choice:hover,
 .choice:focus-within {
@@ -552,31 +558,17 @@ header strong {
 }
 .choice.unavailable {
   background: #f7f9fb;
+  opacity: 1;
 }
 .choice.highlighted {
   border-color: var(--teal);
   box-shadow: inset 3px 0 var(--teal);
 }
-.choice.unavailable .excerpt,
-.choice .verdict {
+.choice.unavailable .excerpt {
   color: var(--gray);
 }
 .choice.unavailable .tag {
   filter: grayscale(1);
-}
-.choice.unavailable [aria-disabled='true'] {
-  color: var(--gray);
-  background: #e5eaf0;
-}
-.choice > :last-child {
-  flex: none;
-}
-.choice.kept .verdict,
-.choice [aria-pressed] {
-  color: var(--teal);
-}
-.choice [aria-pressed='false'] {
-  background: var(--soft);
 }
 .excerpt {
   white-space: pre-wrap;
