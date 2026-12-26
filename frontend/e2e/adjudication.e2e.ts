@@ -3,6 +3,7 @@ import type { ReviewCopy } from '../src/core/adjudication'
 import { draw } from './selection'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const dispute = (page: Page, id: string) => page.locator('article[data-group="' + id + '"]')
 
 async function openReview(page: Page, id: string) {
   const path = '/api/adjudications/' + id
@@ -26,9 +27,67 @@ async function openReview(page: Page, id: string) {
   return { initial, read, path }
 }
 
+test('完整方案按人合并、纵向排列，悬停联动原文并可临时并排对照任意两种方案', async ({ page }) => {
+  const { initial } = await openReview(page, 'review-01')
+  expect(initial.submissions).toHaveLength(3)
+  const first = dispute(page, 'G1')
+  const second = dispute(page, 'G2')
+  const third = dispute(page, 'G3')
+  const cards = first.locator('.proposal')
+  const plans = (name: string) => first.getByRole('button', { name: '方案 ' + name, exact: true })
+  const pair = (name: string) => first.getByRole('checkbox', { name: '对照方案 ' + name })
+  const preview = page.locator('#source [data-preview]')
+  await expect(cards).toHaveCount(3)
+  await expect(first.getByRole('button', { name: '含共享条目 1' })).toHaveCount(2)
+  await expect(second.locator('.proposal')).toHaveCount(2)
+  await expect(second.locator('.proposal').first()).toContainText('2/3 人')
+  await expect(second.locator('.proposal').first()).toContainText('标注者甲、标注者丙')
+  await expect(third.locator('.proposal')).toHaveCount(2)
+  await expect(third.locator('.proposal').last()).toContainText('本组未标注')
+  await button(page, '确认范围').click()
+  for (const group of [first, second, third]) {
+    const bounds = await group
+      .locator('.proposal')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()))
+    for (const [index, box] of bounds.slice(1).entries()) {
+      expect(box.top).toBeGreaterThanOrEqual(bounds[index].bottom)
+      expect(box.left).toBe(bounds[index].left)
+    }
+  }
+  await plans('A').hover()
+  await expect(preview).toHaveText(['本案中，原、被告之间系劳务合同关系，', '原告已依约提供劳务，'])
+  await expect(preview.first()).toHaveAttribute('data-preview', 'SM')
+  await expect(preview.last()).toHaveAttribute('data-preview', 'SF')
+  if (process.env.ADJUDICATION_SCREENSHOT)
+    await page.screenshot({ path: process.env.ADJUDICATION_SCREENSHOT })
+  await plans('B').hover()
+  await expect(preview).toHaveText('本案中，原、被告之间系劳务合同关系，原告已依约提供劳务，')
+  await page.locator('h1').hover()
+  await expect(preview).toHaveCount(0)
+  await pair('A').check()
+  await pair('C').check()
+  await expect(cards).toHaveCount(2)
+  await expect(plans('B')).toHaveCount(0)
+  await plans('C').click()
+  await page.locator('h1').hover()
+  await expect(preview.first()).toHaveAttribute('data-preview', 'SF')
+  const [left, right] = await cards.evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect()),
+  )
+  expect(right.left).toBeGreaterThanOrEqual(left.right)
+  expect(right.top).toBe(left.top)
+  if (process.env.ADJUDICATION_COMPARISON_SCREENSHOT)
+    await page.screenshot({ path: process.env.ADJUDICATION_COMPARISON_SCREENSHOT })
+  await button(page, '结束对照').click()
+  await expect(cards).toHaveCount(3)
+  await expect(pair('A')).not.toBeChecked()
+  await expect(page.locator('#source [data-id]')).toHaveCount(initial.items.length)
+  await expect(first.getByRole('button', { name: '确认本组' })).toBeDisabled()
+})
+
 test('核对分歧、保存改判、补划后定稿，终版只读且原始提交不变', async ({ page }) => {
   const { initial, read, path } = await openReview(page, 'review-01')
-  const group = (id: string) => page.locator('article[data-group="' + id + '"]')
+  const group = (id: string) => dispute(page, id)
   const choose = (id: string, name: string) =>
     group(id).getByRole('button', { name, exact: true }).click()
   const marks = page.locator('#source [data-id]')
@@ -49,8 +108,6 @@ test('核对分歧、保存改判、补划后定稿，终版只读且原始提�
     .first()
     .click()
   await expect(page.locator('#source .focused')).toHaveText('原告已依约提供劳务，')
-  if (process.env.ADJUDICATION_SCREENSHOT)
-    await page.screenshot({ path: process.env.ADJUDICATION_SCREENSHOT })
   await button(page, '定稿').click()
   await expect(page.getByRole('alert')).toContainText('分歧')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -72,7 +129,7 @@ test('核对分歧、保存改判、补划后定稿，终版只读且原始提�
   await conflict.click()
   await expect(page.getByRole('alert')).toContainText('冲突')
   await expect(group('G2').getByRole('button', { name: '移除' })).toHaveCount(1)
-  await choose('G2', '采纳标注者乙')
+  await choose('G2', '采纳标注者甲、标注者丙')
   await choose('G2', '确认本组')
   await expect(group('G3').getByRole('button', { name: '确认本组' })).toBeDisabled()
   await choose('G3', '舍弃')
@@ -98,6 +155,9 @@ test('核对分歧、保存改判、补划后定稿，终版只读且原始提�
   expect(result.submitted).toBe(true)
   expect(result.submissions).toEqual(initial.submissions)
   expect(result.items).toContainEqual(expect.objectContaining({ text: added, labels: ['SF'] }))
+  expect(result.items).toContainEqual(
+    expect.objectContaining({ text: '被告尚欠原告劳务报酬 11000 元，', labels: ['SF'] }),
+  )
   expect(result.items.map((item) => item.text)).not.toContain('原告主张另有劳务报酬 600 元，')
 })
 
