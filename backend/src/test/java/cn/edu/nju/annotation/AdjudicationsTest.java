@@ -1,0 +1,217 @@
+package cn.edu.nju.annotation;
+
+import static cn.edu.nju.annotation.Adjudications.Change;
+import static cn.edu.nju.annotation.Adjudications.Copy;
+import static cn.edu.nju.annotation.Elements.Item;
+import static cn.edu.nju.annotation.Elements.Range;
+import static cn.edu.nju.annotation.PropositionComparison.Group;
+import static cn.edu.nju.annotation.PropositionComparison.Submission;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.client.RestClient;
+
+class AdjudicationsTest {
+    private static final String FIRST = "/adjudications/review-01";
+    private static final String SECOND = "/adjudications/review-02";
+    @TempDir Path directory;
+
+    private ConfigurableApplicationContext start() {
+        return new SpringApplicationBuilder(Application.class).run("--server.port=0", "--demo.directory=" + directory);
+    }
+
+    private RestClient client(ConfigurableApplicationContext context) {
+        return RestClient.create(
+                "http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port") + "/api");
+    }
+
+    private Integer status(RestClient.RequestHeadersSpec<?> request) {
+        return request.exchange((req, res) -> res.getStatusCode().value());
+    }
+
+    private Copy get(RestClient api, String path) {
+        return api.get().uri(path).retrieve().body(Copy.class);
+    }
+
+    private Change decided(Copy copy, List<Item> items) {
+        return new Change(
+                copy.version(),
+                copy.binding(),
+                copy.ranges(),
+                true,
+                items,
+                copy.groups().stream().map(Group::id).toList());
+    }
+
+    @Test
+    void recoversDraftAndRecomparesImmutableOriginalsBeforeSealing() {
+        Copy initial;
+        Copy saved;
+        try (var context = start()) {
+            var api = client(context);
+            assertThat(api.get().uri("/adjudications").retrieve().body(Assignments.Summary[].class))
+                    .extracting(Assignments.Summary::id)
+                    .containsExactly("review-01", "review-02");
+            assertThat(status(api.get().uri("/adjudications/01"))).isEqualTo(403);
+            assertThat(status(api.get().uri("/documents/review-01"))).isEqualTo(403);
+            initial = get(api, FIRST);
+            assertThat(initial.groups()).extracting(g -> g.candidates().size()).containsExactly(3, 2, 1);
+            assertThat(initial.rangeConfirmed()).isFalse();
+            assertThat(initial.items()).isNotEmpty();
+            var candidate = initial.groups().getFirst().candidates().getFirst().item();
+            var revised = new Item(candidate.id(), candidate.start(), candidate.end(), candidate.text(), List.of());
+            var pending = new Change(0L, initial.binding(), initial.ranges(), true, List.of(revised), List.of("G1"));
+            var premature = new Change(0L, initial.binding(), initial.ranges(), false, List.of(candidate), List.of());
+            assertThat(status(api.put().uri(FIRST + "/draft").body(premature))).isEqualTo(422);
+            assertThat(status(api.post().uri(FIRST + "/finalize").body(pending))).isEqualTo(422);
+            saved = api.put().uri(FIRST + "/draft").body(pending).retrieve().body(Copy.class);
+            assertThat(saved.items()).containsExactly(revised);
+            assertThat(saved.confirmed()).containsExactly("G1");
+            assertThat(saved.submissions()).isEqualTo(initial.submissions());
+            assertThat(status(api.put().uri(FIRST + "/draft").body(pending))).isEqualTo(409);
+        }
+        try (var context = start()) {
+            var api = client(context);
+            assertThat(get(api, FIRST)).isEqualTo(saved);
+            assertThat(status(api.post().uri(FIRST + "/finalize").body(decided(saved, saved.items())))).isEqualTo(422);
+            var reset =
+                    api.post()
+                            .uri(FIRST + "/reset")
+                            .body(Map.of("version", saved.version(), "binding", saved.binding()))
+                            .retrieve()
+                            .body(Copy.class);
+            assertThat(reset).usingRecursiveComparison().ignoringFields("version").isEqualTo(initial);
+            var missing =
+                    new Change(
+                            reset.version(), reset.binding(), reset.ranges(), true, reset.items(), List.of("G1", "G2"));
+            assertThat(status(api.post().uri(FIRST + "/finalize").body(missing))).isEqualTo(422);
+            var invalid =
+                    new Change(
+                            reset.version(),
+                            reset.binding(),
+                            reset.ranges(),
+                            true,
+                            reset.items(),
+                            List.of("G1", "G2", "G2"));
+            assertThat(status(api.post().uri(FIRST + "/finalize").body(invalid))).isEqualTo(422);
+            assertThat(status(api.post().uri(FIRST + "/finalize").body(decided(reset, List.of())))).isEqualTo(422);
+            assertThat(get(api, FIRST)).isEqualTo(reset);
+            var finish = decided(reset, reset.items());
+            var sealed =
+                    api.post()
+                            .uri(FIRST + "/finalize")
+                            .header("Idempotency-Key", "seal")
+                            .body(finish)
+                            .retrieve()
+                            .body(Copy.class);
+            assertThat(sealed.submitted()).isTrue();
+            assertThat(sealed.submissions()).isEqualTo(initial.submissions());
+            assertThat(
+                            api.post()
+                                    .uri(FIRST + "/finalize")
+                                    .header("Idempotency-Key", "seal")
+                                    .body(finish)
+                                    .retrieve()
+                                    .body(Copy.class))
+                    .isEqualTo(sealed);
+            var overwrite = decided(sealed, List.of());
+            assertThat(status(api.post().uri(FIRST + "/reset").body(overwrite))).isEqualTo(409);
+            assertThat(status(api.put().uri(FIRST + "/draft").body(overwrite))).isEqualTo(409);
+            assertThat(get(api, FIRST)).isEqualTo(sealed);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            assertThat(
+                            jdbc.queryForObject(
+                                    """
+                                    select a.finalized_by from proposition_adjudication a join relation_basis b using(document_id)
+                                    where document_id='review-01' and a.finalized_at is not null and a.work->'items'=b.items and a.work->'ranges'=b.ranges
+                                    """,
+                                    String.class))
+                    .isEqualTo(DemoTask.ACTOR);
+            jdbc.update("update proposition_adjudication set actor='other' where document_id='review-01'");
+            assertThat(status(api.post().uri(FIRST + "/finalize").header("Idempotency-Key", "seal").body(finish)))
+                    .isEqualTo(403);
+        }
+    }
+
+    @Test
+    void permitsDraftAcrossGapButRequiresCorrectionAndRejectsConcurrentOrReassignedWrites() throws Exception {
+        try (var context = start()) {
+            var api = client(context);
+            var initial = get(api, SECOND);
+            assertThat(initial.ranges()).hasSize(2);
+            int start = initial.ranges().getFirst().end() - 1;
+            int end = initial.ranges().getLast().start() + 1;
+            var crossing = new Item("cross", start, end, initial.text().substring(start, end), List.of("SF"));
+            var change = decided(initial, List.of(crossing));
+            try (var threads = Executors.newFixedThreadPool(2)) {
+                var gate = new CountDownLatch(1);
+                Callable<Integer> save =
+                        () -> {
+                            gate.await();
+                            return status(api.put().uri(SECOND + "/draft").body(change));
+                        };
+                var first = threads.submit(save);
+                var second = threads.submit(save);
+                gate.countDown();
+                assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(200, 409);
+            }
+            var draft = get(api, SECOND);
+            assertThat(draft.items()).containsExactly(crossing);
+            assertThat(status(api.post().uri(SECOND + "/finalize").body(decided(draft, draft.items())))).isEqualTo(422);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            jdbc.update("update proposition_adjudication set generation=generation+1 where document_id='review-02'");
+            var corrected = draft.submissions().getFirst().items();
+            assertThat(status(api.post().uri(SECOND + "/finalize").body(decided(draft, corrected)))).isEqualTo(409);
+            var current = get(api, SECOND);
+            var sealed =
+                    api.post().uri(SECOND + "/finalize").body(decided(current, corrected)).retrieve().body(Copy.class);
+            assertThat(sealed.ranges()).isEqualTo(initial.ranges());
+            assertThat(
+                            jdbc.queryForObject(
+                                    "select jsonb_array_length(ranges) from relation_basis where document_id='review-02'",
+                                    Integer.class))
+                    .isEqualTo(2);
+            jdbc.update("update document set excluded=true where id='review-02'");
+            assertThat(status(api.get().uri(SECOND))).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void sealsExactSubmissionsAutomaticallyWithoutAssigningAReviewer() {
+        try (var context = start()) {
+            var jdbc = context.getBean(JdbcTemplate.class);
+            jdbc.update(
+                    "insert into demo_task(id,guide_version,label_version) select 'auto',guide_version,label_version from demo_task where id=?",
+                    DemoTask.ADJUDICATION);
+            jdbc.update(
+                    "insert into document(id,task_id,title,body,body_version) values ('exact','auto','一致','原文','1')");
+            var range = new Range(0, 2);
+            var first = new Submission("A", range, List.of(new Item("1", 0, 2, "原文", List.of("SF"))));
+            var second = new Submission("B", range, List.of(new Item("2", 0, 2, "原文", List.of("SF"))));
+            var service = context.getBean(AdjudicationService.class);
+            service.open("exact", List.of(first, second), DemoTask.ACTOR);
+            assertThat(service.list("auto", DemoTask.ACTOR)).isEmpty();
+            assertThat(
+                            jdbc.queryForObject(
+                                    """
+                                    select count(*) from proposition_adjudication join relation_basis using(document_id)
+                                    where document_id='exact' and finalized_at is not null and finalized_by is null
+                                        and actor is null and jsonb_array_length(submissions)=2
+                                    """,
+                                    Integer.class))
+                    .isOne();
+            assertThat(jdbc.queryForObject("select stage_open from demo_task where id='auto'", Boolean.class))
+                    .isFalse();
+        }
+    }
+}

@@ -1,5 +1,9 @@
 package cn.edu.nju.annotation;
 
+import static cn.edu.nju.annotation.Elements.Item;
+import static cn.edu.nju.annotation.Elements.Range;
+import static cn.edu.nju.annotation.PropositionComparison.Submission;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,21 +18,24 @@ class DemoTask implements ApplicationRunner {
     static final String ACTOR = "demo";
     static final String TASK = "civil";
     static final String RELATIONS = "civil-relations";
+    static final String ADJUDICATION = "civil-adjudication";
 
     private final JdbcTemplate jdbc;
     private final RuleCatalog.Definition rules;
     private final ObjectMapper mapper;
+    private final AdjudicationService adjudication;
 
-    DemoTask(JdbcTemplate jdbc, RuleCatalog catalog, ObjectMapper mapper) {
+    DemoTask(JdbcTemplate jdbc, RuleCatalog catalog, ObjectMapper mapper, AdjudicationService adjudication) {
         this.jdbc = jdbc;
         this.rules = catalog.current;
         this.mapper = mapper;
+        this.adjudication = adjudication;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) throws Exception {
-        for (var task : List.of(TASK, RELATIONS)) {
+        for (var task : List.of(TASK, RELATIONS, ADJUDICATION)) {
             jdbc.update(
                     "insert into demo_task(id, guide_version, label_version) values (?, ?, ?) on conflict do nothing",
                     task,
@@ -126,6 +133,46 @@ class DemoTask implements ApplicationRunner {
                 start,
                 items.getLast().end(),
                 mapper.writeValueAsString(items));
+        String reviewId = "review-" + id;
+        int inserted =
+                jdbc.update(
+                        """
+                        insert into document(id,task_id,title,body,body_version) values (?,?,?,?,'1')
+                        on conflict do nothing
+                        """,
+                        reviewId,
+                        ADJUDICATION,
+                        title,
+                        before + reasons + after);
+        if (inserted == 1)
+            adjudication.open(reviewId, id.equals("01") ? laborSubmissions(items) : rentalSubmissions(items), ACTOR);
+    }
+
+    private List<Submission> laborSubmissions(List<Item> items) {
+        var first = new ArrayList<>(items);
+        first.remove(6);
+        var second = new ArrayList<>(first);
+        var left = items.get(3);
+        var right = items.get(4);
+        var debt = items.get(7);
+        second.set(second.indexOf(debt), new Item(debt.id(), debt.start(), debt.end(), debt.text(), List.of("SM")));
+        second.set(3, new Item(left.id(), left.start(), right.end(), left.text() + right.text(), List.of("SM")));
+        second.remove(right);
+        second.remove(items.get(9));
+        int start = items.getFirst().start();
+        int end = items.getLast().end();
+        return List.of(
+                new Submission("标注者甲", new Range(start, end), first),
+                new Submission("标注者乙", new Range(start - "本院认为，".length(), end), second));
+    }
+
+    private List<Submission> rentalSubmissions(List<Item> items) {
+        return List.of(
+                new Submission("标注者甲", new Range(items.getFirst().start(), items.get(2).end()), items.subList(0, 3)),
+                new Submission(
+                        "标注者乙",
+                        new Range(items.get(4).start(), items.getLast().end()),
+                        items.subList(4, items.size())));
     }
 
     private void add(String task, String id, String title, String before, String reasons, String after) {
