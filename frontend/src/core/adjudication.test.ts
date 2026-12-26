@@ -52,6 +52,7 @@ const copy: ReviewCopy = {
   ],
   range,
   confirmed: [],
+  editingBase: null,
   items: [common],
 }
 
@@ -400,6 +401,24 @@ it('没有分歧时直接编辑，无须逐组确认', async () => {
   expect(w.resolving).toBe(false)
   expect(w.add(0, 1)).toBe(true)
   expect(w.remove(common.id)).toBe(true)
+})
+
+it('旧服务未返回改判快照字段时仍可保存已有手改和改判进度', async () => {
+  const oldCopy = { ...copy, editingBase: undefined }
+  const { w, fetch } = await setup({ ...oldCopy, confirmed: ['g'] })
+  expect(w.redraw(common.id, 4, 5)).toBe(true)
+  expect(w.decide('g', false)).toBe(true)
+  expect(w.review?.editingBase).toBeDefined()
+  const items = [segment(common.id, 4, 5)]
+  fetch.mockResolvedValueOnce(Response.json({ ...oldCopy, version: 2, items }))
+  expect(await w.save()).toBe(true)
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
+    version: 1,
+    binding: copy.binding,
+    range,
+    items,
+    confirmed: [],
+  })
 })
 
 it('手改后改判保留快照，保存重载仍可直接确认，跨阶段撤销重做保留对应基准', async () => {

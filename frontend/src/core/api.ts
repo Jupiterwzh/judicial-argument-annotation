@@ -113,7 +113,8 @@ export function createApi(adjudicating = false) {
       const content = {
         range: draft.range,
         items: draft.items,
-        ...draft.review,
+        confirmed: draft.review?.confirmed,
+        ...(doc.comparison?.supportsEditingBase && { editingBase: draft.review?.editingBase }),
         ...(doc.comparison?.legacyConfirmation && { rangeConfirmed: true }),
       }
       const payload =
