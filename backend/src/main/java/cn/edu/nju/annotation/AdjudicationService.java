@@ -21,7 +21,7 @@ class AdjudicationService {
         FINALIZE
     }
 
-    private record State(Copy copy, boolean open, PropositionComparison comparison) {}
+    private record State(Copy copy, boolean open, PropositionComparison comparison, AdjudicationWork work) {}
 
     private static final String ASSIGNED =
             """
@@ -132,8 +132,9 @@ class AdjudicationService {
                                             work.range(),
                                             rs.getBoolean("legacy"),
                                             work.items(),
-                                            work.confirmed());
-                            return new State(copy, rs.getBoolean("stage_open"), comparison);
+                                            work.confirmed(),
+                                            work.editingBase());
+                            return new State(copy, rs.getBoolean("stage_open"), comparison, work);
                         },
                         task,
                         actor,
@@ -161,8 +162,8 @@ class AdjudicationService {
                     var work =
                             op == Operation.RESET
                                     ? AdjudicationWork.initial(state.comparison)
-                                    : new AdjudicationWork(change.range(), change.items(), change.confirmed())
-                                            .checked(copy, finalizing);
+                                    : state.work.apply(
+                                            change, state.comparison, copy.text(), copy.labels(), finalizing);
                     jdbc.update(
                             """
                             update proposition_adjudication set work=?::jsonb, version=version+1,

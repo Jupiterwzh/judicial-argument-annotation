@@ -17,7 +17,22 @@ record PropositionComparison(Range range, List<Item> common, List<Group> groups,
 
     record Group(String id, List<Candidate> candidates) {}
 
-    private record Key(int start, int end, List<String> labels) {}
+    private record Key(int start, int end, List<String> labels) {
+        Key(Item item) {
+            this(item.start(), item.end(), item.labels());
+        }
+    }
+
+    List<Item> outsideCandidates(List<Item> items) {
+        var keys = new HashSet<Key>();
+        for (var group : groups) {
+            for (var candidate : group.candidates) keys.add(new Key(candidate.item));
+        }
+        return items.stream()
+                .filter(item -> !keys.contains(new Key(item)))
+                .sorted(Comparator.comparingInt(Item::start))
+                .toList();
+    }
 
     static PropositionComparison compare(String text, List<Label> labels, List<Submission> submissions) {
         if (submissions.size() < 2) throw new IllegalArgumentException("至少需要两份提交。");
@@ -30,7 +45,7 @@ record PropositionComparison(Range range, List<Item> common, List<Group> groups,
             var issues = Elements.check(labels, text, submission.range, submission.items, true);
             if (!issues.isEmpty()) throw new IllegalArgumentException(issues.getFirst().message());
             for (var item : submission.items) {
-                var key = new Key(item.start(), item.end(), item.labels());
+                var key = new Key(item);
                 var candidate =
                         buckets.computeIfAbsent(
                                 key,
