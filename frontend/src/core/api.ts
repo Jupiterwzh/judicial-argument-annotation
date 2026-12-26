@@ -99,6 +99,7 @@ export function createApi(adjudicating = false) {
   // 响应丢失时，同一版本的同一写入必须沿用原请求标识。
   const pending = new Map<string, string>()
   return {
+    clear: () => pending.clear(),
     list: () => request<Summary[]>(base),
     load: (id: string) => copy(base + '/' + encodeURIComponent(id)),
     async write(
