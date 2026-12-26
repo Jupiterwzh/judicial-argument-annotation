@@ -6,13 +6,7 @@ import static cn.edu.nju.annotation.Elements.Issue;
 import static cn.edu.nju.annotation.Elements.Item;
 import static cn.edu.nju.annotation.Elements.Range;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -57,8 +51,6 @@ class Assignments {
         WITHDRAW
     }
 
-    private record Receipt(String digest, String result) {}
-
     private static final String ASSIGNED =
             """
             from document d join assignment a on d.id = a.document_id
@@ -67,12 +59,12 @@ class Assignments {
             where a.actor = ? and t.id = ? and a.assigned and not d.excluded
             """;
     private final JdbcTemplate jdbc;
-    private final ObjectMapper mapper;
+    private final StoredRequests requests;
     private final RuleCatalog catalog;
 
-    Assignments(JdbcTemplate jdbc, ObjectMapper mapper, RuleCatalog catalog) {
+    Assignments(JdbcTemplate jdbc, StoredRequests requests, RuleCatalog catalog) {
         this.jdbc = jdbc;
-        this.mapper = mapper;
+        this.requests = requests;
         this.catalog = catalog;
     }
 
@@ -116,8 +108,8 @@ class Assignments {
                             var data =
                                     new Data(
                                             new Range(rs.getInt(6), rs.getInt(7)),
-                                            decode(rs.getString(8), new TypeReference<>() {}),
-                                            decode(rs.getString("relation_rows"), new TypeReference<>() {}),
+                                            requests.decode(rs.getString(8), new TypeReference<>() {}),
+                                            requests.decode(rs.getString("relation_rows"), new TypeReference<>() {}),
                                             rs.getInt("next_number"));
                             if (task.equals(RELATIONS)) {
                                 var version = rs.getString("basis_version");
@@ -158,28 +150,21 @@ class Assignments {
             Function<State, T> copy) {
         jdbc.queryForObject("select id from demo_task where id = ? for update", String.class, task);
         State state = read(task, id, true);
-        String digest = digest(json(List.of(id, op, change)));
-        if (key != null) {
-            if (key.isBlank() || key.length() > 128 || key.contains("\0")) throw new Failure(400, "请求键无效。");
-            var receipts =
-                    jdbc.query(
-                            "select digest, result from receipt where actor = ? and request_key = ?",
-                            (rs, i) -> new Receipt(rs.getString(1), rs.getString(2)),
-                            ACTOR,
-                            key);
-            if (!receipts.isEmpty()) {
-                var prior = receipts.getFirst();
-                if (!prior.digest.equals(digest)) throw reused();
-                try {
-                    return mapper.readValue(prior.result, response);
-                } catch (JsonProcessingException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-        }
-        boolean withdrawing = op == Operation.WITHDRAW;
-        state.check(change.version(), change.binding(), withdrawing);
-        Data data = withdrawing ? state.data : validate.apply(state);
+        return requests.execute(
+                ACTOR,
+                key,
+                List.of(id, op, change),
+                response,
+                () -> {
+                    boolean withdrawing = op == Operation.WITHDRAW;
+                    state.check(change.version(), change.binding(), withdrawing);
+                    Data data = withdrawing ? state.data : validate.apply(state);
+                    update(task, id, op, state.version, data);
+                    return copy.apply(read(task, id, false));
+                });
+    }
+
+    private void update(String task, String id, Operation op, long version, Data data) {
         int updated;
         if (task.equals(RELATIONS)) {
             updated =
@@ -188,12 +173,12 @@ class Assignments {
                             update assignment set relation_rows=?::jsonb, next_number=?, submitted=?, version=version+1
                             where document_id=? and actor=? and version=?
                             """,
-                            json(data.rows),
+                            requests.json(data.rows),
                             data.nextNumber,
                             op == Operation.SUBMIT,
                             id,
                             ACTOR,
-                            state.version);
+                            version);
         } else {
             updated =
                     jdbc.update(
@@ -203,59 +188,18 @@ class Assignments {
                             """,
                             data.range.start(),
                             data.range.end(),
-                            json(data.items),
+                            requests.json(data.items),
                             op == Operation.SUBMIT,
                             id,
                             ACTOR,
-                            state.version);
+                            version);
         }
         if (updated != 1) throw stale();
         jdbc.update("update demo_task set revision = revision + 1 where id = ?", task);
-        T result = copy.apply(read(task, id, false));
-        if (key != null
-                && jdbc.update(
-                                """
-                                insert into receipt(actor,request_key,digest,result) values (?,?,?,?::jsonb) on conflict do nothing
-                                """,
-                                ACTOR,
-                                key,
-                                digest,
-                                json(result))
-                        != 1) throw reused();
-        return result;
-    }
-
-    private static Failure reused() {
-        return new Failure(409, "请求键已用于另一项操作。");
     }
 
     private static Failure stale() {
         return new Failure(409, "文书、分配或标注已有更新，请核对最新内容。");
-    }
-
-    private static String digest(String value) {
-        try {
-            return HexFormat.of()
-                    .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private String json(Object value) {
-        try {
-            return mapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private <T> T decode(String value, TypeReference<T> type) {
-        try {
-            return mapper.readValue(value, type);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     static final class Failure extends RuntimeException {
