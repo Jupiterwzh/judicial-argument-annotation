@@ -52,15 +52,14 @@ function pending() {
 }
 
 function locateGroup(id: string) {
-  if (disabled) return
+  if (disabled || !w.pending.some((group) => group.id === id)) return
   switchTab('groups')
-  if (w.review?.confirmed.includes(id)) expanded.value.add(id)
   nextTick(() => {
     const article = list.value?.querySelector<HTMLElement>(
       `article[data-group="${CSS.escape(id)}"]`,
     )
     if (!article) return
-    article.querySelector<HTMLElement>('.summary, .choice')?.focus({ preventScroll: true })
+    article.querySelector<HTMLElement>('.choice')?.focus({ preventScroll: true })
     article.scrollIntoView({ block: 'start' })
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
       article.animate([{ borderColor: 'var(--teal)', backgroundColor: '#e0f5f1' }, {}], 900)
@@ -107,7 +106,7 @@ function decide(id: string, decision: GroupDecision) {
   })
 }
 
-defineExpose({ tab, results: () => switchTab('results'), pending, locateGroup })
+defineExpose({ results: () => switchTab('results'), pending, locateGroup })
 
 // 点击取舍后，指针离开原控件前不再预览。用控件判定，避免取舍后条目对象重建。
 let pointerTarget: EventTarget | null = null

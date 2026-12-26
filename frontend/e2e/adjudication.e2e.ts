@@ -18,7 +18,7 @@ async function screenshot(page: Page, path?: string) {
   if (path) await page.screenshot({ path, animations: 'disabled' })
 }
 
-async function expectGroupNumbers(page: Page, copy: ReviewCopy) {
+async function expectGroupNumbers(page: Page, copy: ReviewCopy, confirmed: string[] = []) {
   const source = page.locator('#source')
   const { start, end } = copy.range
   const selected = await source.evaluate((element) => {
@@ -38,10 +38,16 @@ async function expectGroupNumbers(page: Page, copy: ReviewCopy) {
     }),
   )
   expect(numbers).toEqual(
-    copy.groups.map(({ candidates }, index) => [
-      '"' + (index + 1) + '"',
-      Math.min(...candidates.map(({ item }) => item.start)) - start,
-    ]),
+    copy.groups.flatMap(({ id, candidates }, index) =>
+      confirmed.includes(id)
+        ? []
+        : [
+            [
+              '"' + (index + 1) + '"',
+              Math.min(...candidates.map(({ item }) => item.start)) - start,
+            ],
+          ],
+    ),
   )
 }
 
@@ -239,7 +245,7 @@ test('按来源预览和批量取舍，组号始终对应原文起点，确认�
   await expect(marks).toHaveCount(initial.items.length)
   await button(page, '撤销').click()
   await first.getByRole('button', { name: '确认本组' }).click()
-  await expectGroupNumbers(page, initial)
+  await expectGroupNumbers(page, initial, ['G1'])
   await first.getByRole('button', { name: /已保留 2 条/ }).click()
   await expect(source('甲')).toBeDisabled()
   await expect(source('丙')).toBeDisabled()
@@ -254,8 +260,8 @@ test('按来源预览和批量取舍，组号始终对应原文起点，确认�
   await expect(page.getByText('已确认 1 / 3')).toBeVisible()
 })
 
-test('原文组号和对应文字可反复定位并展开分歧，保留编辑入口和裁定进度', async ({ page }) => {
-  await openReview(page, 'review-01')
+test('仅待处理组保留原文定位入口，确认后点击命题查看结果，改判恢复原组号', async ({ page }) => {
+  const { initial } = await openReview(page, 'review-01')
   const groups = button(page, '分歧比对')
   const results = button(page, '裁定结果')
   const first = dispute(page, 'G1')
@@ -269,11 +275,18 @@ test('原文组号和对应文字可反复定位并展开分歧，保留编辑�
   await expect(button(page, '撤销')).toBeDisabled()
 
   await choice(page, 'G1', 0).click()
-  await first.getByRole('button', { name: '确认本组' }).click()
   await results.click()
   await retained.click()
-  await expect(first.locator('.summary')).toHaveAttribute('aria-expanded', 'true')
-  await expect(first.locator('.summary')).toBeInViewport({ ratio: 1 })
+  await expect(groups).toHaveAttribute('aria-pressed', 'true')
+  await first.getByRole('button', { name: '确认本组' }).click()
+  await expectGroupNumbers(page, initial, ['G1'])
+  await expect(page.locator('#source [data-group="G1"]')).toHaveCount(0)
+  await retained.click()
+  await expect(results).toHaveAttribute('aria-pressed', 'true')
+  await expect(retained).toHaveClass(/selected/)
+  await expect(page.locator('[data-edge]')).toHaveCount(0)
+  await groups.click()
+  await expect(first.locator('.summary')).toHaveAttribute('aria-expanded', 'false')
   await third.getByRole('button', { name: '全部舍弃' }).click()
   await dispute(page, 'G2').getByRole('button', { name: '全部舍弃' }).click()
   await results.click()
@@ -281,20 +294,19 @@ test('原文组号和对应文字可反复定位并展开分歧，保留编辑�
   await expect(results).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('[data-edge]')).toHaveCount(2)
 
-  await page.locator('#source [data-group="G3"]').click()
-  await expect(third.locator('.summary')).toHaveAttribute('aria-expanded', 'true')
-  await expect(third.locator('.summary')).toContainText('已舍弃')
-  await expect(third.locator('.summary')).toBeInViewport({ ratio: 1 })
-  await expect(page.locator('[data-edge]')).toHaveCount(0)
+  await expect(page.locator('#source [data-group], #source [data-group-number]')).toHaveCount(0)
+  await groups.click()
   await page.setViewportSize({ width: 390, height: 844 })
+  await first.locator('.summary').click()
+  await first.getByRole('button', { name: '改判' }).click()
+  await expectGroupNumbers(page, initial, ['G2', 'G3'])
   await button(page, '查看第 1 组').click()
-  await expect(first.locator('.summary')).toBeInViewport({ ratio: 1 })
-  await button(page, '查看第 3 组').click()
-  await expect(third.locator('.summary')).toBeInViewport({ ratio: 1 })
-  await expect(third.locator('.summary')).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByText('已确认 3 / 3')).toBeVisible()
+  await expect(first.locator('header')).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await button(page, '撤销').click()
+  await expect(page.getByText('已确认 3 / 3')).toBeVisible()
+  await button(page, '撤销').click()
+  await expectGroupNumbers(page, initial, ['G1', 'G3'])
   await expect(dispute(page, 'G2')).toContainText('待处理')
   await expect(page.getByText('已确认 2 / 3')).toBeVisible()
 })
@@ -452,10 +464,7 @@ test('未选条目不限制缩短范围，越界条目禁用且仍可查看，�
   await resize(page, 'start', '原告已依约提供劳务，')
   await button(page, '应用范围').click()
   await expect(page.locator('#source')).toHaveText(/^原告已依约提供劳务，/)
-  await expect(page.locator('#source [data-group-number]').first()).toHaveAttribute(
-    'data-group-number',
-    '2',
-  )
+  await expect(page.locator('#source [data-group-number]')).toHaveCount(0)
   await expect(outside).toBeDisabled()
   await expect(outside).toHaveAccessibleDescription(/超出裁判理由范围/)
   await expect(choice(page, 'G1', 2)).toBeDisabled()
@@ -569,11 +578,10 @@ test('改判前指出跨组冲突，继续后仅受影响的组需要重新确�
   await draw(page, spanning)
   const mark = page.locator('#source [data-id]').filter({ hasText: spanning })
   await expect(mark).toHaveCount(1)
-  await expectGroupNumbers(page, initial)
-  await mark.getByRole('button', { name: '查看第 3 组' }).click()
-  await expect(dispute(page, 'G3').locator('.summary')).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('#source [data-group], #source [data-group-number]')).toHaveCount(0)
+  await button(page, '分歧比对').click()
   const second = dispute(page, 'G2')
-  await mark.locator('[data-group="G2"]').click()
+  await second.locator('.summary').click()
   await expect(second.locator('.summary')).toHaveAttribute('aria-expanded', 'true')
   await second.getByRole('button', { name: '改判' }).click()
   const dialog = page.getByRole('dialog', { name: '确认改判' })
@@ -593,7 +601,7 @@ test('改判前指出跨组冲突，继续后仅受影响的组需要重新确�
     '11000 元，' + middle,
   )
   await page.keyboard.press('Escape')
-  await expectGroupNumbers(page, initial)
+  await expect(page.locator('#source [data-group], #source [data-group-number]')).toHaveCount(0)
 })
 
 test('确认后按原序折叠，刷新后可展开改判，补划定稿后只能查看', async ({ page }) => {
@@ -791,9 +799,9 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await expect(button(page, '重新比对')).toHaveCount(0)
   await expect(button(page, '撤回提交')).toHaveCount(0)
   await expect(button(page, '好的')).toHaveCount(0)
-  await button(page, '查看第 2 组').click()
-  await expect(comparison).toHaveAttribute('aria-pressed', 'true')
-  await expect(summary('G2')).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('#source [data-group], #source [data-group-number]')).toHaveCount(0)
+  await comparison.click()
+  await expand('G2')
   await collapsed('G3', '已舍弃')
   await expand('G3')
   await expect(page.locator('#source .focused')).toHaveText('原告主张另有劳务报酬 600 元，')
