@@ -56,7 +56,4 @@ function append() {
 .relation-tools {
   gap: inherit;
 }
-.relation-tools[inert] {
-  opacity: 0.44;
-}
 </style>

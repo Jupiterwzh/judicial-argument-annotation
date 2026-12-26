@@ -244,9 +244,37 @@ test('按来源预览和批量取舍，组号始终对应原文起点，确认�
   await source('丙').click()
   await expect(marks).toHaveCount(initial.items.length)
   await button(page, '撤销').click()
+  const layout = () =>
+    first.evaluate((card) => {
+      const header = card.querySelector('header button')!.getBoundingClientRect()
+      const source = card.querySelector('.source-controls button')!
+      const choice = card.querySelector('.choice')!
+      const style = (node: Element) => {
+        const { backgroundColor, color, opacity } = getComputedStyle(node)
+        return { backgroundColor, color, opacity }
+      }
+      return {
+        headerWidth: header.width,
+        headerHeight: header.height,
+        sourceOffset: source.getBoundingClientRect().top - header.top,
+        choiceOffset: choice.getBoundingClientRect().top - header.top,
+        source: style(source),
+        choice: style(choice),
+        excerpt: style(choice.querySelector('.excerpt')!).color,
+        tag: getComputedStyle(choice.querySelector('.tag')!).filter,
+      }
+    })
+  const before = await layout()
+  expect(before.headerHeight).toBeGreaterThanOrEqual(44)
+  expect(Math.round(before.headerWidth)).toBe(await first.evaluate((card) => card.clientWidth))
+  expect(before.source).toEqual(before.choice)
+  expect(before.source.opacity).toBe('1')
+  expect(before.excerpt).toBe(before.source.color)
+  expect(before.tag).toBe('grayscale(1)')
   await first.getByRole('button', { name: '确认本组' }).click()
   await expectGroupNumbers(page, initial, ['G1'])
   await first.getByRole('button', { name: /已保留 2 条/ }).click()
+  expect(await layout()).toEqual(before)
   await expect(source('甲')).toBeDisabled()
   await expect(source('丙')).toBeDisabled()
   await source('甲').hover()
@@ -617,7 +645,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   const expand = async (id: string) => {
     await summary(id).click()
     await expect(summary(id)).toHaveAttribute('aria-expanded', 'true')
-    await expect(group(id).getByText('原始条目')).toBeVisible()
+    await expect(group(id).getByRole('group', { name: '本组来源' })).toBeVisible()
     await expect(group(id).getByText('当前裁定')).toBeVisible()
     await expect(group(id).locator('.choice').first()).toBeVisible()
   }
