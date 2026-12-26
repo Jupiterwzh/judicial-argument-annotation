@@ -37,6 +37,7 @@ export function proposals(group: Group, sources: string[]): Proposal[] {
       .filter((candidate) => candidate.sources.includes(source))
       .map((candidate) => candidate.item)
       .sort((a, b) => a.start - b.start)
+    if (!items.length) continue
     const key = JSON.stringify(items.map((item) => item.id))
     const plan = plans.get(key)
     if (plan) plan.sources.push(source)
