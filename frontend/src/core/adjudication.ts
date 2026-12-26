@@ -75,6 +75,19 @@ export function sameItem(a: Segment, b: Segment) {
   return a.start === b.start && a.end === b.end && a.labels.join('/') === b.labels.join('/')
 }
 
+export function originalRows(submissions: Comparison['submissions']) {
+  const rows = new Map<string, { item: Segment; sources: string[] }>()
+  for (const { source, items } of submissions) {
+    for (const item of items) {
+      const key = JSON.stringify([item.start, item.end, item.labels])
+      const row = rows.get(key)
+      if (row) row.sources.push(source)
+      else rows.set(key, { item, sources: [source] })
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.item.start - b.item.start)
+}
+
 export function decisionSummary(plans: Proposal[], kept: Segment[]) {
   if (!kept.length) return '已舍弃'
   const match = plans.find(

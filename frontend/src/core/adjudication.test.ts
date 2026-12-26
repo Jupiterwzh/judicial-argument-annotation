@@ -1,6 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWorkbench } from './index'
-import { decisionSummary, proposals, sharedItems, type ReviewCopy } from './adjudication'
+import {
+  decisionSummary,
+  originalRows,
+  proposals,
+  sharedItems,
+  type ReviewCopy,
+} from './adjudication'
 
 const text = '𠮷乙丙丁戊己'
 const range = { start: 0, end: 6 }
@@ -60,6 +66,20 @@ async function setup(initial = copy) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('原始提交按原文顺序列出所有标注，同范围异标签分列，同标签合并来源', () => {
+  const alternate = { ...whole, id: 'd', labels: ['SM'] }
+  const rows = originalRows([
+    { source: '甲', range, items: [common] },
+    { source: '乙', range, items: [whole, { ...common, id: 'e' }] },
+    { source: '丙', range, items: [alternate] },
+  ])
+  expect(rows).toEqual([
+    { item: whole, sources: ['乙'] },
+    { item: alternate, sources: ['丙'] },
+    { item: common, sources: ['甲', '乙'] },
+  ])
+})
 
 it('五人提交按整组分段与标签合并，相同方案中的共享条目只提取一次', () => {
   const [first, second] = split
