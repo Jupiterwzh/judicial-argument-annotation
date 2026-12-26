@@ -12,9 +12,6 @@ export interface Group {
 }
 
 export interface Comparison {
-  legacyCoverage?: boolean
-  legacyConfirmation?: boolean
-  supportsEditingBase?: boolean
   submissions: { source: string; range: Span; items: Segment[] }[]
   groups: Group[]
 }
@@ -63,11 +60,8 @@ export function sharedItems(plans: Proposal[]) {
 }
 
 export type ReviewCopy = Omit<DocumentCopy, 'canWithdraw' | 'review' | 'comparison'> &
-  Pick<Comparison, 'groups' | 'submissions' | 'legacyCoverage'> & {
-    confirmed: string[]
-    editingBase?: Review['editingBase'] | null
-    rangeConfirmed?: boolean
-  }
+  Comparison &
+  Review
 
 export function rangeNoticeKey(doc: DocumentCopy) {
   if (!doc.comparison || doc.submitted) return
@@ -150,18 +144,11 @@ export function affects(group: Group, item: Segment) {
 }
 
 export function asWorkbenchCopy(copy: ReviewCopy): DocumentCopy {
-  const { submissions, groups, legacyCoverage, rangeConfirmed, confirmed, editingBase, ...common } =
-    copy
+  const { submissions, groups, confirmed, editingBase, ...common } = copy
   return {
     ...common,
     canWithdraw: false,
-    review: { confirmed, ...(editingBase && { editingBase }) },
-    comparison: {
-      submissions,
-      groups,
-      legacyCoverage,
-      legacyConfirmation: rangeConfirmed !== undefined,
-      supportsEditingBase: editingBase !== undefined,
-    },
+    review: { confirmed, editingBase },
+    comparison: { submissions, groups },
   }
 }

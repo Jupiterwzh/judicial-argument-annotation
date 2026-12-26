@@ -10,7 +10,6 @@ import static cn.edu.nju.annotation.PropositionComparison.Group;
 import static cn.edu.nju.annotation.PropositionComparison.Submission;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,14 +18,11 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.client.RestClient;
 
 class AdjudicationsTest {
@@ -91,8 +87,6 @@ class AdjudicationsTest {
                     .containsExactly("review-01", "review-02");
             assertThat(status(api.get().uri("/adjudications/01"))).isEqualTo(403);
             assertThat(status(api.get().uri("/documents/review-01"))).isEqualTo(403);
-            var response = api.get().uri(FIRST).retrieve().body(JsonNode.class);
-            assertThat(response.path("editingBase").isNull()).isTrue();
             initial = get(api, FIRST);
             checkProposals(initial);
             assertThat(initial.items()).isNotEmpty();
@@ -192,15 +186,12 @@ class AdjudicationsTest {
             var left = initial.submissions().getFirst().range();
             var right = initial.submissions().get(1).range();
             assertThat(initial.range()).isEqualTo(new Range(left.start(), right.end()));
-            assertThat(initial.legacyCoverage()).isFalse();
             int start = left.end();
             int end = right.start();
             var crossing = new Item("cross", start, end, initial.text().substring(start, end), List.of("SF"));
             var confirmed = initial.groups().stream().map(Group::id).toList();
             var change =
                     new Change(initial.version(), initial.binding(), initial.range(), List.of(crossing), confirmed);
-            assertThat(status(api.put().uri(SECOND + "/draft").body(Map.of("ranges", List.of(left, right)))))
-                    .isEqualTo(400);
             try (var threads = Executors.newFixedThreadPool(2)) {
                 var gate = new CountDownLatch(1);
                 Callable<Integer> save =
@@ -239,20 +230,7 @@ class AdjudicationsTest {
             var api = client(context);
             var initial = get(api, SECOND);
             var proposal = initial.submissions().getFirst().items();
-            var selected =
-                    Map.of(
-                            "version",
-                            initial.version(),
-                            "binding",
-                            initial.binding(),
-                            "range",
-                            initial.range(),
-                            "rangeConfirmed",
-                            false,
-                            "items",
-                            proposal,
-                            "confirmed",
-                            List.of());
+            var selected = new Change(initial.version(), initial.binding(), initial.range(), proposal, List.of());
             assertThat(status(api.put().uri(SECOND + "/draft").body(selected))).isEqualTo(200);
             var saved = get(api, SECOND);
             var shortened = new Range(initial.range().start(), proposal.getFirst().end() - 1);
@@ -278,125 +256,6 @@ class AdjudicationsTest {
             var retry = new Change(narrowed.version(), narrowed.binding(), shortened, proposal, List.of());
             assertThat(status(api.put().uri(SECOND + "/draft").body(retry))).isEqualTo(422);
             assertThat(get(api, SECOND)).isEqualTo(narrowed);
-        }
-    }
-
-    @Test
-    void migratesPreviousCoverageOnceAndPreservesLockedItemsAndBasis() {
-        Copy single;
-        Copy draft;
-        try (var context = start()) {
-            var api = client(context);
-            var first = get(api, FIRST);
-            single = api.put().uri(FIRST + "/draft").body(decided(first, first.items())).retrieve().body(Copy.class);
-            var second = get(api, SECOND);
-            var change = decided(second, second.submissions().getFirst().items());
-            assertThat(status(api.put().uri(SECOND + "/draft").body(change))).isEqualTo(200);
-            draft = get(api, SECOND);
-            var jdbc = context.getBean(JdbcTemplate.class);
-            jdbc.update(
-                    """
-                    update proposition_adjudication set work=(work-'range')||jsonb_build_object('rangeConfirmed',true,'ranges',
-                        case when document_id='review-01' then jsonb_build_array(work->'range')
-                        else jsonb_build_array(submissions->0->'range',submissions->1->'range') end)
-                    """);
-            jdbc.update(
-                    """
-                    insert into document(id,task_id,title,body,body_version)
-                    select 'legacy',task_id,title,body,body_version from document where id='review-02'
-                    """);
-            jdbc.update(
-                    """
-                    insert into document(id,task_id,title,body,body_version)
-                    select 'outside',task_id,title,body,body_version from document where id='review-02'
-                    """);
-            jdbc.update(
-                    """
-                    insert into proposition_adjudication(document_id,submissions,actor,version,work)
-                    select 'outside',submissions,actor,version,(work-'ranges')||jsonb_build_object('range',submissions->1->'range')
-                    from proposition_adjudication where document_id='review-02'
-                    """);
-            jdbc.update(
-                    """
-                    insert into proposition_adjudication(document_id,submissions,actor,version,work,finalized_at,finalized_by)
-                    select 'legacy',submissions,actor,version,work,now(),actor
-                    from proposition_adjudication where document_id='review-02'
-                    """);
-            jdbc.execute("alter table relation_basis add column ranges jsonb");
-            jdbc.update(
-                    """
-                    insert into relation_basis(document_id,version,range_start,range_end,items,ranges)
-                    select document_id,version,?,?,work->'items',work->'ranges'
-                    from proposition_adjudication where document_id='legacy'
-                    """,
-                    draft.range().start(),
-                    draft.range().end());
-            jdbc.update(
-                    """
-                    insert into receipt(actor,request_key,digest,result)
-                    select actor,'prior-key','prior-digest',work from proposition_adjudication where document_id='review-02'
-                    """);
-        }
-        try (var context = start()) {
-            var api = client(context);
-            var jdbc = context.getBean(JdbcTemplate.class);
-            new ResourceDatabasePopulator(new ClassPathResource("schema.sql"))
-                    .execute(context.getBean(DataSource.class));
-            assertThat(get(api, FIRST)).isEqualTo(single);
-            var repaired = get(api, "/adjudications/outside");
-            assertThat(repaired.legacyCoverage()).isTrue();
-            assertThat(repaired.items()).isEqualTo(draft.items());
-            assertThat(repaired.confirmed()).isEqualTo(draft.confirmed());
-            assertThat(repaired.range()).isEqualTo(new Range(draft.items().getFirst().start(), draft.range().end()));
-            assertThat(repaired.version()).isEqualTo(draft.version() + 1);
-            assertThat(status(api.put().uri("/adjudications/outside/draft").body(decided(repaired, repaired.items()))))
-                    .isEqualTo(200);
-            assertThat(get(api, "/adjudications/outside").legacyCoverage()).isFalse();
-            assertThat(
-                            jdbc.queryForObject(
-                                    """
-                                    select count(*) from proposition_adjudication
-                                    where document_id='outside' and legacy_work->'range'=submissions->1->'range'
-                                    """,
-                                    Integer.class))
-                    .isOne();
-            var converted = get(api, SECOND);
-            assertThat(converted.range()).isEqualTo(draft.range());
-            assertThat(converted.version()).isEqualTo(draft.version() + 1);
-            assertThat(converted.legacyCoverage()).isTrue();
-            assertThat(converted.confirmed()).isEqualTo(draft.confirmed());
-            assertThat(converted.items()).isEqualTo(draft.items());
-            assertThat(
-                            status(
-                                    api.put()
-                                            .uri(SECOND + "/draft")
-                                            .header("Idempotency-Key", "prior-key")
-                                            .body(decided(converted, converted.items()))))
-                    .isEqualTo(409);
-            var restored =
-                    api.put()
-                            .uri(SECOND + "/draft")
-                            .body(decided(converted, converted.items()))
-                            .retrieve()
-                            .body(Copy.class);
-            assertThat(restored.legacyCoverage()).isFalse();
-            var sealed = get(api, "/adjudications/legacy");
-            assertThat(sealed.submitted()).isTrue();
-            assertThat(sealed.legacyCoverage()).isTrue();
-            assertThat(sealed.version()).isEqualTo(draft.version());
-            assertThat(sealed.range()).isEqualTo(draft.range());
-            assertThat(sealed.items()).isEqualTo(draft.items());
-            assertThat(status(api.post().uri("/adjudications/legacy/reset").body(decided(sealed, sealed.items()))))
-                    .isEqualTo(409);
-            assertThat(
-                            jdbc.queryForObject(
-                                    """
-                                    select count(*) from proposition_adjudication a join relation_basis b using(document_id)
-                                    where document_id='legacy' and a.legacy_work->'ranges'=b.ranges and a.legacy_work->'items'=b.items
-                                        and a.work->'range'=jsonb_build_object('start',b.range_start,'end',b.range_end)
-                                    """,
-                                    Integer.class))
-                    .isOne();
         }
     }
 

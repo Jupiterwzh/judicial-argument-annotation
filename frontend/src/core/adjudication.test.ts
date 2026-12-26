@@ -52,7 +52,6 @@ const copy: ReviewCopy = {
   ],
   range,
   confirmed: [],
-  editingBase: null,
   items: [common],
 }
 
@@ -216,25 +215,9 @@ it('核实时发现较新版本则保留本地裁定并停写，权限失效时�
   expect(w.dirty).toBe(false)
 })
 
-it('旧版服务没有连续范围时禁止打开和保存裁定副本', async () => {
-  const fetch = vi
-    .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(Response.json([copy]))
-    .mockResolvedValueOnce(Response.json({ ...copy, range: undefined, ranges: [range] }))
-  vi.stubGlobal('fetch', fetch)
-  const w = useWorkbench(undefined, true)
-  expect(await w.init()).toBe(false)
-  expect(w.error).toContain('版本不匹配')
-  expect(w.doc).toBeNull()
-  expect(await w.save()).toBe(false)
-  expect(fetch).toHaveBeenCalledTimes(2)
-})
-
-it('兼容旧版服务写入，范围分离时直接划选中间文字并保留旧草稿决定', async () => {
-  const legacy = {
+it('各份提交的范围分离时仍可划选中间文字，撤销后保留分歧决定', async () => {
+  const separated = {
     ...copy,
-    legacyCoverage: true,
-    rangeConfirmed: false,
     confirmed: ['g', 'h'],
     groups: [
       { id: 'g', candidates: [{ item: split[0], sources: ['甲'] }] },
@@ -245,21 +228,11 @@ it('兼容旧版服务写入，范围分离时直接划选中间文字并保留�
       { source: '乙', range: { start: 4, end: 6 }, items: [common] },
     ],
   }
-  const { w, fetch } = await setup(legacy)
+  const { w } = await setup(separated)
   expect(w.add(1, 4)).toBe(true)
   expect(w.items[0].text).toBe('乙丙丁')
   expect(w.undo()).toBe(true)
   expect(w.review?.confirmed).toEqual(['g', 'h'])
-  fetch.mockResolvedValueOnce(Response.json({ ...legacy, legacyCoverage: false, version: 2 }))
-  expect(await w.save()).toBe(true)
-  expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
-    version: 1,
-    binding: 'v1',
-    range,
-    items: [common],
-    rangeConfirmed: true,
-    confirmed: ['g', 'h'],
-  })
 })
 
 it('仅当原始提交范围不一致时提醒，按任务绑定和原始范围记忆，与草稿调整无关', () => {
@@ -401,24 +374,6 @@ it('没有分歧时直接编辑，无须逐组确认', async () => {
   expect(w.resolving).toBe(false)
   expect(w.add(0, 1)).toBe(true)
   expect(w.remove(common.id)).toBe(true)
-})
-
-it('旧服务未返回改判快照字段时仍可保存已有手改和改判进度', async () => {
-  const oldCopy = { ...copy, editingBase: undefined }
-  const { w, fetch } = await setup({ ...oldCopy, confirmed: ['g'] })
-  expect(w.redraw(common.id, 4, 5)).toBe(true)
-  expect(w.decide('g', false)).toBe(true)
-  expect(w.review?.editingBase).toBeDefined()
-  const items = [segment(common.id, 4, 5)]
-  fetch.mockResolvedValueOnce(Response.json({ ...oldCopy, version: 2, items }))
-  expect(await w.save()).toBe(true)
-  expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
-    version: 1,
-    binding: copy.binding,
-    range,
-    items,
-    confirmed: [],
-  })
 })
 
 it('手改后改判保留快照，保存重载仍可直接确认，跨阶段撤销重做保留对应基准', async () => {

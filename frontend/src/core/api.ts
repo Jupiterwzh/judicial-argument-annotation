@@ -93,10 +93,7 @@ export function createApi(adjudicating = false) {
   const base = adjudicating ? '/api/adjudications' : '/api/documents'
   async function copy(...args: Parameters<typeof request>) {
     if (!adjudicating) return request<DocumentCopy>(...args)
-    const result = await request<ReviewCopy>(...args)
-    if (!Number.isInteger(result.range?.start) || !Number.isInteger(result.range?.end))
-      throw new ApiError('裁定服务版本不匹配，请更新后端后重新加载。', 409, [])
-    return asWorkbenchCopy(result)
+    return asWorkbenchCopy(await request<ReviewCopy>(...args))
   }
   // 响应丢失时，同一版本的同一写入必须沿用原请求标识。
   const pending = new Map<string, string>()
@@ -110,17 +107,10 @@ export function createApi(adjudicating = false) {
       draft: Draft,
     ) {
       const { version, binding } = doc
-      const content = {
-        range: draft.range,
-        items: draft.items,
-        confirmed: draft.review?.confirmed,
-        ...(doc.comparison?.supportsEditingBase && { editingBase: draft.review?.editingBase }),
-        ...(doc.comparison?.legacyConfirmation && { rangeConfirmed: true }),
-      }
       const payload =
         action === 'withdraw' || action === 'reset'
           ? { version, binding }
-          : { version, binding, ...content }
+          : { version, binding, range: draft.range, items: draft.items, ...draft.review }
       const verb = adjudicating && action === 'submit' ? 'finalize' : action
       const path = `${base}/${encodeURIComponent(doc.id)}/${verb}`
       const body = JSON.stringify(payload)
