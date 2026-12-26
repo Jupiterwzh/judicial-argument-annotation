@@ -152,12 +152,9 @@ export function describeGroup(
   items: Item[],
   range: Span,
   confirmed: boolean,
-  discarding: boolean,
 ) {
   const { plans, ...details } = group
-  const kept = items.filter((item) =>
-    group.candidates.some((c) => c.item.id === item.id || overlaps(c.item, item)),
-  )
+  const kept = items.filter((item) => group.candidates.some((c) => overlaps(c.item, item)))
   const entries = group.candidates.map(({ item }) => assessCandidate(item, kept, range, group))
   const choices = new Map(entries.map((entry) => [entry.item.id, entry]))
   const retained = entries.flatMap((entry) => entry.retained ?? [])
@@ -176,14 +173,13 @@ export function describeGroup(
     ...details,
     retained,
     confirmed,
-    discarding,
     kept,
     modified,
     options,
     choices,
     summary: confirmed ? summary : undefined,
-    canConfirm: !!kept.length || discarding,
-    canDiscard: !modified.length || !!retained.length,
+    canConfirm: !!kept.length,
+    canDiscard: !modified.length,
   }
 }
 
