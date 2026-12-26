@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { Segment, Span, Workbench } from './core'
-import { affects, sameItem, type Group, type Proposal } from './core/adjudication'
+import { affects, originalRows, sameItem, type Group, type Proposal } from './core/adjudication'
 import { inside } from './core/annotations'
 import GroupProposals from './GroupProposals.vue'
 import { useLabelStyles } from './labelStyle'
@@ -17,54 +17,37 @@ const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'gro
 const list = ref<HTMLElement>()
 const expanded = ref(new Set<string>())
 const decisions = computed(() => new Map(w.decisions.map((d) => [d.id, d])))
-const label = ref('')
 const styles = useLabelStyles(w)
 const labels = computed(() => new Map(w.labels.map((entry) => [entry.code, entry.name])))
 const submissions = computed(() => w.doc!.comparison!.submissions)
 const sources = computed(() => submissions.value.map((entry) => entry.source))
-const rows = computed(() => {
-  const items: { item: Segment; sources: string[] }[] = []
-  for (const { source, items: entries } of submissions.value) {
-    for (const item of entries) {
-      const row = items.find((entry) => sameItem(entry.item, item))
-      if (row) row.sources.push(source)
-      else items.push({ item, sources: [source] })
-    }
-  }
-  return items.sort((a, b) => a.item.start - b.item.start)
-})
-
-function matches(item: Segment) {
-  return !label.value || item.labels.includes(label.value)
-}
+const rows = computed(() => originalRows(submissions.value))
 
 const groups = computed(() =>
-  w.groups
-    .map((group, index) => {
-      const { candidates } = group
-      const decision = decisions.value.get(group.id)
-      const selected = candidates
-        .filter(({ item }) => w.items.some((other) => sameItem(item, other)))
-        .map(({ item }) => item.id)
-      const modified = w.items.filter(
-        (item) => affects(group, item) && !candidates.some((c) => sameItem(c.item, item)),
-      )
-      const first = candidates[0].item
-      const boundsDiffer = candidates.some(
-        ({ item }) => item.start !== first.start || item.end !== first.end,
-      )
-      const labelsDiffer = candidates.some(({ item }) => item.labels.at(-1) !== first.labels.at(-1))
-      const difference =
-        candidates.length === 1
-          ? '部分提交'
-          : boundsDiffer
-            ? labelsDiffer
-              ? '范围和标签不同'
-              : '范围不同'
-            : '标签不同'
-      return { group, index, decision, selected, modified, difference }
-    })
-    .filter(({ group }) => group.candidates.some(({ item }) => matches(item))),
+  w.groups.map((group, index) => {
+    const { candidates } = group
+    const decision = decisions.value.get(group.id)
+    const selected = candidates
+      .filter(({ item }) => w.items.some((other) => sameItem(item, other)))
+      .map(({ item }) => item.id)
+    const modified = w.items.filter(
+      (item) => affects(group, item) && !candidates.some((c) => sameItem(c.item, item)),
+    )
+    const first = candidates[0].item
+    const boundsDiffer = candidates.some(
+      ({ item }) => item.start !== first.start || item.end !== first.end,
+    )
+    const labelsDiffer = candidates.some(({ item }) => item.labels.at(-1) !== first.labels.at(-1))
+    const difference =
+      candidates.length === 1
+        ? '部分提交'
+        : boundsDiffer
+          ? labelsDiffer
+            ? '范围和标签不同'
+            : '范围不同'
+          : '标签不同'
+    return { group, index, decision, selected, modified, difference }
+  }),
 )
 
 function switchTab(value: typeof tab.value) {
@@ -75,7 +58,6 @@ function switchTab(value: typeof tab.value) {
 
 function pending() {
   switchTab('groups')
-  label.value = ''
   nextTick(() =>
     list.value
       ?.querySelector<HTMLElement>('article:not(.confirmed)')
@@ -85,13 +67,11 @@ function pending() {
 
 function locateGroup(id: string) {
   switchTab('groups')
-  label.value = ''
   nextTick(() =>
     list.value?.querySelector<HTMLElement>(`[data-group="${CSS.escape(id)}"] .excerpt`)?.focus(),
   )
 }
 
-watch(label, () => emit('compare'))
 watch(
   () => w.review?.confirmed ?? [],
   (confirmed, previous) => {
@@ -174,21 +154,15 @@ function discard(event: MouseEvent, group: Group) {
       <button :aria-pressed="tab === 'sources'" :disabled="disabled" @click="switchTab('sources')"
         ><FileSearch />原始提交</button
       >
+      <span v-if="tab === 'groups'" class="push status"
+        >已确认 {{ w.decisions.length }} / {{ w.groups.length }}</span
+      >
+      <span v-else-if="tab === 'sources'" class="push status"
+        >{{ submissions.length }} 份有效提交 · 只读</span
+      >
     </header>
     <div v-show="tab === 'results'" class="results"><slot /></div>
     <template v-if="tab !== 'results'">
-      <div class="row filters">
-        <select v-model="label" aria-label="按标签筛选">
-          <option value="">全部标签</option>
-          <option v-for="entry in w.labels" :key="entry.code" :value="entry.code"
-            >{{ entry.code }} {{ entry.name }}</option
-          >
-        </select>
-        <span v-if="tab === 'groups'" class="push"
-          >已确认 {{ w.decisions.length }} / {{ w.groups.length }}</span
-        >
-        <span v-else class="push">{{ submissions.length }} 份有效提交 · 只读</span>
-      </div>
       <div v-if="tab === 'sources'" class="entries originals">
         <table>
           <thead
@@ -203,7 +177,7 @@ function discard(event: MouseEvent, group: Group) {
           >
           <tbody>
             <tr
-              v-for="{ item, sources } in rows.filter((row) => matches(row.item))"
+              v-for="{ item, sources } in rows"
               :key="item.start + '-' + item.end + '-' + item.labels.at(-1)"
             >
               <td
@@ -219,13 +193,12 @@ function discard(event: MouseEvent, group: Group) {
             </tr>
           </tbody>
         </table>
-        <p v-if="!rows.some((row) => matches(row.item))">没有此标签的标注。</p>
+        <p v-if="!rows.length">暂无原始标注。</p>
       </div>
       <div v-else ref="list" class="entries comparisons">
         <div class="empty" v-if="!groups.length">
-          <strong>{{ label ? '没有匹配的分歧' : '各份提交的标注一致' }}</strong>
-          <button class="outline" v-if="label" @click="label = ''">清除筛选</button>
-          <button class="outline" v-else :disabled="disabled" @click="switchTab('results')"
+          <strong>各份提交的标注一致</strong>
+          <button class="outline" :disabled="disabled" @click="switchTab('results')"
             >查看裁定结果</button
           >
         </div>
@@ -441,6 +414,7 @@ function discard(event: MouseEvent, group: Group) {
 }
 .tabs {
   gap: 6px;
+  flex-wrap: wrap;
   padding: 0 var(--inset);
   border-bottom: 1px solid var(--line);
   min-height: 58px;
@@ -456,21 +430,11 @@ function discard(event: MouseEvent, group: Group) {
   color: var(--teal);
   box-shadow: inset 0 -3px var(--teal);
 }
-.filters {
-  padding: 10px var(--inset);
+.status {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   color: var(--gray);
-  background: #f7f9fb;
-  flex-wrap: wrap;
-}
-select {
-  font: inherit;
-  color: var(--ink);
-  max-width: 40%;
-  height: 32px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  padding: 0 4px;
 }
 .entries {
   padding: 4px var(--inset) 16px;
@@ -564,7 +528,7 @@ td {
 td:first-child {
   min-width: 120px;
 }
-@container (max-width:445px) {
+@container (max-width:520px) {
   .tabs {
     gap: 2px;
     min-height: 44px;
@@ -577,11 +541,11 @@ td:first-child {
   .tabs .lucide {
     display: none;
   }
-  .filters {
-    gap: 6px;
-    padding: 5px var(--inset);
+  .status {
     font-size: 12px;
   }
+}
+@container (max-width:445px) {
   .comparisons article {
     padding: 8px;
   }
