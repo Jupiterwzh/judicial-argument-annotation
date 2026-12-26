@@ -74,7 +74,12 @@ export function describe(segments: Segment[], labels: Label[]): Item[] {
     })
 }
 
-export function validate(range: Draft['range'], items: Item[], points: string[]): Issue[] {
+export function validate(
+  range: Draft['range'],
+  items: Item[],
+  points: string[],
+  ranges = [range],
+): Issue[] {
   const issues: Issue[] = []
   if (!inside(range, { start: 0, end: points.length })) issues.push({ message: '裁判理由范围无效' })
   if (!items.some((item) => item.number !== null)) issues.push({ message: '至少需要一个命题' })
@@ -84,9 +89,10 @@ export function validate(range: Draft['range'], items: Item[], points: string[])
     const { start, end, id, text, complete } = item
     if (!id || seen.has(id)) issues.push({ id, message: '片段标识缺失或重复' })
     seen.add(id)
-    if (!inside(item, range) || points.slice(start, end).join('') !== text) {
+    if (points.slice(start, end).join('') !== text) {
       issues.push({ id, message: '无法在裁判理由中定位片段' })
-    }
+    } else if (!ranges.some((span) => inside(item, span)))
+      issues.push({ id, message: '越界或跨越间隙' })
     if (start < previousEnd) issues.push({ id, message: '与前面的片段重叠' })
     previousEnd = Math.max(previousEnd, end)
     if (!complete) issues.push({ id, message: '请补全标签' })
