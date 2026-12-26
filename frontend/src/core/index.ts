@@ -1,6 +1,13 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
-import { affects, decisionSummary, envelope, proposals, sameItem } from './adjudication'
+import {
+  affects,
+  assessChoice,
+  decisionSummary,
+  envelope,
+  proposals,
+  sameItem,
+} from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -195,27 +202,25 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     })
   }
 
+  function choice(candidates: Segment[]) {
+    return assessChoice(candidates, draft.value.items, range.value)
+  }
+
+  /** 空数组表示明确舍弃。非空时仅补入缺少的条目，若已全部保留则取消这批条目。 */
   function choose(id: string, candidateIds: string[]) {
     const group = groups.value.find((entry) => entry.id === id)
     if (!editable.value || !group || review.value?.confirmed.includes(id)) return false
     const originals = group.candidates.map((entry) => entry.item)
     const chosen = originals.filter((item) => candidateIds.includes(item.id))
     if (chosen.length !== candidateIds.length) return false
-    const replaced = draft.value.items.filter((item) =>
-      originals.some((original) => sameItem(original, item)),
-    )
-    const kept = draft.value.items.filter((item) => !replaced.includes(item))
-    for (const item of chosen) {
-      if (!inside(item, range.value)) return reject('超出裁判理由范围')
-      const conflict = [...kept, ...chosen.filter((other) => other !== item)].find(
-        (other) => other.id === item.id || overlaps(item, other),
-      )
-      if (conflict) return reject('与「' + conflict.text + '」冲突，请先移除或调整该片段')
-    }
+    if (!chosen.length) return replace(choice(originals).retained, [], id)
+    const { selected, retained, additions, reason } = choice(chosen)
+    if (reason) return reject(reason)
+    if (selected) return replace(retained)
+    // 已重划到别处的片段仍占用原标识，重新采纳时保留两者。
     return replace(
-      replaced.map((item) => item.id),
-      chosen,
-      chosen.length === 0 ? id : undefined,
+      [],
+      additions.map((item) => (find(item.id) ? { ...item, id: crypto.randomUUID() } : item)),
     )
   }
 
@@ -408,6 +413,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     decisions,
     origin,
     decide,
+    choice,
     choose,
     reset: () => write('reset'),
     items,

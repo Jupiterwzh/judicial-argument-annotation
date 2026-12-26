@@ -322,13 +322,82 @@ it('裁定无需确认即可开始，拒绝使已有结果越界的范围，未�
   expect(w.origin.get(common.id)).toBe('裁定增改')
 })
 
+it('共享条目不阻止补齐整组，取消采纳只移除该方案，撤销重做和改判同步更新可选状态', async () => {
+  const [first, shared] = split
+  const alternate = { ...first, id: 'd', labels: ['SM'] }
+  const group = {
+    id: 'g',
+    candidates: [
+      { item: first, sources: ['甲'] },
+      { item: shared, sources: ['甲', '丙'] },
+      { item: whole, sources: ['乙'] },
+      { item: alternate, sources: ['丙'] },
+    ],
+  }
+  const { w } = await setup({
+    ...copy,
+    groups: [group],
+    submissions: [...copy.submissions, { source: '丙', range, items: [alternate, shared, common] }],
+  })
+  const other = [alternate, shared]
+  expect(w.choose('g', ['b'])).toBe(true)
+  expect(w.choice([whole]).reason).toContain(shared.text)
+  expect(w.choice(split)).toMatchObject({ selected: false, reason: '', additions: [first] })
+  expect(w.choice(other).reason).toBe('')
+  expect(w.choose('g', ['a', 'b'])).toBe(true)
+  expect(w.choice(split).selected).toBe(true)
+  expect(w.choice(other).reason).toContain(first.text)
+  expect(w.choice([alternate]).reason).toContain(first.text)
+  expect(w.choose('g', ['d', 'b'])).toBe(false)
+  expect(w.choose('g', ['a', 'b'])).toBe(true)
+  expect(w.items.map((item) => item.id)).toEqual(['common'])
+  expect(w.decide('g', true)).toBe(false)
+  expect(w.choice(other).reason).toBe('')
+  expect(w.undo()).toBe(true)
+  expect(w.choice(split).selected).toBe(true)
+  expect(w.redo()).toBe(true)
+  expect(w.choose('g', ['d', 'b'])).toBe(true)
+  expect(w.decide('g', true)).toBe(true)
+  expect(w.decisions[0].summary).toBe('已采纳方案 C')
+  expect(w.decide('g', false)).toBe(true)
+  expect(w.choice(other).selected).toBe(true)
+  expect(w.choose('g', ['d', 'b'])).toBe(true)
+  expect(w.choice(split).reason).toBe('')
+})
+
+it('范围限制作用于实际候选条目，手动重标与原件重叠时阻止采纳，取消不删除额外条目', async () => {
+  const { w } = await setup()
+  expect(w.setRange(1, 6)).toBe(true)
+  expect(w.choice(split).reason).toContain('超出裁判理由范围')
+  expect(w.choice([split[1]]).reason).toBe('')
+  expect(w.undo()).toBe(true)
+  expect(w.choice(split).reason).toBe('')
+  expect(w.add(1, 2)).toBe(true)
+  const custom = w.items[0]
+  expect(w.choice(split).reason).toContain(custom.text)
+  expect(w.choose('g', ['a', 'b'])).toBe(false)
+  expect(w.choose('g', ['a'])).toBe(true)
+  expect(w.choose('g', ['a'])).toBe(true)
+  expect(w.items.map((item) => item.id)).toEqual([custom.id, common.id])
+  expect(w.remove(custom.id)).toBe(true)
+  expect(w.choice(split).reason).toBe('')
+  expect(w.choose('g', ['a'])).toBe(true)
+  expect(w.redraw('a', 3, 4)).toBe(true)
+  expect(w.choose('g', ['a', 'b'])).toBe(true)
+  expect(w.issues).toEqual([])
+  expect(w.choose('g', ['a', 'b'])).toBe(true)
+  expect(w.items.map((item) => item.text)).toEqual(['丁', common.text])
+})
+
 it('整组采纳和逐条取舍可撤销，增改关联片段后撤销该组确认，原提交不变', async () => {
   const { w } = await setup()
   expect(await w.submit()).toBe(false)
   expect(w.choose('g', ['a', 'c'])).toBe(false)
   expect(w.choose('g', ['a', 'b'])).toBe(true)
   expect(w.items.map((item) => item.text)).toEqual(['𠮷', '乙丙', '戊己'])
-  w.choose('g', ['c'])
+  expect(w.choose('g', ['c'])).toBe(false)
+  expect(w.choose('g', ['b'])).toBe(true)
+  expect(w.items.map((item) => item.id)).toEqual(['a', 'common'])
   w.undo()
   expect(w.items.map((item) => item.id)).toEqual(['a', 'b', 'common'])
   w.decide('g', true)

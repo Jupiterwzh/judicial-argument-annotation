@@ -1,4 +1,4 @@
-import { overlaps } from './annotations'
+import { inside, overlaps } from './annotations'
 import type { DocumentCopy, Segment, Span } from './api'
 
 export interface Review {
@@ -80,6 +80,25 @@ export function envelope(spans: Span[]) {
 
 export function sameItem(a: Segment, b: Segment) {
   return a.start === b.start && a.end === b.end && a.labels.join('/') === b.labels.join('/')
+}
+
+export function assessChoice(candidates: Segment[], items: Segment[], range: Span) {
+  const retained: string[] = []
+  const additions: Segment[] = []
+  let reason = ''
+  for (const candidate of candidates) {
+    const match = items.find((item) => sameItem(item, candidate))
+    if (match) {
+      retained.push(match.id)
+      continue
+    }
+    const conflict = items.find((item) => overlaps(item, candidate))
+    if (!inside(candidate, range)) reason = '超出裁判理由范围，请先调整范围'
+    else if (conflict) reason ||= '与已保留的「' + conflict.text + '」冲突，请先移除或调整该片段'
+    else if (additions.some((other) => overlaps(other, candidate))) reason ||= '所选片段互相重叠'
+    additions.push(candidate)
+  }
+  return { selected: !additions.length, retained, additions, reason }
 }
 
 export function originalRows(submissions: Comparison['submissions']) {

@@ -5,6 +5,7 @@ import type { Segment, Span, Workbench } from './core'
 import { affects, originalRows, sameItem, type Group, type Proposal } from './core/adjudication'
 import { inside } from './core/annotations'
 import GroupProposals from './GroupProposals.vue'
+import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
 
 const { w, locked, disabled } = defineProps<{ w: Workbench; locked: boolean; disabled: boolean }>()
@@ -27,9 +28,7 @@ const groups = computed(() =>
   w.groups.map((group, index) => {
     const { candidates } = group
     const decision = decisions.value.get(group.id)
-    const selected = candidates
-      .filter(({ item }) => w.items.some((other) => sameItem(item, other)))
-      .map(({ item }) => item.id)
+    const retained = w.choice(candidates.map(({ item }) => item)).retained
     const modified = w.items.filter(
       (item) => affects(group, item) && !candidates.some((c) => sameItem(c.item, item)),
     )
@@ -46,7 +45,14 @@ const groups = computed(() =>
             ? '范围和标签不同'
             : '范围不同'
           : '标签不同'
-    return { group, index, decision, selected, modified, difference }
+    return {
+      group,
+      index,
+      decision,
+      count: retained.length + modified.length,
+      modified,
+      difference,
+    }
   }),
 )
 
@@ -112,11 +118,8 @@ function adopt(group: Group, plan: Proposal) {
     emit('compare', plan.span)
 }
 
-function toggle(id: string, item: Segment, selected: string[]) {
-  const ids = selected.includes(item.id)
-    ? selected.filter((key) => key !== item.id)
-    : [...selected, item.id]
-  if (w.choose(id, ids)) emit('compare', item)
+function toggle(id: string, item: Segment) {
+  if (w.choose(id, [item.id])) emit('compare', item)
 }
 
 function tag(item: Segment) {
@@ -203,7 +206,7 @@ function discard(event: MouseEvent, group: Group) {
           >
         </div>
         <article
-          v-for="{ group, index, decision, selected, modified, difference } in groups"
+          v-for="{ group, index, decision, count, modified, difference } in groups"
           :key="group.id"
           :data-group="group.id"
           :class="{ confirmed: decision, open: expanded.has(group.id) }"
@@ -240,32 +243,38 @@ function discard(event: MouseEvent, group: Group) {
               :confirmed="!!decision"
               :group="group"
               :sources="sources"
+              :choice="w.choice"
               :locked="locked"
               :disabled="disabled"
               @adopt="adopt(group, $event)"
               @preview="(plan, pin) => emit('preview', plan, pin)"
               @locate="emit('compare', $event)"
-              v-slot="{ item }"
+              v-slot="{ item, state }"
             >
-              <div class="choice" :class="{ kept: selected.includes(item.id) }">
+              <div
+                class="choice"
+                :class="{ kept: state.selected, unavailable: !decision && state.reason }"
+              >
                 <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
                   <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
                   <span v-if="!inside(item, w.range)" class="pending">超出裁判理由范围</span>
                   {{ item.text }}
                 </button>
                 <span v-if="decision" class="verdict">{{
-                  selected.includes(item.id) ? '已保留' : '未保留'
+                  state.selected ? '已保留' : '未保留'
                 }}</span>
-                <button
+                <ToolButton
                   v-else
-                  :aria-pressed="selected.includes(item.id)"
+                  :aria-pressed="state.selected"
+                  :hint="state.selected ? '从裁定结果中移除此条' : '将此条加入裁定结果'"
+                  :disabled-reason="state.reason"
+                  :aria-description="state.reason || undefined"
+                  :explain-on-click="!!state.reason"
                   :disabled="locked"
-                  @click="toggle(group.id, item, selected)"
+                  @click="toggle(group.id, item)"
                 >
-                  <Check v-if="selected.includes(item.id)" />{{
-                    selected.includes(item.id) ? '移除' : '保留'
-                  }}
-                </button>
+                  <Check v-if="state.selected" />{{ state.selected ? '移除' : '保留' }}
+                </ToolButton>
               </div>
             </GroupProposals>
             <div v-if="decision" class="verdict-detail">
@@ -311,8 +320,8 @@ function discard(event: MouseEvent, group: Group) {
               >
               <footer class="row">
                 <span>{{
-                  selected.length + modified.length
-                    ? '保留 ' + (selected.length + modified.length) + ' 条'
+                  count
+                    ? '保留 ' + count + ' 条'
                     : w.discarding.includes(group.id)
                       ? '拟舍弃，待确认'
                       : '请选择方案'
@@ -331,10 +340,7 @@ function discard(event: MouseEvent, group: Group) {
                 >
                 <button
                   class="primary"
-                  :disabled="
-                    locked ||
-                    (!selected.length && !modified.length && !w.discarding.includes(group.id))
-                  "
+                  :disabled="locked || (!count && !w.discarding.includes(group.id))"
                   @click="decide(group.id, true)"
                   >确认本组</button
                 >
@@ -466,6 +472,16 @@ header strong {
 .choice.kept {
   box-shadow: inset 0 0 0 1px #72b8ae;
   background: #f1faf8;
+}
+.choice.unavailable .excerpt {
+  color: var(--gray);
+}
+.choice.unavailable .tag {
+  filter: grayscale(1);
+}
+.choice.unavailable [aria-disabled='true'] {
+  color: var(--gray);
+  background: #e5eaf0;
 }
 .choice > :last-child {
   flex: none;
