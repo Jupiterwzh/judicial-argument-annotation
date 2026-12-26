@@ -53,10 +53,10 @@ class PropositionComparisonTest {
     }
 
     @Test
-    void unionsAdjacentAndOverlappingRangesAndKeepsGaps() {
-        assertThat(
-                        PropositionComparison.union(
-                                List.of(new Range(8, 11), new Range(3, 5), new Range(0, 3), new Range(2, 4))))
-                .containsExactly(new Range(0, 5), new Range(8, 11));
+    void takesEarliestStartAndLatestEndIncludingUnselectedText() {
+        var latest = new Submission("甲", new Range(8, 11), List.of(item("a", 9, 11, "SF")));
+        var earliest = new Submission("乙", new Range(0, 3), List.of(item("b", 1, 3, "SM")));
+        var middle = new Submission("丙", new Range(2, 4), List.of(item("c", 2, 4, "SF")));
+        assertThat(compare(latest, earliest, middle).range()).isEqualTo(FULL);
     }
 }

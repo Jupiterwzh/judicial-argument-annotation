@@ -91,7 +91,7 @@ class AdjudicationService {
         String sql =
                 """
                 select d.title,d.body,d.body_version,t.guide_version,t.label_version,t.stage_open,
-                    a.generation,a.version,a.submissions,a.work,a.finalized_at
+                    a.generation,a.version,a.submissions,a.work,a.finalized_at,a.legacy_work is not null as legacy
                 """
                         + ASSIGNED
                         + " and d.id = ?"
@@ -129,7 +129,8 @@ class AdjudicationService {
                                             rules.entries(),
                                             submissions,
                                             comparison.groups(),
-                                            work.ranges(),
+                                            work.range(),
+                                            rs.getBoolean("legacy"),
                                             work.rangeConfirmed(),
                                             work.items(),
                                             work.confirmed());
@@ -162,18 +163,20 @@ class AdjudicationService {
                             op == Operation.RESET
                                     ? AdjudicationWork.initial(state.comparison)
                                     : new AdjudicationWork(
-                                                    change.ranges(),
+                                                    change.range(),
                                                     change.rangeConfirmed(),
                                                     change.items(),
                                                     change.confirmed())
-                                            .checked(copy.text(), copy.labels(), state.comparison, finalizing);
+                                            .checked(copy, state.comparison, finalizing);
                     jdbc.update(
                             """
                             update proposition_adjudication set work=?::jsonb, version=version+1,
+                                legacy_work=case when ? then null else legacy_work end,
                                 finalized_at=case when ? then now() end, finalized_by=?
                             where document_id=?
                             """,
                             requests.json(work),
+                            work.rangeConfirmed() || op == Operation.RESET,
                             finalizing,
                             finalizing ? actor : null,
                             id);
@@ -186,15 +189,14 @@ class AdjudicationService {
     private void publish(String id, long version, AdjudicationWork work) {
         jdbc.update(
                 """
-                insert into relation_basis(document_id,version,range_start,range_end,items,ranges)
-                values (?,?,?,?,?::jsonb,?::jsonb)
+                insert into relation_basis(document_id,version,range_start,range_end,items)
+                values (?,?,?,?,?::jsonb)
                 """,
                 id,
                 Long.toString(version),
-                work.ranges().getFirst().start(),
-                work.ranges().getLast().end(),
-                requests.json(work.items()),
-                requests.json(work.ranges()));
+                work.range().start(),
+                work.range().end(),
+                requests.json(work.items()));
         jdbc.update(
                 """
                 update demo_task t set stage_open=false

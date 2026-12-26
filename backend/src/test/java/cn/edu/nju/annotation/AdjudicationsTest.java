@@ -16,11 +16,14 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.client.RestClient;
 
 class AdjudicationsTest {
@@ -49,7 +52,7 @@ class AdjudicationsTest {
         return new Change(
                 copy.version(),
                 copy.binding(),
-                copy.ranges(),
+                copy.range(),
                 true,
                 items,
                 copy.groups().stream().map(Group::id).toList());
@@ -96,8 +99,8 @@ class AdjudicationsTest {
             assertThat(initial.items()).isNotEmpty();
             var candidate = initial.groups().getFirst().candidates().getFirst().item();
             var revised = new Item(candidate.id(), candidate.start(), candidate.end(), candidate.text(), List.of());
-            var pending = new Change(0L, initial.binding(), initial.ranges(), true, List.of(revised), List.of("G1"));
-            var premature = new Change(0L, initial.binding(), initial.ranges(), false, List.of(candidate), List.of());
+            var pending = new Change(0L, initial.binding(), initial.range(), true, List.of(revised), List.of("G1"));
+            var premature = new Change(0L, initial.binding(), initial.range(), false, List.of(candidate), List.of());
             assertThat(status(api.put().uri(FIRST + "/draft").body(premature))).isEqualTo(422);
             assertThat(status(api.post().uri(FIRST + "/finalize").body(pending))).isEqualTo(422);
             saved = api.put().uri(FIRST + "/draft").body(pending).retrieve().body(Copy.class);
@@ -119,13 +122,13 @@ class AdjudicationsTest {
             assertThat(reset).usingRecursiveComparison().ignoringFields("version").isEqualTo(initial);
             var missing =
                     new Change(
-                            reset.version(), reset.binding(), reset.ranges(), true, reset.items(), List.of("G1", "G2"));
+                            reset.version(), reset.binding(), reset.range(), true, reset.items(), List.of("G1", "G2"));
             assertThat(status(api.post().uri(FIRST + "/finalize").body(missing))).isEqualTo(422);
             var invalid =
                     new Change(
                             reset.version(),
                             reset.binding(),
-                            reset.ranges(),
+                            reset.range(),
                             true,
                             reset.items(),
                             List.of("G1", "G2", "G2"));
@@ -163,7 +166,8 @@ class AdjudicationsTest {
                             jdbc.queryForObject(
                                     """
                                     select a.finalized_by from proposition_adjudication a join relation_basis b using(document_id)
-                                    where document_id='review-01' and a.finalized_at is not null and a.work->'items'=b.items and a.work->'ranges'=b.ranges
+                                    where document_id='review-01' and a.finalized_at is not null and a.work->'items'=b.items
+                                    and a.work->'range'=jsonb_build_object('start',b.range_start,'end',b.range_end)
                                     """,
                                     String.class))
                     .isEqualTo(DemoTask.ACTOR);
@@ -174,16 +178,22 @@ class AdjudicationsTest {
     }
 
     @Test
-    void permitsDraftAcrossGapButRequiresCorrectionAndRejectsConcurrentOrReassignedWrites() throws Exception {
+    void allowsItemsBetweenSubmissionsAndRejectsOutOfBoundsConcurrentOrReassignedWrites() throws Exception {
         try (var context = start()) {
             var api = client(context);
             var initial = get(api, SECOND);
             assertThat(initial.submissions()).hasSize(3);
-            assertThat(initial.ranges()).hasSize(2);
-            int start = initial.ranges().getFirst().end() - 1;
-            int end = initial.ranges().getLast().start() + 1;
+            var left = initial.submissions().getFirst().range();
+            var right = initial.submissions().get(1).range();
+            assertThat(initial.range()).isEqualTo(new Range(left.start(), right.end()));
+            assertThat(initial.legacyCoverage()).isFalse();
+            int start = left.end();
+            int end = right.start();
             var crossing = new Item("cross", start, end, initial.text().substring(start, end), List.of("SF"));
-            var change = decided(initial, List.of(crossing));
+            var confirmed = initial.groups().stream().map(Group::id).toList();
+            var change = new Change(initial.version(), initial.binding(), left, true, List.of(crossing), confirmed);
+            assertThat(status(api.put().uri(SECOND + "/draft").body(Map.of("ranges", List.of(left, right)))))
+                    .isEqualTo(400);
             try (var threads = Executors.newFixedThreadPool(2)) {
                 var gate = new CountDownLatch(1);
                 Callable<Integer> save =
@@ -201,19 +211,120 @@ class AdjudicationsTest {
             assertThat(status(api.post().uri(SECOND + "/finalize").body(decided(draft, draft.items())))).isEqualTo(422);
             var jdbc = context.getBean(JdbcTemplate.class);
             jdbc.update("update proposition_adjudication set generation=generation+1 where document_id='review-02'");
-            var corrected = draft.submissions().getFirst().items();
-            assertThat(status(api.post().uri(SECOND + "/finalize").body(decided(draft, corrected)))).isEqualTo(409);
+            assertThat(status(api.post().uri(SECOND + "/finalize").body(decided(draft, draft.items())))).isEqualTo(409);
             var current = get(api, SECOND);
-            var sealed =
-                    api.post().uri(SECOND + "/finalize").body(decided(current, corrected)).retrieve().body(Copy.class);
-            assertThat(sealed.ranges()).isEqualTo(initial.ranges());
-            assertThat(
-                            jdbc.queryForObject(
-                                    "select jsonb_array_length(ranges) from relation_basis where document_id='review-02'",
-                                    Integer.class))
-                    .isEqualTo(2);
+            var corrected =
+                    new Change(current.version(), current.binding(), initial.range(), true, current.items(), confirmed);
+            var sealed = api.post().uri(SECOND + "/finalize").body(corrected).retrieve().body(Copy.class);
+            assertThat(sealed.range()).isEqualTo(initial.range());
+            assertThat(sealed.items()).containsExactly(crossing);
             jdbc.update("update document set excluded=true where id='review-02'");
             assertThat(status(api.get().uri(SECOND))).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void migratesPreviousCoverageOnceAndPreservesLockedItemsAndBasis() {
+        Copy single;
+        Copy draft;
+        try (var context = start()) {
+            var api = client(context);
+            var first = get(api, FIRST);
+            single = api.put().uri(FIRST + "/draft").body(decided(first, first.items())).retrieve().body(Copy.class);
+            var second = get(api, SECOND);
+            var change = decided(second, second.submissions().getFirst().items());
+            assertThat(status(api.put().uri(SECOND + "/draft").body(change))).isEqualTo(200);
+            draft = get(api, SECOND);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            jdbc.update(
+                    """
+                    update proposition_adjudication set work=(work-'range')||jsonb_build_object('ranges',
+                        case when document_id='review-01' then jsonb_build_array(work->'range')
+                        else jsonb_build_array(submissions->0->'range',submissions->1->'range') end)
+                    """);
+            jdbc.update(
+                    """
+                    insert into document(id,task_id,title,body,body_version)
+                    select 'legacy',task_id,title,body,body_version from document where id='review-02'
+                    """);
+            jdbc.update(
+                    """
+                    insert into proposition_adjudication(document_id,submissions,actor,version,work,finalized_at,finalized_by)
+                    select 'legacy',submissions,actor,version,work,now(),actor
+                    from proposition_adjudication where document_id='review-02'
+                    """);
+            jdbc.execute("alter table relation_basis add column ranges jsonb");
+            jdbc.update(
+                    """
+                    insert into relation_basis(document_id,version,range_start,range_end,items,ranges)
+                    select document_id,version,?,?,work->'items',work->'ranges'
+                    from proposition_adjudication where document_id='legacy'
+                    """,
+                    draft.range().start(),
+                    draft.range().end());
+            jdbc.update(
+                    """
+                    insert into receipt(actor,request_key,digest,result)
+                    select actor,'prior-key','prior-digest',work from proposition_adjudication where document_id='review-02'
+                    """);
+        }
+        try (var context = start()) {
+            var api = client(context);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            new ResourceDatabasePopulator(new ClassPathResource("schema.sql"))
+                    .execute(context.getBean(DataSource.class));
+            assertThat(get(api, FIRST)).isEqualTo(single);
+            var converted = get(api, SECOND);
+            assertThat(converted.range()).isEqualTo(draft.range());
+            assertThat(converted.version()).isEqualTo(draft.version() + 1);
+            assertThat(converted.rangeConfirmed()).isFalse();
+            assertThat(converted.legacyCoverage()).isTrue();
+            assertThat(converted.confirmed()).isEqualTo(draft.confirmed());
+            assertThat(converted.items()).isEqualTo(draft.items());
+            var unconfirmed =
+                    new Change(
+                            converted.version(),
+                            converted.binding(),
+                            converted.range(),
+                            false,
+                            converted.items(),
+                            converted.confirmed());
+            assertThat(status(api.post().uri(SECOND + "/finalize").body(unconfirmed))).isEqualTo(422);
+            assertThat(
+                            status(
+                                    api.put()
+                                            .uri(SECOND + "/draft")
+                                            .header("Idempotency-Key", "prior-key")
+                                            .body(decided(converted, converted.items()))))
+                    .isEqualTo(409);
+            var unchanged = api.put().uri(SECOND + "/draft").body(unconfirmed).retrieve().body(Copy.class);
+            assertThat(unchanged.legacyCoverage()).isTrue();
+            assertThat(unchanged.confirmed()).isEqualTo(draft.confirmed());
+            var restored =
+                    api.put()
+                            .uri(SECOND + "/draft")
+                            .body(decided(unchanged, unchanged.items()))
+                            .retrieve()
+                            .body(Copy.class);
+            assertThat(restored.legacyCoverage()).isFalse();
+            assertThat(restored.rangeConfirmed()).isTrue();
+            var sealed = get(api, "/adjudications/legacy");
+            assertThat(sealed.submitted()).isTrue();
+            assertThat(sealed.legacyCoverage()).isTrue();
+            assertThat(sealed.version()).isEqualTo(draft.version());
+            assertThat(sealed.range()).isEqualTo(draft.range());
+            assertThat(sealed.items()).isEqualTo(draft.items());
+            assertThat(status(api.post().uri("/adjudications/legacy/reset").body(decided(sealed, sealed.items()))))
+                    .isEqualTo(409);
+            assertThat(
+                            jdbc.queryForObject(
+                                    """
+                                    select count(*) from proposition_adjudication a join relation_basis b using(document_id)
+                                    where document_id='legacy' and a.legacy_work->'ranges'=b.ranges and a.legacy_work->'items'=b.items
+                                        and a.work->'range'=jsonb_build_object('start',b.range_start,'end',b.range_end)
+                                    """,
+                                    Integer.class))
+                    .isOne();
         }
     }
 
