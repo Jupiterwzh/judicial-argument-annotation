@@ -4,11 +4,13 @@ import static cn.edu.nju.annotation.Adjudications.Change;
 import static cn.edu.nju.annotation.Adjudications.Copy;
 import static cn.edu.nju.annotation.Elements.Item;
 import static cn.edu.nju.annotation.Elements.Range;
+import static cn.edu.nju.annotation.PropositionComparison.Candidate;
 import static cn.edu.nju.annotation.PropositionComparison.Group;
 import static cn.edu.nju.annotation.PropositionComparison.Submission;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -53,6 +55,30 @@ class AdjudicationsTest {
                 copy.groups().stream().map(Group::id).toList());
     }
 
+    private List<Item> proposal(Group group, String source) {
+        return group.candidates().stream()
+                .filter(candidate -> candidate.sources().contains(source))
+                .map(Candidate::item)
+                .toList();
+    }
+
+    private void checkProposals(Copy copy) {
+        assertThat(copy.submissions()).extracting(Submission::source).containsExactly("标注者甲", "标注者乙", "标注者丙");
+        assertThat(copy.groups()).extracting(g -> g.candidates().size()).containsExactly(4, 2, 1);
+        var split = copy.groups().getFirst();
+        var first = proposal(split, "标注者甲");
+        var second = proposal(split, "标注者乙");
+        var third = proposal(split, "标注者丙");
+        assertThat(first).extracting(Item::labels).containsExactly(List.of("SM"), List.of("SF"));
+        assertThat(second).extracting(Item::text).containsExactly(first.getFirst().text() + first.getLast().text());
+        assertThat(third).extracting(Item::labels).containsExactly(List.of("SF"), List.of("SF"));
+        assertThat(third.getLast()).isEqualTo(first.getLast());
+        assertThat(copy.groups().get(1).candidates())
+                .extracting(Candidate::sources)
+                .containsExactly(List.of("标注者甲", "标注者丙"), List.of("标注者乙"));
+        assertThat(copy.groups().getLast().candidates().getFirst().sources()).containsExactly("标注者甲", "标注者丙");
+    }
+
     @Test
     void recoversDraftAndRecomparesImmutableOriginalsBeforeSealing() {
         Copy initial;
@@ -65,7 +91,7 @@ class AdjudicationsTest {
             assertThat(status(api.get().uri("/adjudications/01"))).isEqualTo(403);
             assertThat(status(api.get().uri("/documents/review-01"))).isEqualTo(403);
             initial = get(api, FIRST);
-            assertThat(initial.groups()).extracting(g -> g.candidates().size()).containsExactly(3, 2, 1);
+            checkProposals(initial);
             assertThat(initial.rangeConfirmed()).isFalse();
             assertThat(initial.items()).isNotEmpty();
             var candidate = initial.groups().getFirst().candidates().getFirst().item();
@@ -106,7 +132,10 @@ class AdjudicationsTest {
             assertThat(status(api.post().uri(FIRST + "/finalize").body(invalid))).isEqualTo(422);
             assertThat(status(api.post().uri(FIRST + "/finalize").body(decided(reset, List.of())))).isEqualTo(422);
             assertThat(get(api, FIRST)).isEqualTo(reset);
-            var finish = decided(reset, reset.items());
+            var selected = new ArrayList<>(reset.items());
+            var third = proposal(reset.groups().getFirst(), "标注者丙");
+            selected.addAll(third);
+            var finish = decided(reset, selected);
             var sealed =
                     api.post()
                             .uri(FIRST + "/finalize")
@@ -115,6 +144,7 @@ class AdjudicationsTest {
                             .retrieve()
                             .body(Copy.class);
             assertThat(sealed.submitted()).isTrue();
+            assertThat(sealed.items()).containsExactlyInAnyOrderElementsOf(selected);
             assertThat(sealed.submissions()).isEqualTo(initial.submissions());
             assertThat(
                             api.post()
@@ -148,6 +178,7 @@ class AdjudicationsTest {
         try (var context = start()) {
             var api = client(context);
             var initial = get(api, SECOND);
+            assertThat(initial.submissions()).hasSize(3);
             assertThat(initial.ranges()).hasSize(2);
             int start = initial.ranges().getFirst().end() - 1;
             int end = initial.ranges().getLast().start() + 1;
@@ -198,15 +229,16 @@ class AdjudicationsTest {
             var range = new Range(0, 2);
             var first = new Submission("A", range, List.of(new Item("1", 0, 2, "原文", List.of("SF"))));
             var second = new Submission("B", range, List.of(new Item("2", 0, 2, "原文", List.of("SF"))));
+            var third = new Submission("C", range, List.of(new Item("3", 0, 2, "原文", List.of("SF"))));
             var service = context.getBean(AdjudicationService.class);
-            service.open("exact", List.of(first, second), DemoTask.ACTOR);
+            service.open("exact", List.of(first, second, third), DemoTask.ACTOR);
             assertThat(service.list("auto", DemoTask.ACTOR)).isEmpty();
             assertThat(
                             jdbc.queryForObject(
                                     """
                                     select count(*) from proposition_adjudication join relation_basis using(document_id)
                                     where document_id='exact' and finalized_at is not null and finalized_by is null
-                                        and actor is null and jsonb_array_length(submissions)=2
+                                        and actor is null and jsonb_array_length(submissions)=3 and jsonb_array_length(items)=1
                                     """,
                                     Integer.class))
                     .isOne();

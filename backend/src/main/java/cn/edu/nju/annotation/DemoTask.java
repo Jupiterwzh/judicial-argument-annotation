@@ -159,20 +159,22 @@ class DemoTask implements ApplicationRunner {
         second.set(3, new Item(left.id(), left.start(), right.end(), left.text() + right.text(), List.of("SM")));
         second.remove(right);
         second.remove(items.get(9));
+        var third = new ArrayList<>(first);
+        third.set(3, new Item(left.id(), left.start(), left.end(), left.text(), List.of("SF")));
         int start = items.getFirst().start();
         int end = items.getLast().end();
         return List.of(
                 new Submission("标注者甲", new Range(start, end), first),
-                new Submission("标注者乙", new Range(start - "本院认为，".length(), end), second));
+                new Submission("标注者乙", new Range(start - "本院认为，".length(), end), second),
+                new Submission("标注者丙", new Range(start, end), third));
     }
 
     private List<Submission> rentalSubmissions(List<Item> items) {
         return List.of(
                 new Submission("标注者甲", new Range(items.getFirst().start(), items.get(2).end()), items.subList(0, 3)),
                 new Submission(
-                        "标注者乙",
-                        new Range(items.get(4).start(), items.getLast().end()),
-                        items.subList(4, items.size())));
+                        "标注者乙", new Range(items.get(4).start(), items.getLast().end()), items.subList(4, items.size())),
+                new Submission("标注者丙", new Range(items.get(1).start(), items.get(2).end()), items.subList(1, 3)));
     }
 
     private void add(String task, String id, String title, String before, String reasons, String after) {
