@@ -83,6 +83,61 @@ test('相同方案合并来源，全部方案纵向展示，悬停和点击标�
   await expect(first.getByRole('button', { name: '确认本组' })).toBeDisabled()
 })
 
+test('分歧比对和原始提交显示全部标签与来源，同一原文的不同标签分行核对', async ({ page }) => {
+  const { initial } = await openReview(page, 'review-01')
+  const review = page.getByRole('region', { name: '命题裁定' })
+  const text = '被告尚欠原告劳务报酬 11000 元，'
+  const labels = ['SF 个别事实判断', 'SM 个别规范判断']
+  await expect(review.getByRole('combobox')).toHaveCount(0)
+  await expect(review.getByText('已确认 0 / 3')).toBeVisible()
+  await expect(review.locator('article[data-group]')).toContainText([
+    '范围和标签不同',
+    '标签不同',
+    '部分提交',
+  ])
+  const group = dispute(page, 'G2')
+  await expect(group.locator('.proposal')).toContainText(labels)
+  await expect(group.getByRole('button', { name: /11000 元/ })).toHaveCount(2)
+  await button(page, '确认范围').click()
+  await group
+    .getByRole('button', { name: /11000 元/ })
+    .last()
+    .click()
+  await expect(page.locator('#source .focused')).toHaveText(text)
+  if (process.env.ADJUDICATION_LABELS_SCREENSHOT)
+    await page.screenshot({ path: process.env.ADJUDICATION_LABELS_SCREENSHOT })
+  await button(page, '原始提交').click()
+  await expect(review.getByRole('combobox')).toHaveCount(0)
+  await expect(review.getByText('3 份有效提交 · 只读')).toBeVisible()
+  await expect(review.getByRole('columnheader')).toContainText([
+    '原始标注',
+    ...initial.submissions.map(({ source }) => source),
+  ])
+  const rows = review.getByRole('row')
+  await expect(rows.filter({ hasText: initial.items[0].text })).toHaveCount(1)
+  const variants = rows.filter({ hasText: text })
+  await expect(variants).toHaveCount(2)
+  for (const label of labels) {
+    const row = variants.filter({ hasText: label })
+    for (const [index, submission] of initial.submissions.entries()) {
+      const marked = submission.items.some(
+        (item) => item.text === text && item.labels.at(-1) === label.split(' ')[0],
+      )
+      const cell = row.getByRole('cell').nth(index + 1)
+      await expect(cell.getByLabel('已标注')).toHaveCount(marked ? 1 : 0)
+    }
+    await row.getByRole('button').click()
+    await expect(page.locator('#source .focused')).toHaveText(text)
+  }
+  if (process.env.ADJUDICATION_SOURCES_SCREENSHOT)
+    await page.screenshot({ path: process.env.ADJUDICATION_SOURCES_SCREENSHOT })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(review.getByText('3 份有效提交 · 只读')).toBeInViewport({ ratio: 1 })
+  await button(page, '分歧比对').click()
+  await expect(review.getByText('已确认 0 / 3')).toBeInViewport({ ratio: 1 })
+  await expect(review.locator('article[data-group]')).toHaveCount(initial.groups.length)
+})
+
 test('确认后按原序折叠，刷新后可展开改判，补划定稿后只能查看', async ({ page }) => {
   const { initial, read, path } = await openReview(page, 'review-01')
   const group = (id: string) => dispute(page, id)
@@ -106,13 +161,6 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   const marks = page.locator('#source [data-id]')
   await expect(marks).toHaveCount(initial.items.length)
   await expect(button(page, '拆分')).toBeDisabled()
-  await button(page, '原始提交').click()
-  await expect(page.getByRole('row').filter({ hasText: initial.items[0].text })).toHaveCount(1)
-  await comparison.click()
-  const filter = page.getByLabel('按标签筛选')
-  await filter.selectOption('SM')
-  await expect(group('G3')).toHaveCount(0)
-  await expect(group('G1')).toBeVisible()
   await button(page, '确认范围').click()
   await page.locator('#source [data-group="G3"]').click()
   await expect(group('G3').getByRole('button', { name: /600 元/ })).toBeFocused()
@@ -127,6 +175,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await choose('G1', '采纳标注者乙')
   await choose('G1', '确认本组')
   await collapsed('G1', '已采纳方案 B')
+  await expect(page.getByText('已确认 1 / 3')).toBeVisible()
   await expect(page.locator('article[data-group]')).toContainText(['第 1 组', '第 2 组', '第 3 组'])
   await button(page, '撤销').click()
   await expect(group('G1').getByRole('button', { name: '确认本组' })).toBeEnabled()
@@ -172,6 +221,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await expect(group('G3')).toContainText('拟舍弃')
   await choose('G3', '确认本组')
   await expect(comparison).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('已确认 3 / 3')).toBeVisible()
   await collapsed('G3', '已舍弃')
   const discarded = page.waitForResponse((r) => r.url().endsWith(path + '/draft'))
   await button(page, '保存').click()
