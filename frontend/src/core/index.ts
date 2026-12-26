@@ -1,6 +1,6 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
-import { affects, covers, envelope, mergeRanges, sameItem } from './adjudication'
+import { affects, sameItem } from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -49,7 +49,6 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const range = computed(() => draft.value.range)
   const review = computed(() => draft.value.review)
   const discarding = computed(() => draft.value.discarding ?? [])
-  const ranges = computed(() => review.value?.ranges ?? [range.value])
   const groups = computed(() => doc.value?.comparison?.groups ?? [])
   const pending = computed(() =>
     groups.value.filter((group) => !review.value?.confirmed.includes(group.id)),
@@ -93,9 +92,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const canUndo = computed(() => editable.value && past.value.length > 0)
   const canRedo = computed(() => editable.value && future.value.length > 0)
   const issues = computed(() =>
-    doc.value
-      ? [...validate(range.value, items.value, points.value, ranges.value), ...serverIssues.value]
-      : [],
+    doc.value ? [...validate(range.value, items.value, points.value), ...serverIssues.value] : [],
   )
 
   function select(id: string | null) {
@@ -167,21 +164,6 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     })
   }
 
-  function confirmRange(spans: Span[]) {
-    if (!editable.value || !review.value) return false
-    if (
-      !spans.length ||
-      spans.some((span) => !inside(span, { start: 0, end: points.value.length }))
-    )
-      return reject('请至少保留一段有效的裁判理由')
-    const ranges = mergeRanges(spans)
-    return change({
-      ...draft.value,
-      range: envelope(ranges),
-      review: { ...review.value, ranges, rangeConfirmed: true },
-    })
-  }
-
   function decide(id: string, confirm: boolean) {
     const current = review.value
     const group = groups.value.find((entry) => entry.id === id)
@@ -232,7 +214,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
 
   function draw(start: number, end: number, old?: Segment) {
     if (!canEditItems.value || start === end) return false
-    if (!covers(ranges.value, { start, end })) return reject('请在裁判理由范围内划选')
+    if (!inside({ start, end }, range.value)) return reject('请在裁判理由范围内划选')
     const conflicts = items.value.filter(
       (item) => item.id !== old?.id && overlaps(item, { start, end }),
     )
@@ -265,9 +247,10 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   }
 
   function checkRange(next: Span) {
-    if (!editable.value || review.value) return false
+    if (!editable.value) return false
     if (!inside(next, { start: 0, end: points.value.length }))
       return reject('请选择有效的裁判理由范围')
+    if (review.value) return true
     const outside = items.value.filter((item) => !inside(item, next))
     if (outside.length)
       return reject(
@@ -279,8 +262,14 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   function setRange(start: number, end: number) {
     const next = { start, end }
     if (!checkRange(next)) return false
-    if (start === range.value.start && end === range.value.end) return true
-    return change({ range: next, items: draft.value.items })
+    const current = review.value
+    if (start === range.value.start && end === range.value.end && current?.rangeConfirmed !== false)
+      return true
+    return change({
+      ...draft.value,
+      range: next,
+      review: current && { ...current, rangeConfirmed: true },
+    })
   }
 
   function split(id: string, at: number) {
@@ -412,7 +401,6 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     doc,
     labels,
     range,
-    ranges,
     review,
     discarding,
     groups,
@@ -420,7 +408,6 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     origin,
     decide,
     choose,
-    confirmRange,
     reset: () => write('reset'),
     items,
     selectedId,

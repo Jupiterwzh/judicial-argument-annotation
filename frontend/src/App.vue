@@ -409,6 +409,7 @@ onUnmounted(() => {
         @adjust="adjust"
         @select="select"
         @added="select"
+        @locate="locate"
         @group="panel?.locateGroup($event)"
       />
       <div

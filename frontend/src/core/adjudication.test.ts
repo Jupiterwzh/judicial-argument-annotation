@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWorkbench } from './index'
-import { mergeRanges, proposals, sharedItems, type ReviewCopy } from './adjudication'
+import { proposals, sharedItems, type ReviewCopy } from './adjudication'
 
 const text = '𠮷乙丙丁戊己'
 const range = { start: 0, end: 6 }
@@ -42,7 +42,7 @@ const copy: ReviewCopy = {
       ],
     },
   ],
-  ranges: [range],
+  range,
   rangeConfirmed: false,
   confirmed: [],
   items: [common],
@@ -103,7 +103,7 @@ it('部分提交保留空方案人数，按提交顺序列出，人数不影响�
       items: [...plans.find((plan) => plan.sources.includes(source))!.items, common],
     })),
   })
-  w.confirmRange([range])
+  w.setRange(range.start, range.end)
   expect(w.items.map((item) => item.id)).toEqual(['common'])
   expect(w.pending).toHaveLength(1)
   w.choose(
@@ -116,7 +116,7 @@ it('部分提交保留空方案人数，按提交顺序列出，人数不影响�
 
 it('裁定自动保存回执丢失后暂停新写入，核实原请求只确认发出时的快照', async () => {
   const { w, fetch } = await setup()
-  w.confirmRange([range])
+  w.setRange(range.start, range.end)
   fetch.mockRejectedValueOnce(new Error('offline'))
   const saving = w.autosave()
   expect(w.choose('g', ['a'])).toBe(true)
@@ -142,7 +142,7 @@ it('裁定自动保存回执丢失后暂停新写入，核实原请求只确认�
 
 it('核实时发现较新版本则保留本地裁定并停写，权限失效时清除副本', async () => {
   const { w, fetch } = await setup()
-  w.confirmRange([range])
+  w.setRange(range.start, range.end)
   fetch
     .mockResolvedValueOnce(Response.json({}, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ ...copy, version: 2 }))
@@ -160,23 +160,71 @@ it('核实时发现较新版本则保留本地裁定并停写，权限失效时�
   expect(w.dirty).toBe(false)
 })
 
-it('确认多段范围后可处理条目，跨间隙项可保存，不能定稿', async () => {
+it('旧版服务没有连续范围时禁止打开和保存裁定副本', async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json([copy]))
+    .mockResolvedValueOnce(Response.json({ ...copy, range: undefined, ranges: [range] }))
+  vi.stubGlobal('fetch', fetch)
+  const w = useWorkbench(undefined, true)
+  expect(await w.init()).toBe(false)
+  expect(w.error).toContain('版本不匹配')
+  expect(w.doc).toBeNull()
+  expect(await w.save()).toBe(false)
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('原始提交范围分离时仍可划选中间文字，旧草稿需重新核对并保留已有决定', async () => {
+  const legacy = {
+    ...copy,
+    legacyCoverage: true,
+    confirmed: ['g', 'h'],
+    groups: [
+      { id: 'g', candidates: [{ item: split[0], sources: ['甲'] }] },
+      { id: 'h', candidates: [{ item: common, sources: ['乙'] }] },
+    ],
+    submissions: [
+      { source: '甲', range: { start: 0, end: 1 }, items: [split[0]] },
+      { source: '乙', range: { start: 4, end: 6 }, items: [common] },
+    ],
+  }
+  const { w, fetch } = await setup(legacy)
+  expect(w.add(1, 4)).toBe(false)
+  expect(w.setRange(range.start, range.end)).toBe(true)
+  expect(w.add(1, 4)).toBe(true)
+  expect(w.items[0].text).toBe('乙丙丁')
+  expect(w.undo()).toBe(true)
+  expect(w.review?.confirmed).toEqual(['g', 'h'])
+  fetch.mockResolvedValueOnce(
+    Response.json({ ...legacy, legacyCoverage: false, version: 2, rangeConfirmed: true }),
+  )
+  expect(await w.save()).toBe(true)
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
+    version: 1,
+    binding: 'v1',
+    range,
+    items: [common],
+    rangeConfirmed: true,
+    confirmed: ['g', 'h'],
+  })
+  expect(w.undo()).toBe(true)
+  fetch.mockResolvedValueOnce(Response.json({ message: '请重新确认范围' }, { status: 422 }))
+  expect(await w.save()).toBe(false)
+  expect(w.error).toContain('重新确认')
+  expect(w.review?.confirmed).toEqual(['g', 'h'])
+  expect(w.setRange(range.start, range.end)).toBe(true)
+  expect(w.items[0].id).toBe(common.id)
+})
+
+it('确认范围后可处理条目，越界项可保存，不能定稿', async () => {
   const { w, fetch } = await setup()
   expect(w.remove(common.id)).toBe(false)
   expect(w.choose('g', ['a'])).toBe(false)
   expect(w.decide('g', true)).toBe(false)
-  expect(w.confirmRange([])).toBe(false)
-  const ranges = mergeRanges([
-    { start: 5, end: 6 },
-    { start: 1, end: 3 },
-    { start: 0, end: 1 },
-    { start: 1, end: 4 },
-  ])
-  expect(ranges).toEqual([
-    { start: 0, end: 4 },
-    { start: 5, end: 6 },
-  ])
-  expect(w.confirmRange(ranges)).toBe(true)
+  expect(w.setRange(2, 2)).toBe(false)
+  expect(w.setRange(0, 7)).toBe(false)
+  const next = { start: 0, end: 5 }
+  expect(w.setRange(next.start, next.end)).toBe(true)
   expect(w.redraw(common.id, 3, 6)).toBe(false)
   expect(w.issues[0].id).toBe(common.id)
   expect(w.decide('g', true)).toBe(false)
@@ -184,27 +232,27 @@ it('确认多段范围后可处理条目，跨间隙项可保存，不能定稿'
   w.decide('g', true)
   expect(await w.submit()).toBe(false)
   fetch.mockResolvedValueOnce(
-    Response.json({ ...copy, version: 2, ranges, rangeConfirmed: true, confirmed: ['g'] }),
+    Response.json({ ...copy, version: 2, range: next, rangeConfirmed: true, confirmed: ['g'] }),
   )
   expect(await w.save()).toBe(true)
   const [path, init] = fetch.mock.calls.at(-1)!
   expect(path).toBe('/api/adjudications/one/draft')
   expect(JSON.parse(String(init?.body))).toEqual({
-    ranges,
+    range: next,
     items: [common],
     rangeConfirmed: true,
     confirmed: ['g'],
     version: 1,
     binding: 'v1',
   })
-  expect(w.redraw(common.id, 5, 6)).toBe(true)
+  expect(w.redraw(common.id, 4, 5)).toBe(true)
   expect(w.origin.get(common.id)).toBe('裁定增改')
   expect(w.issues).toEqual([])
 })
 
 it('整组采纳和逐条取舍可撤销，增改关联片段后撤销该组确认，原提交不变', async () => {
   const { w } = await setup()
-  w.confirmRange([range])
+  w.setRange(range.start, range.end)
   expect(await w.submit()).toBe(false)
   expect(w.choose('g', ['a', 'c'])).toBe(false)
   expect(w.choose('g', ['a', 'b'])).toBe(true)
@@ -228,14 +276,14 @@ it('整组采纳和逐条取舍可撤销，增改关联片段后撤销该组确�
 
 it('重新比对清空历史，定稿后不能修改、重置或撤回', async () => {
   const { w, fetch } = await setup()
-  w.confirmRange([range])
+  w.setRange(range.start, range.end)
   w.choose('g', ['a'])
   fetch.mockResolvedValueOnce(Response.json({ ...copy, version: 2 }))
   expect(await w.reset()).toBe(true)
   expect(fetch.mock.calls.at(-1)?.[0]).toBe('/api/adjudications/one/reset')
   expect(w.canUndo).toBe(false)
   expect(w.review?.rangeConfirmed).toBe(false)
-  w.confirmRange([range])
+  w.setRange(range.start, range.end)
   w.choose('g', [])
   w.undo()
   expect(w.decide('g', true)).toBe(false)

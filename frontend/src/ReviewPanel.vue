@@ -2,7 +2,8 @@
 import { computed, nextTick, ref } from 'vue'
 import { Check, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { Segment, Span, Workbench } from './core'
-import { affects, covers, sameItem, type Group, type Proposal } from './core/adjudication'
+import { affects, sameItem, type Group, type Proposal } from './core/adjudication'
+import { inside } from './core/annotations'
 import GroupProposals from './GroupProposals.vue'
 import { useLabelStyles } from './labelStyle'
 
@@ -231,7 +232,7 @@ function discard(event: MouseEvent, group: Group) {
             <div class="choice" :class="{ kept: selected.includes(item.id) }">
               <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
                 <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
-                <span v-if="!covers(w.ranges, item)" class="pending">越界或跨越间隙</span>
+                <span v-if="!inside(item, w.range)" class="pending">超出裁判理由范围</span>
                 {{ item.text }}
               </button>
               <button
