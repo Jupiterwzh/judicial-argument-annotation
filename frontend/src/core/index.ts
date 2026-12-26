@@ -10,12 +10,11 @@ export type Workbench = ReturnType<typeof useWorkbench>
 
 type Operation = 'loading' | 'saving' | 'autosaving' | 'submitting' | 'withdrawing'
 type Action = 'draft' | 'submit' | 'withdraw' | 'reset'
-// “拟舍弃”只在本页等待确认，可随编辑撤销，未确认的意向不作为裁定决定写入服务端。
-type WorkingDraft = Draft & { discarding?: string[] }
+export type GroupDecision = 'confirm' | 'discard' | 'reopen'
 type PendingWrite = {
   action: Action
   current: DocumentCopy
-  snapshot: WorkingDraft
+  snapshot: Draft
   receipt?: DocumentCopy
 }
 const operations = {
@@ -30,10 +29,10 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const api = createApi(adjudicating)
   const documents = shallowRef<Summary[]>([])
   const doc = shallowRef<DocumentCopy | null>(null)
-  const draft = shallowRef<WorkingDraft>({ range: { start: 0, end: 0 }, items: [] })
+  const draft = shallowRef<Draft>({ range: { start: 0, end: 0 }, items: [] })
   const saved = shallowRef(draft.value)
-  const past = shallowRef<WorkingDraft[]>([])
-  const future = shallowRef<WorkingDraft[]>([])
+  const past = shallowRef<Draft[]>([])
+  const future = shallowRef<Draft[]>([])
   const selectedId = ref<string | null>(null)
   const operation = ref<Operation | null>(null)
   const failed = ref<Operation | null>(null)
@@ -48,7 +47,6 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const items = computed(() => describe(draft.value.items, labels.value))
   const range = computed(() => draft.value.range)
   const review = computed(() => draft.value.review)
-  const discarding = computed(() => draft.value.discarding ?? [])
   const preparedGroups = computed(() => {
     const comparison = doc.value?.comparison
     return comparison ? prepareGroups(comparison, points.value) : []
@@ -56,13 +54,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const confirmedIds = computed(() => new Set(review.value?.confirmed))
   const groups = computed(() =>
     preparedGroups.value.map((group) =>
-      describeGroup(
-        group,
-        items.value,
-        range.value,
-        confirmedIds.value.has(group.id),
-        discarding.value.includes(group.id),
-      ),
+      describeGroup(group, items.value, range.value, confirmedIds.value.has(group.id)),
     ),
   )
   const pending = computed(() =>
@@ -129,7 +121,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     failed.value = null
   }
 
-  function change(next: WorkingDraft) {
+  function change(next: Draft) {
     clearMessages()
     past.value = [...past.value, draft.value]
     future.value = []
@@ -162,29 +154,24 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     return draft.value.items.find((item) => item.id === id)
   }
 
-  function replace(
-    ids: string[],
-    segments: Segment[] = [],
-    choice?: { group: string; discard?: boolean },
-  ) {
-    if (choice ? !editable.value : !canEditItems.value) return false
+  function replace(ids: string[], segments: Segment[] = []) {
     const current = draft.value
     const next = current.items.filter((item) => !ids.includes(item.id))
-    const pendingDiscard = discarding.value.filter((id) => id !== choice?.group)
-    if (choice?.discard) pendingDiscard.push(choice.group)
     return change({
       ...current,
       items: next.concat(segments).sort((a, b) => a.start - b.start),
-      ...(choice && { discarding: pendingDiscard }),
     })
   }
 
-  function decide(id: string, confirm: boolean) {
+  function decide(id: string, decision: GroupDecision) {
     const current = review.value
     const group = groups.value.find((entry) => entry.id === id)
     if (!editable.value || !current || !group) return false
-    if (confirm && !group.canConfirm) return reject('请先选择要保留的条目，或明确舍弃本组')
+    const confirm = decision !== 'reopen'
     if (group.confirmed === confirm) return false
+    if (decision === 'confirm' && !group.canConfirm)
+      return reject('请先选择要保留的条目，或全部舍弃')
+    if (decision === 'discard' && !group.canDiscard) return false
     const confirmed = confirm
       ? [...current.confirmed, id]
       : current.confirmed.filter((key) => key !== id)
@@ -194,7 +181,10 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       : current.editingBase
     return change({
       ...draft.value,
-      discarding: discarding.value.filter((key) => key !== id),
+      items:
+        decision === 'discard'
+          ? draft.value.items.filter((item) => !group.retained.includes(item.id))
+          : draft.value.items,
       review: {
         confirmed,
         ...(editingBase && confirmed.length < groups.value.length && { editingBase }),
@@ -202,22 +192,20 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     })
   }
 
-  /** 空数组表示明确舍弃。非空时仅补入缺少的条目，若已全部保留则取消这批条目。 */
+  /** 只补入缺少的条目，若已全部保留则取消这批条目。 */
   function choose(id: string, candidateIds: string[]) {
     const group = groups.value.find((entry) => entry.id === id)
     if (!editable.value || !group || group.confirmed) return false
     const entries = [...group.choices.values()]
     const chosen = entries.filter(({ item }) => candidateIds.includes(item.id))
-    if (chosen.length !== candidateIds.length) return false
-    if (!chosen.length) return replace(group.retained, [], { group: id, discard: true })
+    if (!chosen.length || chosen.length !== candidateIds.length) return false
     const { selected, retained, additions, reason } = assessChoice(chosen)
     if (reason) return reject(reason)
-    if (selected) return replace(retained, [], { group: id })
+    if (selected) return replace(retained)
     // 已重划到别处的片段仍占用原标识，重新采纳时保留两者。
     return replace(
       [],
       additions.map((item) => (find(item.id) ? { ...item, id: crypto.randomUUID() } : item)),
-      { group: id },
     )
   }
 

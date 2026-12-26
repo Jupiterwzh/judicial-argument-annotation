@@ -7,11 +7,8 @@ const dispute = (page: Page, id: string) => page.locator('article[data-group="' 
 const unmarked = '根据原告提交的欠条、微信转账记录可以认定，'
 
 async function discardAll(page: Page, copy: ReviewCopy) {
-  for (const { id, candidates } of copy.groups) {
-    const group = dispute(page, id)
-    const name = candidates.length === 1 ? '舍弃' : '舍弃本组'
-    await group.getByRole('button', { name, exact: true }).click()
-    await group.getByRole('button', { name: '确认本组' }).click()
+  for (const { id } of copy.groups) {
+    await dispute(page, id).getByRole('button', { name: '全部舍弃' }).click()
   }
   await expect(button(page, '分歧比对')).toHaveAttribute('aria-pressed', 'true')
   await expect(button(page, '拆分')).toBeEnabled()
@@ -368,9 +365,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await choose('G2', '采纳标注者甲、标注者丙')
   await choose('G2', '确认本组')
   await expect(group('G3').getByRole('button', { name: '确认本组' })).toBeDisabled()
-  await choose('G3', '舍弃')
-  await expect(group('G3')).toContainText('拟舍弃')
-  await choose('G3', '确认本组')
+  await choose('G3', '全部舍弃')
   await expect(comparison).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('已确认 3 / 3')).toBeVisible()
   await collapsed('G3', '已舍弃')
@@ -401,8 +396,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await expect(marks).toContainText(['原告主张另有劳务报酬 600 元，'])
   await expand('G3')
   await choose('G3', '改判')
-  await choose('G3', '舍弃')
-  await choose('G3', '确认本组')
+  await choose('G3', '全部舍弃')
   await collapsed('G3', '已舍弃')
   await results.click()
   await expect(page.getByText('已确认的决定')).toHaveCount(0)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
-import type { Segment, Span, Workbench } from './core'
+import type { GroupDecision, Segment, Span, Workbench } from './core'
 import { originalRows, type GroupView, type Proposal } from './core/adjudication'
 import GroupProposals from './GroupProposals.vue'
 import ToolButton from './ToolButton.vue'
@@ -61,11 +61,13 @@ function inspect(id: string) {
   emit('compare')
 }
 
-function decide(id: string, confirm: boolean) {
-  if (!w.decide(id, confirm)) return
+function decide(id: string, decision: GroupDecision) {
+  if (!w.decide(id, decision)) return
   nextTick(() => {
     const article = list.value?.querySelector<HTMLElement>(`[data-group="${CSS.escape(id)}"]`)
-    const control = article?.querySelector<HTMLElement>(confirm ? '.summary' : '.excerpt')
+    const control = article?.querySelector<HTMLElement>(
+      decision === 'reopen' ? '.excerpt' : '.summary',
+    )
     control?.focus({ preventScroll: true })
     control?.scrollIntoView({ block: 'nearest' })
   })
@@ -90,13 +92,6 @@ function toggle(id: string, item: Segment) {
 function tag(item: Segment) {
   const code = item.labels.at(-1)!
   return code + ' ' + labels.value.get(code)
-}
-
-function discard(event: MouseEvent, group: GroupView) {
-  if (!w.choose(group.id, [])) return
-  emit('compare', group.candidates[0].item)
-  const confirm = (event.currentTarget as HTMLElement).nextElementSibling as HTMLElement
-  nextTick(() => confirm.focus())
 }
 </script>
 
@@ -247,7 +242,7 @@ function discard(event: MouseEvent, group: GroupView) {
                   v-if="!w.submitted"
                   class="outline push"
                   :disabled="locked"
-                  @click="decide(group.id, false)"
+                  @click="decide(group.id, 'reopen')"
                   >改判</button
                 >
               </div>
@@ -285,30 +280,20 @@ function discard(event: MouseEvent, group: GroupView) {
               >
               <footer class="row">
                 <span>{{
-                  group.kept.length
-                    ? '保留 ' + group.kept.length + ' 条'
-                    : group.discarding
-                      ? '拟舍弃，待确认'
-                      : '请选择方案'
+                  group.kept.length ? '保留 ' + group.kept.length + ' 条' : '请选择方案'
                 }}</span>
                 <button
                   v-if="group.canDiscard"
                   class="push"
-                  :disabled="locked || group.discarding"
-                  @click="discard($event, group)"
-                  >{{
-                    group.modified.length
-                      ? '舍弃原标注'
-                      : group.candidates.length === 1
-                        ? '舍弃'
-                        : '舍弃本组'
-                  }}</button
+                  :disabled="locked"
+                  @click="decide(group.id, 'discard')"
+                  >全部舍弃</button
                 >
                 <button
                   class="primary"
                   :class="{ push: !group.canDiscard }"
                   :disabled="locked || !group.canConfirm"
-                  @click="decide(group.id, true)"
+                  @click="decide(group.id, 'confirm')"
                   >确认本组</button
                 >
               </footer>
