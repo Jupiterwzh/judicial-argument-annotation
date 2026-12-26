@@ -151,9 +151,16 @@ it('部分提交的来源只列标注者，总人数仍包括未标注者，整�
   expect(w.groups[0]).toMatchObject({
     total: 5,
     confirmed: false,
+    sources: [{ name: '乙' }, { name: '丙' }, { name: '丁' }],
     candidates: [{ item: whole, sources: ['乙', '丙', '丁'] }],
     difference: '部分提交',
   })
+  expect(w.choose('g', { source: '甲' })).toBe(false)
+  expect(w.canUndo).toBe(false)
+  expect(w.choose('g', { source: '乙' })).toBe(true)
+  expect(w.groups[0].sources.every((entry) => entry.selected)).toBe(true)
+  expect(w.choose('g', { source: '丁' })).toBe(true)
+  expect(w.groups[0].sources.every((entry) => !entry.selected)).toBe(true)
   expect(w.decide('g', 'discard')).toBe(true)
   expect(w.pending).toEqual([])
   expect(w.groups).toMatchObject([{ id: 'g', confirmed: true, text: whole.text, kept: [] }])
@@ -164,6 +171,73 @@ it('部分提交的来源只列标注者，总人数仍包括未标注者，整�
   expect(w.groups[0].kept.map((item) => item.id)).toEqual([whole.id])
   expect(w.groups[0].summary).toBe('已保留 1 条')
   expect(w.items.map((item) => item.id)).toEqual([whole.id, 'common'])
+})
+
+it('来源状态由当前条目推导，部分保留只补缺，全部保留再点则连同多人标注的条目一起移除', async () => {
+  const [left, right] = split
+  const alternate = { ...left, id: 'd', labels: ['SM'] }
+  const group = {
+    id: 'g',
+    candidates: [
+      { item: left, sources: ['甲'] },
+      { item: right, sources: ['甲', '丙'] },
+      { item: alternate, sources: ['丙'] },
+      { item: whole, sources: ['乙'] },
+    ],
+  }
+  const { w } = await setup({
+    ...copy,
+    groups: [group],
+    submissions: [...copy.submissions, { source: '丙', range, items: [alternate, right, common] }],
+  })
+  const ids = () => w.items.map((item) => item.id)
+  const select = (source: string) => w.choose('g', { source })
+  expect(select('甲')).toBe(true)
+  expect(ids()).toEqual(['a', 'b', 'common'])
+  expect(w.pending).toHaveLength(1)
+  expect(w.groups[0].sources).toMatchObject([
+    { name: '甲', selected: true, partial: false },
+    { name: '乙', selected: false, partial: false, reason: expect.stringContaining('冲突') },
+    { name: '丙', selected: false, partial: true, reason: expect.stringContaining('冲突') },
+  ])
+  expect(select('丙')).toBe(false)
+  expect(w.undo()).toBe(true)
+  expect(ids()).toEqual(['common'])
+  expect(w.redo()).toBe(true)
+  expect(w.choose('g', 'b')).toBe(true)
+  expect(select('丙')).toBe(false)
+  expect(ids()).toEqual(['a', 'common'])
+  expect(w.undo()).toBe(true)
+  expect(w.choose('g', 'a')).toBe(true)
+  expect(w.groups[0].sources[2]).toMatchObject({ partial: true, selected: false })
+  expect(select('丙')).toBe(true)
+  expect(ids()).toEqual(['d', 'b', 'common'])
+  expect(w.undo()).toBe(true)
+  expect(ids()).toEqual(['b', 'common'])
+  expect(w.redo()).toBe(true)
+  expect(select('丙')).toBe(true)
+  expect(ids()).toEqual(['common'])
+  expect(w.undo()).toBe(true)
+  expect(w.decide('g', 'confirm')).toBe(true)
+  expect(select('丙')).toBe(false)
+  expect(w.review).toEqual({ confirmed: ['g'] })
+})
+
+it('按来源保留遇到冲突或越界不部分写入，移除时不影响已重划到组外的条目', async () => {
+  const { w } = await setup()
+  expect(w.setRange(1, 6)).toBe(true)
+  expect(w.groups[0].sources[0].reason).toContain('超出裁判理由范围')
+  expect(w.choose('g', { source: '甲' })).toBe(false)
+  expect(w.items.map((item) => item.id)).toEqual(['common'])
+  expect(w.undo()).toBe(true)
+  expect(w.choose('g', 'a')).toBe(true)
+  expect(w.decide('g', 'confirm')).toBe(true)
+  expect(w.redraw('a', 3, 4)).toBe(true)
+  expect(w.decide('g', 'reopen')).toBe(true)
+  expect(w.choose('g', { source: '甲' })).toBe(true)
+  expect(w.items[0].id).not.toBe('a')
+  expect(w.choose('g', { source: '甲' })).toBe(true)
+  expect(w.items.map((item) => item.id)).toEqual(['a', 'common'])
 })
 
 it('裁定决定随撤销重做和重新加载恢复，删除关联条目仅更新摘要', async () => {
