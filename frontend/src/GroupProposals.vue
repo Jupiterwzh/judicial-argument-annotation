@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { proposals, sharedItems, type Group, type Proposal } from './core/adjudication'
-import type { Segment } from './core'
+import type { Segment, Workbench } from './core'
+import ToolButton from './ToolButton.vue'
 
-const { group, sources, locked, disabled, confirmed } = defineProps<{
+const { group, sources, locked, disabled, confirmed, choice } = defineProps<{
   group: Group
   sources: string[]
   locked: boolean
   disabled: boolean
   confirmed: boolean
+  choice: Workbench['choice']
 }>()
 const emit = defineEmits<{
   adopt: [proposal: Proposal]
@@ -16,6 +18,12 @@ const emit = defineEmits<{
   locate: [item: Segment]
 }>()
 const plans = computed(() => proposals(group, sources))
+const options = computed(() =>
+  plans.value.map((plan) => ({
+    plan,
+    ...choice(plan.items),
+  })),
+)
 const shared = computed(() => sharedItems(plans.value))
 const sharedNumbers = computed(() => new Map(shared.value.map(({ item }, i) => [item.id, i + 1])))
 
@@ -27,13 +35,14 @@ function hover(event: PointerEvent, plan?: Proposal) {
 <template>
   <div v-for="({ item, names }, i) in shared" :key="item.id" class="shared">
     <strong>共享条目 {{ i + 1 }}</strong> · 方案 {{ names.join('、') }}
-    <slot :item="item" />
+    <slot :item="item" :state="choice([item])" />
   </div>
   <div class="plans">
     <section
-      v-for="plan in plans"
+      v-for="{ plan, selected, reason } in options"
       :key="plan.name"
       class="proposal"
+      :class="{ unavailable: !confirmed && reason, adopted: !confirmed && selected }"
       :aria-label="'方案 ' + plan.name"
       @pointerenter="hover($event, plan)"
       @pointerleave="hover($event)"
@@ -53,13 +62,17 @@ function hover(event: PointerEvent, plan?: Proposal) {
         <span class="sources" @click="!disabled && emit('preview', plan, true)">{{
           plan.sources.join('、')
         }}</span>
-        <button
+        <ToolButton
           v-if="!confirmed && group.candidates.length > 1"
           class="outline adopt"
-          :aria-label="'采纳' + plan.sources.join('、')"
+          :label="(selected ? '取消采纳' : '采纳') + plan.sources.join('、')"
+          :hint="selected ? '移除本方案的全部条目，包括共享条目' : '补齐本方案的全部条目'"
+          :disabled-reason="reason"
+          :aria-description="reason || undefined"
+          :explain-on-click="!!reason"
           :disabled="locked"
           @click="emit('adopt', plan)"
-          >采纳</button
+          >{{ selected ? '取消采纳' : '采纳' }}</ToolButton
         >
       </header>
       <template v-for="item in plan.items" :key="item.id">
@@ -70,7 +83,7 @@ function hover(event: PointerEvent, plan?: Proposal) {
           @click="emit('locate', item)"
           >含共享条目 {{ sharedNumbers.get(item.id) }}</button
         >
-        <slot v-else :item="item" />
+        <slot v-else :item="item" :state="choice([item])" />
       </template>
     </section>
   </div>
@@ -97,6 +110,16 @@ function hover(event: PointerEvent, plan?: Proposal) {
 }
 .shared strong {
   color: var(--ink);
+}
+.proposal.unavailable {
+  background: #f7f9fb;
+}
+.unavailable .name,
+.unavailable .votes {
+  color: var(--gray);
+}
+.proposal.adopted {
+  border-color: #72b8ae;
 }
 .proposal:focus-within,
 .proposal:hover {
