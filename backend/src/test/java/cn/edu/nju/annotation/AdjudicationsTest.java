@@ -2,6 +2,7 @@ package cn.edu.nju.annotation;
 
 import static cn.edu.nju.annotation.Adjudications.Change;
 import static cn.edu.nju.annotation.Adjudications.Copy;
+import static cn.edu.nju.annotation.Adjudications.EditingBase;
 import static cn.edu.nju.annotation.Elements.Item;
 import static cn.edu.nju.annotation.Elements.Range;
 import static cn.edu.nju.annotation.PropositionComparison.Candidate;
@@ -9,6 +10,7 @@ import static cn.edu.nju.annotation.PropositionComparison.Group;
 import static cn.edu.nju.annotation.PropositionComparison.Submission;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -89,12 +91,16 @@ class AdjudicationsTest {
                     .containsExactly("review-01", "review-02");
             assertThat(status(api.get().uri("/adjudications/01"))).isEqualTo(403);
             assertThat(status(api.get().uri("/documents/review-01"))).isEqualTo(403);
+            var response = api.get().uri(FIRST).retrieve().body(JsonNode.class);
+            assertThat(response.path("editingBase").isNull()).isTrue();
             initial = get(api, FIRST);
             checkProposals(initial);
             assertThat(initial.items()).isNotEmpty();
             var candidate = initial.groups().getFirst().candidates().getFirst().item();
             var revised = new Item(candidate.id(), candidate.start(), candidate.end(), candidate.text(), List.of());
-            var pending = new Change(0L, initial.binding(), initial.range(), List.of(revised), List.of("G1"));
+            var pending = decided(initial, List.of(revised));
+            var premature = new Change(0L, initial.binding(), initial.range(), pending.items(), List.of("G1", "G3"));
+            assertThat(status(api.put().uri(FIRST + "/draft").body(premature))).isEqualTo(422);
             var overlapping =
                     new Change(
                             0L,
@@ -105,9 +111,13 @@ class AdjudicationsTest {
             assertThat(status(api.put().uri(FIRST + "/draft").body(overlapping))).isEqualTo(422);
             assertThat(get(api, FIRST)).isEqualTo(initial);
             assertThat(status(api.post().uri(FIRST + "/finalize").body(pending))).isEqualTo(422);
-            saved = api.put().uri(FIRST + "/draft").body(pending).retrieve().body(Copy.class);
+            var edits = new EditingBase(pending.range(), pending.items(), pending.confirmed());
+            var reopen =
+                    new Change(0L, initial.binding(), initial.range(), pending.items(), List.of("G1", "G3"), edits);
+            saved = api.put().uri(FIRST + "/draft").body(reopen).retrieve().body(Copy.class);
             assertThat(saved.items()).containsExactly(revised);
-            assertThat(saved.confirmed()).containsExactly("G1");
+            assertThat(saved.confirmed()).containsExactly("G1", "G3");
+            assertThat(saved.editingBase()).isEqualTo(edits);
             assertThat(saved.submissions()).isEqualTo(initial.submissions());
             assertThat(status(api.put().uri(FIRST + "/draft").body(pending))).isEqualTo(409);
         }
@@ -227,8 +237,8 @@ class AdjudicationsTest {
     void reportsAllAffectedItemsAndRejectsWholeInvalidProposalsWithoutSaving() {
         try (var context = start()) {
             var api = client(context);
-            var initial = get(api, FIRST);
-            var proposal = proposal(initial.groups().getFirst(), "标注者甲");
+            var initial = get(api, SECOND);
+            var proposal = initial.submissions().getFirst().items();
             var selected =
                     Map.of(
                             "version",
@@ -243,14 +253,14 @@ class AdjudicationsTest {
                             proposal,
                             "confirmed",
                             List.of());
-            assertThat(status(api.put().uri(FIRST + "/draft").body(selected))).isEqualTo(200);
-            var saved = get(api, FIRST);
+            assertThat(status(api.put().uri(SECOND + "/draft").body(selected))).isEqualTo(200);
+            var saved = get(api, SECOND);
             var shortened = new Range(initial.range().start(), proposal.getFirst().end() - 1);
             var outside = new Change(saved.version(), saved.binding(), shortened, proposal, List.of());
             record Rejection(String message, List<Elements.Issue> issues) {}
             var problem =
                     api.put()
-                            .uri(FIRST + "/draft")
+                            .uri(SECOND + "/draft")
                             .body(outside)
                             .exchange((request, response) -> {
                                 assertThat(response.getStatusCode().value()).isEqualTo(422);
@@ -259,15 +269,15 @@ class AdjudicationsTest {
             assertThat(Objects.requireNonNull(problem).issues())
                     .extracting(Elements.Issue::itemId)
                     .containsExactlyElementsOf(proposal.stream().map(Item::id).toList());
-            assertThat(get(api, FIRST)).isEqualTo(saved);
+            assertThat(get(api, SECOND)).isEqualTo(saved);
             var partial = new Change(saved.version(), saved.binding(), shortened, List.of(), List.of());
-            assertThat(status(api.put().uri(FIRST + "/draft").body(partial))).isEqualTo(200);
-            var narrowed = get(api, FIRST);
+            assertThat(status(api.put().uri(SECOND + "/draft").body(partial))).isEqualTo(200);
+            var narrowed = get(api, SECOND);
             assertThat(narrowed.range()).isEqualTo(shortened);
             assertThat(narrowed.groups()).isEqualTo(initial.groups());
             var retry = new Change(narrowed.version(), narrowed.binding(), shortened, proposal, List.of());
-            assertThat(status(api.put().uri(FIRST + "/draft").body(retry))).isEqualTo(422);
-            assertThat(get(api, FIRST)).isEqualTo(narrowed);
+            assertThat(status(api.put().uri(SECOND + "/draft").body(retry))).isEqualTo(422);
+            assertThat(get(api, SECOND)).isEqualTo(narrowed);
         }
     }
 
