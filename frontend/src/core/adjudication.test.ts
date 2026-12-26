@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWorkbench } from './index'
-import { mergeRanges, type ReviewCopy } from './adjudication'
+import { mergeRanges, proposals, sharedItems, type ReviewCopy } from './adjudication'
 
 const text = '𠮷乙丙丁戊己'
 const range = { start: 0, end: 6 }
@@ -48,11 +48,11 @@ const copy: ReviewCopy = {
   items: [common],
 }
 
-async function setup() {
+async function setup(initial = copy) {
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(Response.json([copy]))
-    .mockResolvedValueOnce(Response.json(copy))
+    .mockResolvedValueOnce(Response.json([initial]))
+    .mockResolvedValueOnce(Response.json(initial))
   vi.stubGlobal('fetch', fetch)
   const w = useWorkbench(undefined, true)
   await w.init()
@@ -60,6 +60,59 @@ async function setup() {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('五人提交按整组分段与标签合并，相同方案中的共享条目只提取一次', () => {
+  const [first, second] = split
+  const alternate = { ...first, id: 'd', labels: ['SM'] }
+  const people = ['甲', '乙', '丙', '丁', '戊']
+  const plans = proposals(
+    {
+      id: 'g',
+      candidates: [
+        { item: second, sources: ['甲', '丙', '丁', '戊'] },
+        { item: first, sources: ['戊', '甲', '丁'] },
+        { item: whole, sources: ['乙'] },
+        { item: alternate, sources: ['丙'] },
+      ],
+    },
+    people,
+  )
+  expect(plans.map(({ name, items, sources }) => [name, sources, items])).toEqual([
+    ['A', ['甲', '丁', '戊'], [first, second]],
+    ['B', ['乙'], [whole]],
+    ['C', ['丙'], [alternate, second]],
+  ])
+  expect(sharedItems(plans)).toEqual([{ item: second, names: ['A', 'C'] }])
+  expect(sharedItems(plans.slice(0, 2))).toEqual([])
+})
+
+it('部分提交保留空方案人数，按提交顺序列出，人数不影响采纳', async () => {
+  const sources = ['甲', '乙', '丙', '丁', '戊']
+  const group = { id: 'g', candidates: [{ item: whole, sources: ['乙', '丙', '丁'] }] }
+  const plans = proposals(group, sources)
+  expect(plans.map(({ sources, items }) => [sources, items])).toEqual([
+    [['甲', '戊'], []],
+    [['乙', '丙', '丁'], [whole]],
+  ])
+  const { w } = await setup({
+    ...copy,
+    groups: [group],
+    submissions: sources.map((source) => ({
+      source,
+      range,
+      items: [...plans.find((plan) => plan.sources.includes(source))!.items, common],
+    })),
+  })
+  w.confirmRange([range])
+  expect(w.items.map((item) => item.id)).toEqual(['common'])
+  expect(w.pending).toHaveLength(1)
+  w.choose(
+    'g',
+    plans[0].items.map((item) => item.id),
+  )
+  expect(w.decide('g', true)).toBe(true)
+  expect(w.items.map((item) => item.id)).toEqual(['common'])
+})
 
 it('裁定自动保存回执丢失后暂停新写入，核实原请求只确认发出时的快照', async () => {
   const { w, fetch } = await setup()

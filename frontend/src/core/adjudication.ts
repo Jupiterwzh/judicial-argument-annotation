@@ -17,6 +17,48 @@ export interface Comparison {
   groups: Group[]
 }
 
+export interface Proposal {
+  name: string
+  sources: string[]
+  items: Segment[]
+  span: Span
+}
+
+function proposalName(index: number): string {
+  const prefix = index < 26 ? '' : proposalName(Math.floor(index / 26) - 1)
+  return prefix + String.fromCharCode(65 + (index % 26))
+}
+
+export function proposals(group: Group, sources: string[]): Proposal[] {
+  const plans = new Map<string, Proposal>()
+  const span = envelope(group.candidates.map(({ item }) => item))
+  for (const source of sources) {
+    const items = group.candidates
+      .filter((candidate) => candidate.sources.includes(source))
+      .map((candidate) => candidate.item)
+      .sort((a, b) => a.start - b.start)
+    const key = JSON.stringify(items.map((item) => item.id))
+    const plan = plans.get(key)
+    if (plan) plan.sources.push(source)
+    else plans.set(key, { name: proposalName(plans.size), sources: [source], items, span })
+  }
+  return [...plans.values()]
+}
+
+export function sharedItems(plans: Proposal[]) {
+  const entries = new Map<string, { item: Segment; names: string[] }>()
+  for (const { name, items } of plans) {
+    for (const item of items) {
+      const entry = entries.get(item.id)
+      if (entry) entry.names.push(name)
+      else entries.set(item.id, { item, names: [name] })
+    }
+  }
+  return [...entries.values()]
+    .filter((entry) => entry.names.length > 1)
+    .sort((a, b) => a.item.start - b.item.start)
+}
+
 export type ReviewCopy = Omit<DocumentCopy, 'range' | 'canWithdraw' | 'review' | 'comparison'> &
   Comparison &
   Review
