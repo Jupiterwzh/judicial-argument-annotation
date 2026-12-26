@@ -46,10 +46,19 @@ function pending() {
 }
 
 function locateGroup(id: string) {
+  if (disabled) return
   switchTab('groups')
-  nextTick(() =>
-    list.value?.querySelector<HTMLElement>(`[data-group="${CSS.escape(id)}"] .excerpt`)?.focus(),
-  )
+  if (w.review?.confirmed.includes(id)) expanded.value.add(id)
+  nextTick(() => {
+    const article = list.value?.querySelector<HTMLElement>(
+      `article[data-group="${CSS.escape(id)}"]`,
+    )
+    if (!article) return
+    article.querySelector<HTMLElement>('.summary, .excerpt')?.focus({ preventScroll: true })
+    article.scrollIntoView({ block: 'start' })
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      article.animate([{ borderColor: 'var(--teal)', backgroundColor: '#e0f5f1' }, {}], 900)
+  })
 }
 
 watch(
@@ -89,7 +98,7 @@ function decide(id: string, decision: GroupDecision) {
   })
 }
 
-defineExpose({ results: () => switchTab('results'), pending, locateGroup })
+defineExpose({ tab, results: () => switchTab('results'), pending, locateGroup })
 
 function hover(event: PointerEvent, target?: Segment | GroupView['sources'][number]) {
   if (disabled || event.pointerType !== 'mouse') return
