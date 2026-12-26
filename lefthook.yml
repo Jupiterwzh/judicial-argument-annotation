@@ -1,0 +1,9 @@
+pre-commit:
+  commands:
+    whitespace:
+      run: git diff --cached --check
+
+commit-msg:
+  commands:
+    title:
+      run: python tools/check_title.py --file "{1}"
