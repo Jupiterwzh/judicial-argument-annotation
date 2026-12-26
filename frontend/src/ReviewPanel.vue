@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { Check, ChevronDown, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { GroupDecision, Segment, Span, Workbench } from './core'
 import { affectedGroups, originalKey, originalRows, type GroupView } from './core/adjudication'
@@ -9,14 +9,20 @@ import { useLabelStyles } from './labelStyle'
 
 const { w, locked, disabled } = defineProps<{ w: Workbench; locked: boolean; disabled: boolean }>()
 const emit = defineEmits<{
-  compare: [span?: Span]
+  compare: [span?: Span, temporary?: boolean]
   locate: [id: string]
   preview: [items?: Segment[], pin?: boolean]
 }>()
 const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
 const expanded = ref(new Set<string>())
-const highlighted = ref<string[]>([])
+type PreviewTarget = Segment | GroupView['sources'][number]
+const hovered = shallowRef<PreviewTarget>()
+const highlighted = computed(() =>
+  hovered.value && 'entries' in hovered.value
+    ? hovered.value.entries.map(({ item }) => item.id)
+    : [],
+)
 const resetting = ref<string>()
 const conflict = computed(() => w.groups.find((group) => group.id === resetting.value))
 const affected = computed(() =>
@@ -30,7 +36,7 @@ const submissions = computed(() => w.doc!.comparison!.submissions)
 const rows = computed(() => originalRows(submissions.value))
 
 function switchTab(value: typeof tab.value) {
-  highlighted.value = []
+  hovered.value = undefined
   tab.value = value
   emit('compare')
   if (value !== 'results') w.select(null)
@@ -68,16 +74,19 @@ watch(
       (id) => confirmed.includes(id) !== previous.includes(id),
     )
     if (!changed.length) return
-    highlighted.value = []
+    hovered.value = undefined
     for (const id of changed) expanded.value.delete(id)
     emit('compare')
   },
 )
 
-function inspect(id: string) {
-  if (expanded.value.has(id)) expanded.value.delete(id)
-  else expanded.value.add(id)
-  emit('compare')
+function inspect({ id, confirmed, span }: GroupView) {
+  hovered.value = undefined
+  if (confirmed) {
+    if (expanded.value.has(id)) expanded.value.delete(id)
+    else expanded.value.add(id)
+  }
+  emit('compare', span, true)
 }
 
 function reopen(group: GroupView) {
@@ -100,16 +109,14 @@ function decide(id: string, decision: GroupDecision) {
 
 defineExpose({ tab, results: () => switchTab('results'), pending, locateGroup })
 
-function hover(event: PointerEvent, target?: Segment | GroupView['sources'][number]) {
-  if (disabled || event.pointerType !== 'mouse') return
-  if (target && 'entries' in target) {
-    const items = target.entries.map(({ item }) => item)
-    highlighted.value = items.map(({ id }) => id)
-    emit('preview', items)
-  } else {
-    highlighted.value = []
-    emit('preview', target && [target])
-  }
+// 键盘定位引起的滚动也会触发 pointerenter，只有移动鼠标才切换预览。
+function hover(event: PointerEvent, target?: PreviewTarget) {
+  if (disabled || event.pointerType !== 'mouse' || hovered.value === target) return
+  hovered.value = target
+  emit(
+    'preview',
+    target && ('entries' in target ? target.entries.map(({ item }) => item) : [target]),
+  )
 }
 
 function toggle(id: string, item: Segment) {
@@ -200,7 +207,7 @@ function tag(item: Segment) {
               class="summary"
               :aria-expanded="expanded.has(group.id)"
               :disabled="disabled"
-              @click="inspect(group.id)"
+              @click="inspect(group)"
             >
               <CircleCheck /><strong>第 {{ index + 1 }} 组</strong>
               <span class="quote" :title="group.text">{{ group.text }}</span>
@@ -208,10 +215,17 @@ function tag(item: Segment) {
               <ChevronDown />
             </button>
           </header>
-          <header v-else class="row">
-            <strong>第 {{ index + 1 }} 组</strong>
-            <span>{{ group.difference }}</span>
-            <span class="pending push">待处理</span>
+          <header v-else>
+            <button
+              class="group-title"
+              title="定位本组原文"
+              :disabled="disabled"
+              @click="inspect(group)"
+            >
+              <strong>第 {{ index + 1 }} 组</strong>
+              <span>{{ group.difference }}</span>
+              <span class="pending push">待处理</span>
+            </button>
           </header>
           <template v-if="!group.confirmed || expanded.has(group.id)">
             <div v-if="group.confirmed" class="row original-title">
@@ -232,7 +246,7 @@ function tag(item: Segment) {
                 :disabled-reason="group.confirmed ? '本组已确认，仅可预览' : source.reason"
                 :aria-description="group.confirmed ? undefined : source.reason"
                 :explain-on-click="!!source.reason"
-                @pointerenter="hover($event, source)"
+                @pointermove="hover($event, source)"
                 @pointerleave="hover($event)"
                 @click="w.choose(group.id, { source: source.name })"
                 >{{ source.name }}</ToolButton
@@ -247,7 +261,7 @@ function tag(item: Segment) {
                 unavailable: !group.confirmed && reason,
                 highlighted: highlighted.includes(item.id),
               }"
-              @pointerenter="hover($event, item)"
+              @pointermove="hover($event, item)"
               @pointerleave="hover($event)"
               @click.self="!disabled && emit('preview', [item], true)"
             >
@@ -373,13 +387,21 @@ function tag(item: Segment) {
   padding: 0 12px 12px;
   background: white;
 }
+.group-title,
 .summary {
   width: 100%;
-  padding: 10px 12px;
   justify-content: flex-start;
   gap: 8px;
-  color: var(--teal);
   text-align: left;
+}
+.group-title {
+  padding: 0;
+  min-height: 24px;
+  flex-wrap: wrap;
+}
+.summary {
+  padding: 10px 12px;
+  color: var(--teal);
 }
 .open .summary {
   padding-inline: 0;
@@ -457,10 +479,6 @@ function tag(item: Segment) {
   color: var(--gray);
   font-size: 13px;
   margin-bottom: 14px;
-}
-.comparisons article > header {
-  gap: 8px;
-  flex-wrap: wrap;
 }
 header strong {
   color: var(--ink);

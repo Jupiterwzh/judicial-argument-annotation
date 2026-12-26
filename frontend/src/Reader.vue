@@ -212,13 +212,25 @@ function locate() {
   nextTick(() => source.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
 }
 
-function compare(span?: Span) {
+let focusTimer: number | undefined
+function compare(span?: Span, temporary = false) {
+  window.clearTimeout(focusTimer)
   previewItems(undefined, true)
   focus.value = span
   if (!span) return
   if (!inside(span, w.range)) show(true)
-  nextTick(() => source.value?.querySelector('.focused')?.scrollIntoView({ block: 'center' }))
+  nextTick(() => {
+    const parts = source.value?.querySelectorAll('.focused')
+    if (!parts?.length || !scroll.value) return
+    const first = parts[0].getBoundingClientRect()
+    const last = parts[parts.length - 1].getBoundingClientRect()
+    const viewport = scroll.value.getBoundingClientRect()
+    const space = viewport.height - (last.bottom - first.top)
+    scroll.value.scrollTop += first.top - viewport.top - Math.max(0, space / 2)
+  })
+  if (temporary) focusTimer = window.setTimeout(() => (focus.value = undefined), 1200)
 }
+onUnmounted(() => window.clearTimeout(focusTimer))
 
 function previewItems(items?: Segment[], pin = false) {
   if (pin) pinned.value = items
