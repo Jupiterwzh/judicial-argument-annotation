@@ -64,6 +64,9 @@ const editBlock = computed(() => {
   return interactionBlock.value
 })
 const writeBlock = computed(() => editBlock.value || navigationBlock.value)
+const itemBlock = computed(
+  () => editBlock.value || (w.resolving ? '确认全部分歧后可编辑裁定结果' : ''),
+)
 const blocked = computed(() => !!editBlock.value)
 const choosing = ref(false)
 const modal = ref<'help' | 'submit' | 'withdraw' | 'reload' | 'reset'>()
@@ -132,6 +135,12 @@ function stopPulses() {
 }
 
 watch(() => w.items, stopPulses)
+watch(
+  () => w.resolving,
+  (resolving) => {
+    if (resolving) tool.value = 'select'
+  },
+)
 
 function select(id: string | null) {
   stopPulses()
@@ -238,7 +247,7 @@ function shortcut(e: KeyboardEvent) {
     else if (tool.value === 'split') tool.value = 'select'
     else if (!dragging.value) select(null)
   }
-  if (e.key === 'Delete' && !blocked.value && w.selectedId) w.remove(w.selectedId)
+  if (e.key === 'Delete' && !itemBlock.value && w.selectedId) w.remove(w.selectedId)
   if (!e.ctrlKey && !e.metaKey) return
   const key = e.key.toLowerCase()
   if (!['s', 'y', 'z'].includes(key)) return
@@ -317,7 +326,7 @@ onUnmounted(() => {
           label="选择"
           :aria-pressed="tool === 'select' && !adjusting"
           :hint="
-            locked
+            locked || w.resolving
               ? '点击高亮片段查看对应标注'
               : '拖动划选新增标注。点击高亮片段选中，拖动两端调整范围。'
           "
@@ -330,7 +339,7 @@ onUnmounted(() => {
           label="拆分"
           :aria-pressed="tool === 'split'"
           hint="点击高亮片段中的分隔线拆分，可连续操作。按 Esc 退出。"
-          :disabled-reason="editBlock"
+          :disabled-reason="itemBlock"
           @click="chooseTool('split')"
           ><Scissors
         /></ToolButton>
@@ -340,7 +349,7 @@ onUnmounted(() => {
           label="删除"
           shortcut="Delete"
           hint="删除当前选中的标注"
-          :disabled-reason="editBlock || (!w.selectedId ? '请先选中一条标注' : '')"
+          :disabled-reason="itemBlock || (!w.selectedId ? '请先选中一条标注' : '')"
           @click="w.selectedId && w.remove(w.selectedId)"
           ><Trash2
         /></ToolButton>
