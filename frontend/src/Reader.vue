@@ -106,9 +106,12 @@ type Run = {
   previewLabel?: string
   first?: boolean
 }
+const groupNumbers = computed(
+  () => new Map(preview.value ? [] : w.groups.map(({ span }, index) => [span.start, index + 1])),
+)
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
-  const boundaries = [range.value.start, range.value.end]
+  const boundaries = [range.value.start, range.value.end, ...groupNumbers.value.keys()]
   const items = candidates.value
   const highlighted = items ? undefined : focus.value
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
@@ -452,43 +455,51 @@ onUnmounted(() => events.abort())
             }"
             @pointerleave="cut = undefined"
             @pointerdown="start"
-            ><span
-              v-for="part in sections"
-              :key="part.start"
-              :data-start="part.runs ? undefined : part.start"
-              :data-id="part.item?.id"
-              :data-preview="part.first ? part.previewLabel : undefined"
-              :data-group="part.group"
-              :title="part.group && '查看未处理的分歧'"
-              :style="
-                part.previewLabel
-                  ? labelStyles.get(part.previewLabel)
-                  : part.item && labelStyles.get(part.item.label)
-              "
-              :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
-              :class="{
-                inside: part.active,
-                focused: part.focused,
-                previewed: part.previewLabel,
-                masked: part.item && candidates?.some((item) => overlaps(part.item!, item)),
-                outside: !part.active && !part.runs,
-                selected: !preview && part.item?.id === w.selectedId,
-              }"
-              @pointermove="aim($event, part.item)"
-              @click="click($event, part.item, part.group)"
-              >{{ part.text
-              }}<span
-                v-for="run in part.runs"
-                :key="run.start"
-                :data-start="run.start"
-                :data-preview="run.first ? run.previewLabel : undefined"
-                :style="run.previewLabel && labelStyles.get(run.previewLabel)"
-                :class="[
-                  { focused: run.focused, previewed: run.previewLabel },
-                  run.active ? 'inside' : 'outside',
-                ]"
-                >{{ run.text }}</span
-              ></span
+            ><template v-for="part in sections" :key="part.start"
+              ><i
+                v-if="groupNumbers.has(part.start)"
+                :data-group-number="groupNumbers.get(part.start)"
+              ></i
+              ><span
+                :data-start="part.runs ? undefined : part.start"
+                :data-id="part.item?.id"
+                :data-preview="part.first ? part.previewLabel : undefined"
+                :data-group="part.group"
+                :title="part.group && '查看未处理的分歧'"
+                :style="
+                  part.previewLabel
+                    ? labelStyles.get(part.previewLabel)
+                    : part.item && labelStyles.get(part.item.label)
+                "
+                :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
+                :class="{
+                  inside: part.active,
+                  focused: part.focused,
+                  previewed: part.previewLabel,
+                  masked: part.item && candidates?.some((item) => overlaps(part.item!, item)),
+                  outside: !part.active && !part.runs,
+                  selected: !preview && part.item?.id === w.selectedId,
+                }"
+                @pointermove="aim($event, part.item)"
+                @click="click($event, part.item, part.group)"
+                >{{ part.text
+                }}<template v-for="run in part.runs" :key="run.start"
+                  ><i
+                    v-if="run.start !== part.start && groupNumbers.has(run.start)"
+                    :data-group-number="groupNumbers.get(run.start)"
+                  ></i
+                  ><span
+                    :data-start="run.start"
+                    :data-preview="run.first ? run.previewLabel : undefined"
+                    :style="run.previewLabel && labelStyles.get(run.previewLabel)"
+                    :class="[
+                      { focused: run.focused, previewed: run.previewLabel },
+                      run.active ? 'inside' : 'outside',
+                    ]"
+                    >{{ run.text }}</span
+                  ></template
+                ></span
+              ></template
             ></div
           >
           <div
@@ -534,6 +545,27 @@ onUnmounted(() => events.abort())
 </template>
 
 <style scoped>
+.source-text [data-group-number]::before {
+  content: attr(data-group-number);
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 21px;
+  padding: 0 3px;
+  margin: 0 4px;
+  border-radius: 50%;
+  color: #874800;
+  background: #ffe0a3;
+  font:
+    700 13px/21px 'Segoe UI',
+    sans-serif;
+  vertical-align: 0.16em;
+  text-align: center;
+  letter-spacing: normal;
+  user-select: none;
+}
+.source-text [data-group-number]::after {
+  content: '\2060';
+}
 #source [data-group] {
   cursor: pointer;
   background: #fff4dc;

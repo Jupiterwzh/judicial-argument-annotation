@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { ReviewCopy } from '../src/core/adjudication'
-import { draw, resize } from './selection'
+import { draw, locateText, resize } from './selection'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dispute = (page: Page, id: string) => page.locator('article[data-group="' + id + '"]')
@@ -18,6 +18,33 @@ async function screenshot(page: Page, path?: string) {
   if (path) await page.screenshot({ path, animations: 'disabled' })
 }
 
+async function expectGroupNumbers(page: Page, copy: ReviewCopy) {
+  const source = page.locator('#source')
+  const { start, end } = copy.range
+  const selected = await source.evaluate((element) => {
+    const selection = window.getSelection()!
+    selection.selectAllChildren(element)
+    const text = selection.toString()
+    selection.removeAllRanges()
+    return text
+  })
+  expect(selected).toBe(Array.from(copy.text).slice(start, end).join(''))
+  const numbers = await source.evaluate((element) =>
+    [...element.querySelectorAll('[data-group-number]')].map((marker) => {
+      const before = document.createRange()
+      before.selectNodeContents(element)
+      before.setEndBefore(marker)
+      return [getComputedStyle(marker, '::before').content, Array.from(before.toString()).length]
+    }),
+  )
+  expect(numbers).toEqual(
+    copy.groups.map(({ candidates }, index) => [
+      '"' + (index + 1) + '"',
+      Math.min(...candidates.map(({ item }) => item.start)) - start,
+    ]),
+  )
+}
+
 async function openReview(page: Page, id: string) {
   const path = '/api/adjudications/' + id
   async function read(): Promise<ReviewCopy> {
@@ -33,6 +60,7 @@ async function openReview(page: Page, id: string) {
     confirmed: [],
   })
   await page.goto('/')
+  await expect(page.locator('#source [data-group-number]')).toHaveCount(0)
   await page.getByRole('link', { name: '命题裁定' }).click()
   if (id === 'review-02') await button(page, '下一篇').click()
   await expect(page.locator('h1')).toHaveText(initial.title)
@@ -121,7 +149,7 @@ test('相同条目合并来源，按原文位置排列，悬停预览并可点�
   await expect(first.getByRole('button', { name: '确认本组' })).toBeDisabled()
 })
 
-test('按来源预览和批量取舍，确认后只可预览', async ({ page }) => {
+test('按来源预览和批量取舍，组号始终对应原文起点，确认后只可预览', async ({ page }) => {
   const { initial } = await openReview(page, 'review-01')
   const first = dispute(page, 'G1')
   const second = dispute(page, 'G2')
@@ -137,10 +165,12 @@ test('按来源预览和批量取舍，确认后只可预览', async ({ page }) 
   ])
   await expect(third.locator('.source-controls button')).toHaveText(['标注者甲', '标注者丙'])
   await button(page, '好的').click()
+  await expectGroupNumbers(page, initial)
   await source('甲').hover()
   await expect(first.locator('.highlighted')).toContainText(split)
   await expect(second.locator('.highlighted')).toHaveCount(0)
   await expect(preview).toHaveText(split)
+  await expectGroupNumbers(page, initial)
   await expect(button(page, '撤销')).toBeDisabled()
   await screenshot(page, process.env.ADJUDICATION_BATCH_SCREENSHOT)
   const tip = page.getByRole('tooltip')
@@ -164,6 +194,7 @@ test('按来源预览和批量取舍，确认后只可预览', async ({ page }) 
   await expect(first.locator('.highlighted')).toHaveCount(0)
   await button(page, '重做').click()
   await expect(marks).toHaveCount(initial.items.length + 2)
+  await expectGroupNumbers(page, initial)
   await choice(page, 'G1', 0).getByRole('button', { name: '移除' }).click()
   await expect(source('丙')).toBeEnabled()
   await expect(source('甲')).toHaveAttribute('aria-pressed', 'mixed')
@@ -174,6 +205,7 @@ test('按来源预览和批量取舍，确认后只可预览', async ({ page }) 
   await expect(marks).toHaveCount(initial.items.length)
   await button(page, '撤销').click()
   await first.getByRole('button', { name: '确认本组' }).click()
+  await expectGroupNumbers(page, initial)
   await first.getByRole('button', { name: /已保留 2 条/ }).click()
   await expect(source('甲')).toBeDisabled()
   await expect(source('丙')).toBeDisabled()
@@ -281,6 +313,10 @@ test('未选条目不限制缩短范围，越界条目禁用且仍可查看，�
   await resize(page, 'start', '原告已依约提供劳务，')
   await button(page, '应用范围').click()
   await expect(page.locator('#source')).toHaveText(/^原告已依约提供劳务，/)
+  await expect(page.locator('#source [data-group-number]').first()).toHaveAttribute(
+    'data-group-number',
+    '2',
+  )
   await expect(outside).toBeDisabled()
   await expect(outside).toHaveAccessibleDescription(/超出裁判理由范围/)
   await expect(keep(page, 'G1', 2)).toBeDisabled()
@@ -289,6 +325,10 @@ test('未选条目不限制缩短范围，越界条目禁用且仍可查看，�
   await expect(source).toBeDisabled()
   await expect(source).toHaveAccessibleDescription(/超出裁判理由范围/)
   await source.hover()
+  await expect(page.locator('#source [data-group-number]').first()).toHaveAttribute(
+    'data-group-number',
+    '1',
+  )
   await expect(page.locator('#source [data-preview]')).toHaveCount(2)
   await outside.hover()
   await expect(page.getByRole('tooltip')).toContainText(/超出裁判理由范围/)
@@ -361,6 +401,7 @@ test('分歧比对和原始提交显示全部标签与来源，同一原文的�
   await expect(review.getByText('已确认 0 / 3')).toBeInViewport({ ratio: 1 })
   await expect(review.locator('article[data-group]')).toHaveCount(initial.groups.length)
   await expect(review.locator('.choice').first()).toBeInViewport()
+  await page.locator('#source [data-group-number]').first().scrollIntoViewIfNeeded()
   expect(
     await review
       .locator('.choice')
@@ -381,6 +422,8 @@ test('改判前指出跨组冲突，继续后仅受影响的组需要重新确�
     .click()
   const spanning = '11000 元，' + middle + '原告主张另有劳务报酬'
   await draw(page, spanning)
+  await expect(page.locator('#source [data-id] [data-group-number="3"]')).toHaveCount(1)
+  await expectGroupNumbers(page, initial)
   await button(page, '分歧比对').click()
   const second = dispute(page, 'G2')
   await second.getByRole('button', { name: /第 2 组/ }).click()
@@ -395,6 +438,14 @@ test('改判前指出跨组冲突，继续后仅受影响的组需要重新确�
   await button(page, '撤销').click()
   await expect(page.getByText('已确认 3 / 3')).toBeVisible()
   await expect(page.locator('#source [data-id]').filter({ hasText: spanning })).toHaveCount(1)
+  await button(page, '拆分').click()
+  const { x1, y1 } = await locateText(page, '原告主张另有劳务报酬')
+  await page.mouse.click(x1, y1)
+  await expect(page.locator('#source [data-id]').filter({ hasText: middle })).toHaveText(
+    '11000 元，' + middle,
+  )
+  await page.keyboard.press('Escape')
+  await expectGroupNumbers(page, initial)
 })
 
 test('确认后按原序折叠，刷新后可展开改判，补划定稿后只能查看', async ({ page }) => {
