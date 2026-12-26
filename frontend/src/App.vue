@@ -8,6 +8,7 @@ import {
   GripVertical,
   MousePointer2,
   Redo2,
+  RotateCcw,
   Save,
   Scissors,
   Send,
@@ -25,7 +26,9 @@ import Modal from './Modal.vue'
 import WorkbenchHelp from './WorkbenchHelp.vue'
 import ToolButton from './ToolButton.vue'
 import StageNav from './StageNav.vue'
+import ReviewPanel from './ReviewPanel.vue'
 
+const { adjudicating } = defineProps<{ adjudicating?: boolean }>()
 const toast = ref('')
 const toastTimer = ref<number>()
 
@@ -37,7 +40,8 @@ function showToast(message: string) {
   }, 3000)
 }
 
-const w = useWorkbench(showToast)
+const w = useWorkbench(showToast, adjudicating)
+const panel = ref<InstanceType<typeof ReviewPanel>>()
 const reader = ref<InstanceType<typeof Reader>>()
 const annotations = ref<InstanceType<typeof Annotations>>()
 const adjusting = ref(false)
@@ -55,19 +59,25 @@ const navigationBlock = computed(() =>
 )
 const editBlock = computed(() => {
   if (w.conflict) return '请先核对并加载最新版本'
-  if (w.submitted) return '已提交的标注只可查看'
+  if (w.submitted) return adjudicating ? '已定稿的结果只可查看' : '已提交的标注只可查看'
   return interactionBlock.value
 })
 const writeBlock = computed(() => editBlock.value || navigationBlock.value)
-const blocked = computed(() => !!editBlock.value)
+const itemBlock = computed(
+  () => editBlock.value || (w.review?.rangeConfirmed === false ? '请先确认裁判理由范围' : ''),
+)
+const blocked = computed(() => !!itemBlock.value)
 const choosing = ref(false)
-const modal = ref<'help' | 'submit' | 'withdraw' | 'reload'>()
-const ratio = ref(62)
+const modal = ref<'help' | 'submit' | 'withdraw' | 'reload' | 'reset'>()
+const defaultWidth = adjudicating ? 54 : 62
+const ratio = ref(defaultWidth)
 const workspace = ref<HTMLElement>()
-const documentKey = 'annotation.currentDocument'
+const documentKey = adjudicating ? 'adjudication.currentDocument' : 'annotation.currentDocument'
 const status = computed(() =>
   w.submitted && !w.busy && !w.error
-    ? '已提交'
+    ? adjudicating
+      ? '已定稿'
+      : '已提交'
     : {
         idle: '',
         loading: '加载中',
@@ -77,14 +87,15 @@ const status = computed(() =>
         autosaving: '自动保存中',
         autosaved: '已自动保存',
         autosaveFailed: '自动保存失败',
-        submitting: '提交中',
+        submitting: adjudicating ? '定稿中' : '提交中',
         withdrawing: '撤回中',
         dirty: '未保存',
       }[w.status],
 )
 const titles = {
-  help: '命题标注工作台使用帮助',
-  submit: '提交标注',
+  help: adjudicating ? '命题裁定工作台使用帮助' : '命题标注工作台使用帮助',
+  submit: adjudicating ? '命题定稿' : '提交标注',
+  reset: '重新比对',
   withdraw: '撤回提交',
   reload: '加载最新版本',
 }
@@ -120,6 +131,10 @@ watch(() => w.items, stopPulses)
 
 function select(id: string | null) {
   stopPulses()
+  if (adjudicating) {
+    reader.value?.compare()
+    if (id) panel.value?.results()
+  }
   w.select(id)
   annotations.value?.locate()
 }
@@ -180,13 +195,22 @@ function reportSubmissionIssue() {
       })
     })
   }
-  if (issue.id && item?.number && !item.complete) showToast('请补全标签再提交')
+  if (issue.id && item?.number && !item.complete)
+    showToast(adjudicating ? '请补全标签再定稿' : '请补全标签再提交')
   else if (!w.items.some((entry) => entry.number)) showToast('请先在裁判理由中标注至少一条命题')
   else showToast(issue.message)
   return true
 }
 
 function requestSubmit() {
+  if (w.review) {
+    if (!w.review.rangeConfirmed) return showToast('请先确认裁判理由范围')
+    if (w.pending.length) {
+      panel.value?.pending()
+      return showToast('请先确认剩余的 ' + w.pending.length + ' 组分歧')
+    }
+    panel.value?.results()
+  }
   if (reportSubmissionIssue()) return
   toast.value = ''
   modal.value = 'submit'
@@ -197,6 +221,10 @@ async function confirm() {
   modal.value = undefined
   if (action === 'reload' && (await w.reload()) && adjusting.value) reader.value?.adjust(false)
   if (action === 'withdraw') await w.withdraw()
+  if (action === 'reset' && (await w.reset())) {
+    reader.value?.compare()
+    panel.value?.pending()
+  }
   if (action === 'submit' && !(await w.submit()) && !w.error) reportSubmissionIssue()
 }
 
@@ -212,7 +240,7 @@ function shortcut(e: KeyboardEvent) {
   const key = e.key.toLowerCase()
   if (!['s', 'y', 'z'].includes(key)) return
   e.preventDefault()
-  if (blocked.value) return
+  if (editBlock.value) return
   if (key === 's' && writeBlock.value) return
   if (key === 's') w.save()
   else if (key === 'y' || e.shiftKey) w.redo()
@@ -241,18 +269,21 @@ onUnmounted(() => {
 <template>
   <header class="mast row">
     <img src="/mark.svg" alt="" width="34" height="34" />
-    <strong>法律论证标注</strong><i class="divider" /><StageNav />
+    <strong>法律论证标注</strong><i class="divider" /><StageNav :adjudicating="adjudicating" />
     <button class="push" @click="modal = 'help'"><BookOpen />帮助</button>
-    <i class="divider" /><span class="user row"><UserRound />演示标注者</span>
+    <i class="divider" /><span class="user row"
+      ><UserRound />{{ adjudicating ? '演示裁定者' : '演示标注者' }}</span
+    >
   </header>
   <template v-if="w.doc">
     <div v-if="toast" :key="toastTimer" role="alert" class="toast row">
       <CircleAlert /><span>{{ toast }}</span>
     </div>
-    <div class="commands row">
+    <div class="commands row" :class="{ adjudicating }">
       <DocumentNavigation
         v-model="choosing"
         :documents="w.documents"
+        :adjudicating="adjudicating"
         :current-id="w.doc.id"
         :disabled-reason="navigationBlock"
         @open="open"
@@ -287,7 +318,9 @@ onUnmounted(() => {
               ? '点击高亮片段查看对应标注'
               : '拖动划选新增标注。点击高亮片段选中，拖动两端调整范围。'
           "
-          :disabled-reason="interactionBlock"
+          :disabled-reason="
+            interactionBlock || (w.review?.rangeConfirmed === false ? itemBlock : '')
+          "
           @click="chooseTool('select')"
           ><MousePointer2
         /></ToolButton>
@@ -296,7 +329,7 @@ onUnmounted(() => {
           label="拆分"
           :aria-pressed="tool === 'split'"
           hint="点击高亮片段中的分隔线拆分，可连续操作。按 Esc 退出。"
-          :disabled-reason="editBlock"
+          :disabled-reason="itemBlock"
           @click="chooseTool('split')"
           ><Scissors
         /></ToolButton>
@@ -306,7 +339,7 @@ onUnmounted(() => {
           label="删除"
           shortcut="Delete"
           hint="删除当前选中的标注"
-          :disabled-reason="editBlock || (!w.selectedId ? '请先选中一条标注' : '')"
+          :disabled-reason="itemBlock || (!w.selectedId ? '请先选中一条标注' : '')"
           @click="w.selectedId && w.remove(w.selectedId)"
           ><Trash2
         /></ToolButton>
@@ -317,6 +350,15 @@ onUnmounted(() => {
       </span>
       <template v-if="!w.submitted">
         <ToolButton
+          v-if="adjudicating"
+          class="icon"
+          label="重新比对"
+          hint="放弃本篇裁定进度，按原始提交重新比对"
+          :disabled-reason="writeBlock"
+          @click="modal = 'reset'"
+          ><RotateCcw
+        /></ToolButton>
+        <ToolButton
           class="outline"
           label="保存"
           hint="立即保存当前草稿。有改动时每 30 秒自动保存。"
@@ -326,7 +368,7 @@ onUnmounted(() => {
           ><Save />保存</ToolButton
         >
         <button class="primary" :disabled="!!writeBlock" @click="requestSubmit"
-          ><Send />提交</button
+          ><Send />{{ adjudicating ? '定稿' : '提交' }}</button
         >
       </template>
       <button
@@ -355,6 +397,7 @@ onUnmounted(() => {
         @adjust="adjust"
         @select="select"
         @added="select"
+        @group="panel?.locateGroup($event)"
       />
       <div
         role="separator"
@@ -367,13 +410,32 @@ onUnmounted(() => {
         class="handle"
         @pointerdown="($event.currentTarget as Element).setPointerCapture($event.pointerId)"
         @pointermove="drag"
-        @dblclick="ratio = 62"
+        @dblclick="ratio = defaultWidth"
         @keydown.left.prevent="resize(ratio - 2)"
         @keydown.right.prevent="resize(ratio + 2)"
       >
         <GripVertical />
       </div>
+      <ReviewPanel
+        v-if="w.review"
+        ref="panel"
+        :key="w.doc.id"
+        :w="w"
+        :locked="blocked"
+        :disabled="!!interactionBlock"
+        @compare="reader?.compare($event)"
+        @locate="locate"
+      >
+        <Annotations
+          :w="w"
+          ref="annotations"
+          :locked="blocked"
+          :disable-selection="!!interactionBlock"
+          @locate="locate"
+        />
+      </ReviewPanel>
       <Annotations
+        v-else
         :w="w"
         ref="annotations"
         :locked="blocked"
@@ -388,18 +450,45 @@ onUnmounted(() => {
   </div>
 
   <Modal v-if="modal" :title="titles[modal]" @close="modal = undefined">
-    <WorkbenchHelp v-if="modal === 'help'" />
+    <WorkbenchHelp v-if="modal === 'help'" :adjudicating="adjudicating" />
+    <p v-else-if="modal === 'reset'"
+      >将清空《{{ w.doc?.title }}》已保存和未保存的裁定进度，按原始提交重新比对。此操作无法撤销。</p
+    >
+    <p v-else-if="modal === 'submit' && adjudicating"
+      >确认将《{{ w.doc?.title }}》的
+      {{ w.items.length }} 条标注定为命题终版？定稿后结果只读，无法撤回。</p
+    >
     <p v-else-if="modal === 'submit'"
       >确认提交《{{ w.doc?.title }}》的
       {{ w.items.length }} 条标注？提交后内容只读，阶段结束后无法撤回。</p
     >
     <p v-else-if="modal === 'withdraw'">撤回后可继续编辑。修改完成后请重新提交。</p>
     <p v-else>将丢弃本页尚未保存的修改，并载入服务器上的最新内容。此操作无法撤销。</p>
-    <template v-if="['submit', 'withdraw', 'reload'].includes(modal)" #actions>
+    <template v-if="modal !== 'help'" #actions>
       <button @click="modal = undefined">取消</button>
       <button class="primary" @click="confirm">{{
-        modal === 'submit' ? '确认提交' : modal === 'withdraw' ? '确认撤回' : '确认加载'
+        modal === 'submit'
+          ? adjudicating
+            ? '确认定稿'
+            : '确认提交'
+          : modal === 'reset'
+            ? '确认重新比对'
+            : modal === 'withdraw'
+              ? '确认撤回'
+              : '确认加载'
       }}</button>
     </template>
   </Modal>
 </template>
+
+<style scoped>
+@media (max-width: 600px) {
+  .adjudicating .icon[aria-label='重新比对'] {
+    order: 2;
+  }
+  .adjudicating .editing {
+    width: auto;
+    flex: 1 0 80%;
+  }
+}
+</style>

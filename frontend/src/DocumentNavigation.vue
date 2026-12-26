@@ -4,7 +4,12 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Files } from '@lucide/vu
 import type { Summary } from './core/api'
 import ToolButton from './ToolButton.vue'
 
-const props = defineProps<{ documents: Summary[]; currentId: string; disabledReason: string }>()
+const props = defineProps<{
+  documents: Summary[]
+  currentId: string
+  disabledReason: string
+  adjudicating?: boolean
+}>()
 const choosing = defineModel<boolean>({ required: true })
 const emit = defineEmits<{ open: [id: string] }>()
 const current = computed(() => props.documents.findIndex((item) => item.id === props.currentId))
@@ -86,7 +91,13 @@ function open(id: string) {
         >
           <Check /><span>{{ doc.title }}</span
           ><small :class="{ submitted: doc.submitted }">{{
-            doc.submitted ? '已提交' : '未提交'
+            adjudicating
+              ? doc.submitted
+                ? '已定稿'
+                : '待裁定'
+              : doc.submitted
+                ? '已提交'
+                : '未提交'
           }}</small>
         </button>
       </div>
