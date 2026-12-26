@@ -408,13 +408,6 @@ onUnmounted(() => events.abort())
         ><ScanLine />调整裁判理由范围</button
       >
     </header>
-    <div v-if="w.doc?.comparison?.legacyCoverage && !preview" class="notice">
-      {{
-        w.submitted
-          ? '此终版原按多个区间定稿，现按首尾连续显示，原范围已保留。'
-          : '旧裁定副本的范围已扩展，请核对裁判理由。'
-      }}
-    </div>
     <div v-if="showNotice && !preview" class="notice row">
       <span>各份提交的裁判理由范围不同，默认取最早起点到最晚终点。请核对，必要时可调整范围。</span>
       <button class="outline push" @click="dismissNotice">好的</button>

@@ -15,20 +15,18 @@ import java.util.HashSet;
 import java.util.List;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-record AdjudicationWork(
-        Range range, List<Item> items, List<String> confirmed, EditingBase editingBase, List<Item> legacyItems) {
+record AdjudicationWork(Range range, List<Item> items, List<String> confirmed, EditingBase editingBase) {
     static AdjudicationWork initial(PropositionComparison comparison) {
-        return new AdjudicationWork(comparison.range(), comparison.common(), List.of(), null, null);
+        return new AdjudicationWork(comparison.range(), comparison.common(), List.of(), null);
     }
 
-    AdjudicationWork apply(
+    static AdjudicationWork fromChange(
             Change change, PropositionComparison comparison, String text, List<Label> labels, boolean finalizing) {
         boolean complete = allConfirmed(comparison, change.confirmed());
         var issues = new ArrayList<>(Elements.check(labels, text, change.range(), change.items(), finalizing));
         if (finalizing && !complete) issues.add(new Issue("请处理并确认全部分歧。", null));
         if (!issues.isEmpty()) throw new Failure(422, issues.getFirst().message(), issues);
         var next = change.items().stream().sorted(Comparator.comparingInt(Item::start)).toList();
-        var legacy = finalizing ? null : originalEdits(comparison);
         EditingBase base = complete ? null : change.editingBase();
         if (!complete) {
             var fixed = comparison.outsideCandidates(next);
@@ -37,19 +35,11 @@ record AdjudicationWork(
                 var errors = Elements.check(labels, text, base.range(), base.items(), false);
                 if (!errors.isEmpty()) throw new Failure(422, "改判前的编辑结果无效。", errors);
                 if (!fixed.equals(comparison.outsideCandidates(base.items()))) throw restricted();
-            } else if (!fixed.equals(comparison.common()) && !fixed.equals(legacy)) {
+            } else if (!fixed.equals(comparison.common())) {
                 throw restricted();
             }
         }
-        return new AdjudicationWork(change.range(), next, change.confirmed(), base, legacy);
-    }
-
-    // 旧副本可在分歧未确认时包含手工编辑，保存后仍允许撤销回该状态。
-    private List<Item> originalEdits(PropositionComparison comparison) {
-        if (legacyItems != null || editingBase != null || confirmed.size() == comparison.groups().size())
-            return legacyItems;
-        var fixed = comparison.outsideCandidates(items);
-        return fixed.equals(comparison.common()) ? null : fixed;
+        return new AdjudicationWork(change.range(), next, change.confirmed(), base);
     }
 
     private static boolean allConfirmed(PropositionComparison comparison, List<String> ids) {

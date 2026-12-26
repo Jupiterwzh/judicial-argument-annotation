@@ -6,7 +6,6 @@ import static cn.edu.nju.annotation.DemoTask.ADJUDICATION;
 import static cn.edu.nju.annotation.Elements.Item;
 import static cn.edu.nju.annotation.Elements.Range;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,14 +31,12 @@ class Adjudications {
             List<PropositionComparison.Submission> submissions,
             List<PropositionComparison.Group> groups,
             Range range,
-            boolean legacyCoverage,
             List<Item> items,
             List<String> confirmed,
-            EditingBase editingBase) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) EditingBase editingBase) {}
 
     record EditingBase(Range range, List<Item> items, List<String> confirmed) {}
 
-    @JsonIgnoreProperties("rangeConfirmed")
     record Change(
             Long version,
             String binding,

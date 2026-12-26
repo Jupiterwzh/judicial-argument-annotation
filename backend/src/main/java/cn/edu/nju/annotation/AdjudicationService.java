@@ -21,7 +21,7 @@ class AdjudicationService {
         FINALIZE
     }
 
-    private record State(Copy copy, boolean open, PropositionComparison comparison, AdjudicationWork work) {}
+    private record State(Copy copy, boolean open, PropositionComparison comparison) {}
 
     private static final String ASSIGNED =
             """
@@ -91,7 +91,7 @@ class AdjudicationService {
         String sql =
                 """
                 select d.title,d.body,d.body_version,t.guide_version,t.label_version,t.stage_open,
-                    a.generation,a.version,a.submissions,a.work,a.finalized_at,a.version=a.legacy_version as legacy
+                    a.generation,a.version,a.submissions,a.work,a.finalized_at
                 """
                         + ASSIGNED
                         + " and d.id = ?"
@@ -130,11 +130,10 @@ class AdjudicationService {
                                             submissions,
                                             comparison.groups(),
                                             work.range(),
-                                            rs.getBoolean("legacy"),
                                             work.items(),
                                             work.confirmed(),
                                             work.editingBase());
-                            return new State(copy, rs.getBoolean("stage_open"), comparison, work);
+                            return new State(copy, rs.getBoolean("stage_open"), comparison);
                         },
                         task,
                         actor,
@@ -162,7 +161,7 @@ class AdjudicationService {
                     var work =
                             op == Operation.RESET
                                     ? AdjudicationWork.initial(state.comparison)
-                                    : state.work.apply(
+                                    : AdjudicationWork.fromChange(
                                             change, state.comparison, copy.text(), copy.labels(), finalizing);
                     jdbc.update(
                             """
