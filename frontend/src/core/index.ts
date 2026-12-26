@@ -1,6 +1,12 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
-import { assessChoice, describeGroup, prepareGroups, sameItem } from './adjudication'
+import {
+  affectedGroups,
+  assessChoice,
+  describeGroup,
+  prepareGroups,
+  sameItem,
+} from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -10,7 +16,7 @@ export type Workbench = ReturnType<typeof useWorkbench>
 
 type Operation = 'loading' | 'saving' | 'autosaving' | 'submitting' | 'withdrawing'
 type Action = 'draft' | 'submit' | 'withdraw' | 'reset'
-export type GroupDecision = 'confirm' | 'discard' | 'reopen'
+export type GroupDecision = 'confirm' | 'discard' | 'reopen' | 'reset'
 type PendingWrite = {
   action: Action
   current: DocumentCopy
@@ -167,27 +173,37 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     const current = review.value
     const group = groups.value.find((entry) => entry.id === id)
     if (!editable.value || !current || !group) return false
-    const confirm = decision !== 'reopen'
-    if (group.confirmed === confirm) return false
-    if (decision === 'confirm' && !group.canConfirm)
-      return reject('请先选择要保留的条目，或全部舍弃')
-    if (decision === 'discard' && !group.canDiscard) return false
-    const confirmed = confirm
-      ? [...current.confirmed, id]
-      : current.confirmed.filter((key) => key !== id)
-    // 改判时手动编辑可能尚未保存，须一并保留改判前的完整快照，直至再次确认全部分歧。
-    const editingBase = !resolving.value
+    const confirmed = new Set(current.confirmed)
+    if (decision === 'reopen') {
+      if (!group.confirmed || group.modified.length) return false
+      confirmed.delete(id)
+    } else if (decision === 'reset') {
+      if (!group.modified.length) return false
+      confirmed.delete(id)
+    } else {
+      if (group.confirmed) return false
+      if (decision === 'confirm' && !group.canConfirm)
+        return reject('请先选择要保留的条目，或全部舍弃')
+      confirmed.add(id)
+    }
+    let items = draft.value.items
+    let editingBase = !resolving.value
       ? { range: range.value, items: draft.value.items, confirmed: current.confirmed }
       : current.editingBase
+    if (decision === 'discard' || decision === 'reset') {
+      for (const other of affectedGroups(group, groups.value)) confirmed.delete(other.id)
+      const removed = new Set(group.kept.map((item) => item.id))
+      const keep = (item: Segment) => !removed.has(item.id)
+      items = items.filter(keep)
+      // 待确认期间，非候选条目须与编辑基准一致。连续改判只扣除本次撤销的内容。
+      if (editingBase) editingBase = { ...editingBase, items: editingBase.items.filter(keep) }
+    }
     return change({
       ...draft.value,
-      items:
-        decision === 'discard'
-          ? draft.value.items.filter((item) => !group.retained.includes(item.id))
-          : draft.value.items,
+      items,
       review: {
-        confirmed,
-        ...(editingBase && confirmed.length < groups.value.length && { editingBase }),
+        confirmed: [...confirmed],
+        ...(editingBase && confirmed.size < groups.value.length && { editingBase }),
       },
     })
   }

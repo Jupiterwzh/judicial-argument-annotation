@@ -2,8 +2,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { GroupDecision, Segment, Span, Workbench } from './core'
-import { originalRows, type GroupView, type Proposal } from './core/adjudication'
+import { affectedGroups, originalRows, type GroupView, type Proposal } from './core/adjudication'
 import GroupProposals from './GroupProposals.vue'
+import Modal from './Modal.vue'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
 
@@ -16,6 +17,13 @@ const emit = defineEmits<{
 const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
 const expanded = ref(new Set<string>())
+const resetting = ref<string>()
+const conflict = computed(() => w.groups.find((group) => group.id === resetting.value))
+const affected = computed(() =>
+  conflict.value
+    ? affectedGroups(conflict.value, w.groups).map((group) => w.groups.indexOf(group) + 1)
+    : [],
+)
 const styles = useLabelStyles(w)
 const labels = computed(() => new Map(w.labels.map((entry) => [entry.code, entry.name])))
 const submissions = computed(() => w.doc!.comparison!.submissions)
@@ -61,12 +69,18 @@ function inspect(id: string) {
   emit('compare')
 }
 
+function reopen(group: GroupView) {
+  if (group.modified.length) resetting.value = group.id
+  else decide(group.id, 'reopen')
+}
+
 function decide(id: string, decision: GroupDecision) {
   if (!w.decide(id, decision)) return
+  resetting.value = undefined
   nextTick(() => {
     const article = list.value?.querySelector<HTMLElement>(`[data-group="${CSS.escape(id)}"]`)
     const control = article?.querySelector<HTMLElement>(
-      decision === 'reopen' ? '.excerpt' : '.summary',
+      decision === 'reopen' || decision === 'reset' ? '.excerpt' : '.summary',
     )
     control?.focus({ preventScroll: true })
     control?.scrollIntoView({ block: 'nearest' })
@@ -242,7 +256,7 @@ function tag(item: Segment) {
                   v-if="!w.submitted"
                   class="outline push"
                   :disabled="locked"
-                  @click="decide(group.id, 'reopen')"
+                  @click="reopen(group)"
                   >改判</button
                 >
               </div>
@@ -267,9 +281,10 @@ function tag(item: Segment) {
               >
             </div>
             <template v-else>
-              <p v-if="group.modified.length" class="modified-note"
-                >本组保留了裁定增改，可直接确认。确认全部分歧后可在「裁定结果」修改。</p
-              >
+              <div v-if="group.modified.length" class="row modified-note">
+                本组仍有自定义内容，可保留或改判。
+                <button class="outline" :disabled="locked" @click="reopen(group)">改判</button>
+              </div>
               <button
                 v-for="item in group.modified"
                 :key="item.id"
@@ -282,16 +297,11 @@ function tag(item: Segment) {
                 <span>{{
                   group.kept.length ? '保留 ' + group.kept.length + ' 条' : '请选择方案'
                 }}</span>
-                <button
-                  v-if="group.canDiscard"
-                  class="push"
-                  :disabled="locked"
-                  @click="decide(group.id, 'discard')"
+                <button class="push" :disabled="locked" @click="decide(group.id, 'discard')"
                   >全部舍弃</button
                 >
                 <button
                   class="primary"
-                  :class="{ push: !group.canDiscard }"
                   :disabled="locked || !group.canConfirm"
                   @click="decide(group.id, 'confirm')"
                   >确认本组</button
@@ -302,6 +312,26 @@ function tag(item: Segment) {
         </article>
       </div>
     </template>
+    <Modal v-if="conflict" title="确认改判" @close="resetting = undefined" @keydown.stop>
+      <p>当前冲突的自定义内容会被撤销，本组将清空选择，回到初始状态。是否继续？</p>
+      <ul>
+        <li v-for="item in conflict.modified" :key="item.id">
+          <span class="tag" :style="styles.get(item.label)">{{
+            item.label ? tag(item) : '待补全'
+          }}</span>
+          {{ item.text }}
+        </li>
+      </ul>
+      <p v-if="affected.length"
+        >跨组片段将整条撤销，第 {{ affected.join('、') }} 组也需要重新确认。</p
+      >
+      <template #actions>
+        <button @click="resetting = undefined">取消</button>
+        <button class="primary" :disabled="locked" @click="decide(conflict.id, 'reset')"
+          >继续改判</button
+        >
+      </template>
+    </Modal>
   </section>
 </template>
 

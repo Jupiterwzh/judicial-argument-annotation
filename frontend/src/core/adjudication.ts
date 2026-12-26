@@ -124,7 +124,7 @@ function assessCandidate(item: Segment, kept: Segment[], range: Span, group: Gro
         '与已保留的「' +
         conflict.text +
         '」冲突，' +
-        (original ? '请先移除该条目' : '请先确认全部分歧，在裁定结果中调整该片段，再改判本组')
+        (original ? '请先移除该条目' : '请先改判本组，撤销冲突的自定义内容')
     }
   }
   return { item, retained: match?.id, selected: !!match, outside, reason }
@@ -171,7 +171,6 @@ export function describeGroup(
       : '自定义保留 ' + kept.length + ' 条'
   return {
     ...details,
-    retained,
     confirmed,
     kept,
     modified,
@@ -179,11 +178,20 @@ export function describeGroup(
     choices,
     summary: confirmed ? summary : undefined,
     canConfirm: !!kept.length,
-    canDiscard: !modified.length,
   }
 }
 
 export type GroupView = ReturnType<typeof describeGroup>
+
+export function affectedGroups(group: GroupView, groups: GroupView[]) {
+  const conflicts = new Set(group.modified.map((item) => item.id))
+  return groups.filter(
+    (other) =>
+      other.id !== group.id &&
+      other.confirmed &&
+      other.modified.some((item) => conflicts.has(item.id)),
+  )
+}
 
 export function originalRows(submissions: Comparison['submissions']) {
   const rows = new Map<string, { item: Segment; sources: string[] }>()
