@@ -346,7 +346,8 @@ test('点击分歧标题定位整组原文，重复定位和切换组只保留�
   const title = first.getByRole('button', { name: /第 1 组/ })
   const third = dispute(page, 'G3')
   const other = third.getByRole('button', { name: /第 3 组/ })
-  const focused = page.locator('#source .focused')
+  const focused = page.locator('#source .group-focus')
+  const frames = page.locator('.frame.group-focus')
   const split = ['本案中，原、被告之间系劳务合同关系，', '原告已依约提供劳务，']
   const last = '原告主张另有劳务报酬 600 元，'
   await choice(page, 'G1', 0).hover()
@@ -358,30 +359,73 @@ test('点击分歧标题定位整组原文，重复定位和切换组只保留�
   await expect(focused).toHaveCount(0)
 
   await choice(page, 'G1', 3).click()
+  const target = page.locator('#source [data-group="G1"]')
+  const kept = target.locator('[data-id]')
+  const color = await kept.evaluate((node) => getComputedStyle(node).backgroundColor)
+  const normal = await target.evaluate((node) => getComputedStyle(node).backgroundColor)
+  await expect(kept).toHaveText(split[1])
+  await expect(target.locator('[data-group-number]')).toHaveCount(1)
+  await expect(target).toHaveCSS('display', 'inline')
+  await expect(target).toHaveCSS('box-decoration-break', 'clone')
   await page.setViewportSize({ width: 390, height: 844 })
   await other.click()
   await expect(focused).toHaveText(last)
   await expect(focused).toBeInViewport({ ratio: 1 })
   await title.press('Enter')
   await expect(title).toBeFocused()
-  await expect(focused).toHaveText(split)
-  for (const part of await focused.all()) await expect(part).toBeInViewport({ ratio: 1 })
+  await expect(focused).toHaveText(split.join(''))
+  await expect(focused).toBeInViewport({ ratio: 1 })
+  await expect(kept).toHaveCSS('background-color', color)
+  const bright = await focused.evaluate((node) => getComputedStyle(node).backgroundColor)
+  expect(bright).not.toBe(normal)
+  const rects = () =>
+    target.evaluate((node) => [...node.getClientRects()].map((r) => [r.x, r.y, r.width, r.height]))
+  const lines = await rects()
+  expect(lines.length).toBeGreaterThan(1)
   await page.clock.fastForward(800)
+  await expect(focused).toHaveCSS('background-color', bright)
   await title.click()
   await page.clock.fastForward(600)
-  await expect(focused).toHaveText(split)
-  await page.clock.fastForward(900)
+  await expect(focused).toHaveText(split.join(''))
+  await page.clock.fastForward(430)
+  await expect(focused).toHaveClass(/fading/)
+  const midway = await focused.evaluate((node) => {
+    for (const animation of node.getAnimations()) {
+      animation.pause()
+      animation.currentTime = 200
+    }
+    return getComputedStyle(node).backgroundColor
+  })
+  expect([bright, normal]).not.toContain(midway)
+  await title.click()
+  await expect(focused).toHaveCSS('background-color', bright)
+  await page.clock.fastForward(1500)
   await expect(focused).toHaveCount(0)
+  await expect(target).toHaveCSS('background-color', normal)
+  expect(await rects()).toEqual(lines)
   await first.getByRole('button', { name: '确认本组' }).click()
   await title.click()
   await expect(title).toHaveAttribute('aria-expanded', 'true')
-  await expect(focused).toHaveText(split)
+  await expect(frames.first()).toBeInViewport()
+  const rows = await frames.evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect().toJSON()),
+  )
+  expect(rows.length).toBeGreaterThan(1)
+  for (const [i, row] of rows.slice(1).entries()) expect(row.top).toBeGreaterThan(rows[i].bottom)
+  await expect(target).toHaveCount(0)
+  await expect(page.locator('#source [data-id]').filter({ hasText: split[1] })).toHaveCSS(
+    'background-color',
+    color,
+  )
   await title.click()
   await expect(title).toHaveAttribute('aria-expanded', 'false')
-  await expect(focused).toHaveText(split)
+  await expect(frames.first()).toBeInViewport()
   await third.getByRole('button', { name: '全部舍弃' }).click()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await other.click()
-  await expect(focused).toHaveText(last)
+  await expect(frames.first()).toBeInViewport()
+  await page.clock.fastForward(1050)
+  await expect(frames).toHaveCount(0)
   await expect(page.getByText('已确认 2 / 3')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
@@ -499,10 +543,9 @@ test('未选条目不限制缩短范围，越界条目禁用且仍可查看，�
   await expect(within).toBeEnabled()
   await first.getByRole('button', { name: /第 1 组/ }).click()
   await expect(page.getByRole('checkbox', { name: '显示全文' })).toBeChecked()
-  await expect(page.locator('#source .focused')).toHaveText([
-    '本案中，原、被告之间系劳务合同关系，',
-    '原告已依约提供劳务，',
-  ])
+  await expect(page.locator('#source .group-focus')).toHaveText(
+    '本案中，原、被告之间系劳务合同关系，原告已依约提供劳务，',
+  )
   const source = first.getByRole('button', { name: '标注者甲', exact: true })
   await expect(source).toBeDisabled()
   await expect(source).toHaveAccessibleDescription(/超出裁判理由范围/)
@@ -832,7 +875,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await expand('G2')
   await collapsed('G3', '已舍弃')
   await expand('G3')
-  await expect(page.locator('#source .focused')).toHaveText('原告主张另有劳务报酬 600 元，')
+  await expect(page.locator('.frame.group-focus').first()).toBeInViewport()
   await expect(button(page, '改判')).toHaveCount(0)
   await expect(group('G3').getByRole('button', { name: '标注者甲', exact: true })).toBeDisabled()
   const result = await read()

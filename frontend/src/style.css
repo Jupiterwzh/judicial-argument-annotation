@@ -405,7 +405,7 @@ button:enabled:where(:not([aria-disabled='true'])):hover {
 #source.full .outside {
   color: #737b85;
 }
-.source-text > span[data-id] {
+.source-text span[data-id] {
   background: var(--tint);
   cursor: pointer;
   border-bottom: 2px solid color-mix(in srgb, var(--tag) 58%, transparent);
@@ -413,7 +413,7 @@ button:enabled:where(:not([aria-disabled='true'])):hover {
   padding: 0.12em 0;
   scroll-margin: 3em;
 }
-.source-text > span[data-id]::before {
+.source-text span[data-id]::before {
   content: attr(data-number);
   -webkit-text-stroke-width: 0;
   display: inline-block;
@@ -427,8 +427,8 @@ button:enabled:where(:not([aria-disabled='true'])):hover {
   border-radius: 4px;
   color: white;
 }
-#source > span.selected,
-#source > span[data-id]:hover {
+#source span.selected,
+#source span[data-id]:hover {
   box-shadow: 0 0 0 1px var(--tag);
   border-color: var(--tag);
 }
