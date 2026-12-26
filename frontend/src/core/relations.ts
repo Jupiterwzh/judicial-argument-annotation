@@ -144,19 +144,6 @@ export function reading(row: Row, rows: Row[], types: RelationType[]): string {
 const base = '/api/relations'
 const path = (id: string) => base + '/' + encodeURIComponent(id)
 
-// 旧实例只返回 symbol，且该字段同时指定读法。新契约下显式的 generic 不能由图示覆盖。
-type LegacyType = Omit<RelationType, 'reading' | 'symbol'> & {
-  symbol: Exclude<RelationType['reading'], 'generic'>
-}
-type WireCopy = Omit<RelationCopy, 'types'> & { types: (RelationType | LegacyType)[] }
-
-function normalize(copy: WireCopy): RelationCopy {
-  return {
-    ...copy,
-    types: copy.types.map((type) => ('reading' in type ? type : { ...type, reading: type.symbol })),
-  }
-}
-
 function query<T>({ id, binding, version }: RelationCopy, name: string, data: object) {
   return request<T>(
     path(id) + '/' + name,
@@ -170,7 +157,7 @@ function query<T>({ id, binding, version }: RelationCopy, name: string, data: ob
 export const relationApi = {
   list: () => request<Summary[]>(base, 'GET', undefined, '', AbortSignal.timeout(15_000)),
   load: (id: string) =>
-    request<WireCopy>(path(id), 'GET', undefined, '', AbortSignal.timeout(15_000)).then(normalize),
+    request<RelationCopy>(path(id), 'GET', undefined, '', AbortSignal.timeout(15_000)),
   candidates: (doc: RelationCopy, rows: Row[], partial: PartialRow, position: number) =>
     query<Ref[]>(doc, 'candidates', { rows, partial, position }),
   preview: (doc: RelationCopy, rows: Row[], edit: Edit) =>
@@ -181,12 +168,12 @@ export const relationApi = {
     )
     const key = crypto.randomUUID()
     return () =>
-      request<WireCopy>(
+      request<RelationCopy>(
         path(id) + '/' + action,
         action === 'draft' ? 'PUT' : 'POST',
         body,
         key,
         AbortSignal.timeout(15_000),
-      ).then(normalize)
+      )
   },
 }
