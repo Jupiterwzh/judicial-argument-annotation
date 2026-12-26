@@ -61,6 +61,52 @@ async function setup() {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('裁定自动保存回执丢失后暂停新写入，核实原请求只确认发出时的快照', async () => {
+  const { w, fetch } = await setup()
+  w.confirmRange([range])
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  const saving = w.autosave()
+  expect(w.choose('g', ['a'])).toBe(true)
+  expect(await saving).toBe(false)
+  expect(w.uncertain).toBe(true)
+  expect(await w.reset()).toBe(false)
+  expect(await w.open('two')).toBe(false)
+  expect(await w.save()).toBe(false)
+  const receipt = { ...copy, version: 2, rangeConfirmed: true }
+  fetch
+    .mockResolvedValueOnce(Response.json(receipt))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json(receipt))
+  expect(await w.retry()).toBe(false)
+  expect(await w.retry()).toBe(true)
+  expect(fetch.mock.calls[2]).toEqual(fetch.mock.calls[3])
+  expect(fetch.mock.calls.slice(4).every(([, request]) => request?.method === 'GET')).toBe(true)
+  expect(w.uncertain).toBe(false)
+  expect(w.doc?.version).toBe(2)
+  expect(w.dirty).toBe(true)
+  expect(w.items[0].id).toBe('a')
+})
+
+it('核实时发现较新版本则保留本地裁定并停写，权限失效时清除副本', async () => {
+  const { w, fetch } = await setup()
+  w.confirmRange([range])
+  fetch
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ ...copy, version: 2 }))
+    .mockResolvedValueOnce(Response.json({ ...copy, version: 3 }))
+  expect(await w.save()).toBe(false)
+  expect(await w.retry()).toBe(false)
+  expect(w.conflict).toBe(true)
+  expect(w.review?.rangeConfirmed).toBe(true)
+  expect(await w.save()).toBe(false)
+  fetch.mockResolvedValueOnce(Response.json({ message: '裁定权限已失效' }, { status: 403 }))
+  expect(await w.reload()).toBe(false)
+  expect(w.doc).toBeNull()
+  expect(w.documents).toEqual([])
+  expect(w.items).toEqual([])
+  expect(w.dirty).toBe(false)
+})
+
 it('确认多段范围后可处理条目，跨间隙项可保存，不能定稿', async () => {
   const { w, fetch } = await setup()
   expect(w.remove(common.id)).toBe(false)

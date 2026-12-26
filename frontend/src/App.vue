@@ -47,8 +47,9 @@ const annotations = ref<InstanceType<typeof Annotations>>()
 const adjusting = ref(false)
 const dragging = ref(false)
 const tool = ref<'select' | 'split'>('select')
-const locked = computed(() => (w.busy && !w.autosaving) || w.submitted || w.conflict)
+const locked = computed(() => (w.busy && !w.autosaving) || w.submitted || w.conflict || w.uncertain)
 const interactionBlock = computed(() => {
+  if (w.uncertain) return '请先核实上次操作结果'
   if (w.busy && !w.autosaving) return '请等待当前操作完成'
   if (adjusting.value) return '请先应用或取消范围调整'
   if (dragging.value) return '请先结束片段边界拖动'
@@ -83,10 +84,10 @@ const status = computed(() =>
         loading: '加载中',
         saving: '保存中',
         saved: '已保存',
-        failed: '操作失败',
+        failed: w.uncertain ? '待核实' : '操作失败',
         autosaving: '自动保存中',
         autosaved: '已自动保存',
-        autosaveFailed: '自动保存失败',
+        autosaveFailed: w.uncertain ? '待核实' : '自动保存失败',
         submitting: adjudicating ? '定稿中' : '提交中',
         withdrawing: '撤回中',
         dirty: '未保存',
@@ -107,6 +108,7 @@ watch(
     !w.busy &&
     !w.submitted &&
     !w.conflict &&
+    !w.uncertain &&
     !choosing.value &&
     (!modal.value || modal.value === 'help'),
   (pending, _, onCleanup) => {
@@ -116,7 +118,12 @@ watch(
   },
 )
 
-watch([() => w.doc?.id, () => w.submitted, () => w.conflict], () => {
+watch([() => w.doc?.id, () => w.submitted, () => w.conflict, () => w.uncertain], () => {
+  if (!w.doc) {
+    modal.value = undefined
+    adjusting.value = false
+    dragging.value = false
+  }
   toast.value = ''
   tool.value = 'select'
 })
@@ -248,7 +255,7 @@ function shortcut(e: KeyboardEvent) {
 }
 
 function unload(event: BeforeUnloadEvent) {
-  if (w.dirty || w.busy) {
+  if (w.dirty || w.busy || w.uncertain) {
     event.preventDefault()
     event.returnValue = true
   }
@@ -383,7 +390,12 @@ onUnmounted(() => {
       <span
         >{{ w.error }}{{ w.conflict ? ' 请核对最新版本，当前修改未覆盖服务器内容。' : '' }}</span
       >
-      <button v-if="w.conflict" class="outline push" @click="modal = 'reload'">加载最新版本</button>
+      <button v-if="w.uncertain" class="outline push" :disabled="w.busy" @click="w.retry"
+        >重试并核实</button
+      >
+      <button v-else-if="w.conflict" class="outline push" @click="modal = 'reload'"
+        >加载最新版本</button
+      >
       <button v-else class="icon push" aria-label="关闭提示" @click="w.error = ''"><X /></button>
     </div>
     <main class="workspace" ref="workspace" :style="{ '--left': ratio + '%' }">

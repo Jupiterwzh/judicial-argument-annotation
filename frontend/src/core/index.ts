@@ -12,6 +12,12 @@ type Operation = 'loading' | 'saving' | 'autosaving' | 'submitting' | 'withdrawi
 type Action = 'draft' | 'submit' | 'withdraw' | 'reset'
 // “拟舍弃”只在本页等待确认，可随编辑撤销，未确认的意向不作为裁定决定写入服务端。
 type WorkingDraft = Draft & { discarding?: string[] }
+type PendingWrite = {
+  action: Action
+  current: DocumentCopy
+  snapshot: WorkingDraft
+  receipt?: DocumentCopy
+}
 const operations = {
   draft: 'saving',
   submit: 'submitting',
@@ -35,6 +41,8 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const error = ref('')
   const serverIssues = shallowRef<Issue[]>([])
   const conflict = ref(false)
+  const unresolved = shallowRef<PendingWrite>()
+  const uncertain = computed(() => !!unresolved.value)
   const points = computed(() => Array.from(doc.value?.text ?? ''))
   const labels = computed(() => doc.value?.labels ?? [])
   const items = computed(() => describe(draft.value.items, labels.value))
@@ -66,7 +74,12 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const autosaving = computed(() => operation.value === 'autosaving')
   const submitted = computed(() => !!doc.value?.submitted)
   const editable = computed(
-    () => !!doc.value && (!busy.value || autosaving.value) && !submitted.value && !conflict.value,
+    () =>
+      !!doc.value &&
+      (!busy.value || autosaving.value) &&
+      !submitted.value &&
+      !conflict.value &&
+      !uncertain.value,
   )
   const canEditItems = computed(() => editable.value && review.value?.rangeConfirmed !== false)
   const dirty = computed(() => draft.value !== saved.value)
@@ -288,7 +301,22 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       return true
     } catch (e) {
       failed.value = task
-      if (e instanceof ApiError) {
+      if (uncertain.value) {
+        error.value = '未收到完整回执，请用原请求核实结果。'
+      } else if (e instanceof ApiError) {
+        if (adjudicating && e.status === 403) {
+          api.clear()
+          documents.value = []
+          doc.value = null
+          draft.value = { range: { start: 0, end: 0 }, items: [] }
+          saved.value = draft.value
+          past.value = []
+          future.value = []
+          selectedId.value = null
+          conflict.value = false
+          error.value = e.message
+          return false
+        }
         if (task === 'submitting' && e.status === 422) {
           serverIssues.value = e.issues.length ? e.issues : [{ message: e.message }]
           return false
@@ -318,6 +346,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   }
 
   function init() {
+    if (uncertain.value) return Promise.resolve(false)
     return run('loading', async () => {
       documents.value = await api.list()
       const first = documents.value[0]
@@ -327,7 +356,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
 
   async function write(action: Action, automatic = false) {
     const current = doc.value
-    if (!current || busy.value || conflict.value) return false
+    if (!current || busy.value || conflict.value || uncertain.value) return false
     if (action === 'withdraw' ? !submitted.value || !current.canWithdraw : submitted.value)
       return false
     if (action === 'reset' && !review.value) return false
@@ -336,9 +365,27 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       (issues.value.length || review.value?.rangeConfirmed === false || pending.value.length)
     )
       return false
-    const snapshot = draft.value
+    return send({ current, action, snapshot: draft.value }, automatic)
+  }
+
+  function send(pendingWrite: PendingWrite, automatic = false) {
+    const { current, action, snapshot } = pendingWrite
     return run(automatic ? 'autosaving' : operations[action], async () => {
-      const copy = await api.write(current, action, snapshot)
+      try {
+        pendingWrite.receipt ??= await api.write(current, action, snapshot)
+        if (uncertain.value) {
+          const latest = await api.load(current.id)
+          const { version, binding } = pendingWrite.receipt
+          if (latest.version !== version || latest.binding !== binding)
+            throw new ApiError('操作已生效，服务器上已有更新。', 409, [])
+        }
+        unresolved.value = undefined
+      } catch (e) {
+        const unknown = !(e instanceof ApiError) || e.status === 408 || e.status >= 500
+        unresolved.value = adjudicating && unknown ? pendingWrite : undefined
+        throw e
+      }
+      const copy = pendingWrite.receipt
       if (action !== 'draft') return accept(copy)
       // 保存只确认请求发出时的不可变快照。在途编辑、选中项和撤销栈仍属于当前工作副本。
       doc.value = { ...copy, labels: current.labels }
@@ -348,13 +395,14 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   }
 
   async function open(id: string) {
-    if (busy.value) return false
+    if (busy.value || uncertain.value) return false
     if (id === doc.value?.id) return true
     if (dirty.value && !(await write('draft'))) return false
     return run('loading', async () => accept(await api.load(id)))
   }
 
   function reload() {
+    if (uncertain.value) return Promise.resolve(false)
     const current = doc.value
     return current ? run('loading', async () => accept(await api.load(current.id))) : init()
   }
@@ -383,6 +431,8 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     autosaving,
     submitted,
     conflict,
+    uncertain,
+    retry: async () => !!unresolved.value && send(unresolved.value),
     status,
     issues,
     error,

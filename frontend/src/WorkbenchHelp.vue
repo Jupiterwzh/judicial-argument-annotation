@@ -107,7 +107,9 @@ defineProps<{ relations?: boolean; adjudicating?: boolean }>()
       >有改动时每 30
       秒自动保存草稿。点<b>保存</b>（<kbd>Ctrl+S</kbd>）可立即保存。用<b>切换文书</b>或页码两侧的箭头换篇，系统会先保存当前草稿。</p
     >
-    <p v-if="relations">若提示“待核实”，点<b>重试并核实</b>查看上次操作是否成功。</p>
+    <p v-if="relations || adjudicating"
+      >若提示“待核实”，点<b>重试并核实</b>查看上次操作是否成功。</p
+    >
     <p v-if="adjudicating"
       >确认所有分歧并核对裁定结果，处理越界和跨间隙的片段，再点<b>定稿</b>。定稿后结果只读，无法撤回。</p
     >
