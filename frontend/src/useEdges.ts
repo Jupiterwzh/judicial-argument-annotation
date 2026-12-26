@@ -32,16 +32,16 @@ export function splitPoint(source: HTMLElement, item: Item, x: number, y: number
   const range = document.createRange()
   const left = Array.from(node.data.slice(0, offset)).at(-1)
   const right = node.data.codePointAt(offset)
-  if (!left || right === undefined) return
-  // 软换行处的同一边界可显示在上一行末尾或下一行开头。
-  range.setStart(node, offset - left.length)
+  // 组号两侧仍是命题内部的合法切点。软换行时取更靠近指针的一行。
+  range.setStart(node, offset - (left?.length ?? 0))
   range.setEnd(node, offset)
   const previous = range.getBoundingClientRect()
   range.setStart(node, offset)
-  range.setEnd(node, offset + String.fromCodePoint(right).length)
+  range.setEnd(node, offset + (right === undefined ? 0 : String.fromCodePoint(right).length))
   const next = range.getBoundingClientRect()
   const distance = (r: DOMRect) => Math.abs(r.top + r.height / 2 - y)
-  const line = distance(previous) < distance(next) ? previous : next
+  const line =
+    right === undefined || (left && distance(previous) < distance(next)) ? previous : next
   const box = source.getBoundingClientRect()
   return {
     at,

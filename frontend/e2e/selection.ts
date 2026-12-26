@@ -3,15 +3,21 @@ import type { Page } from '@playwright/test'
 export async function locateText(page: Page, text: string, last = false) {
   return page.locator('#source').evaluate(
     (source, { text, last }) => {
-      const span = [...source.querySelectorAll('span')]
-        .filter((el) => el.textContent?.includes(text))
-        .at(last ? -1 : 0)!
-      const node = span.firstChild!
-      const content = span.textContent!
+      const content = source.textContent!
       const start = last ? content.lastIndexOf(text) : content.indexOf(text)
+      if (start === -1) throw new Error('未找到原文：' + text)
       const range = document.createRange()
-      range.setStart(node, start)
-      range.setEnd(node, start + text.length)
+      const nodes = document.createTreeWalker(source, NodeFilter.SHOW_TEXT)
+      let offset = 0
+      for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+        const next = offset + node.textContent!.length
+        if (offset <= start && start < next) range.setStart(node, start - offset)
+        if (start + text.length <= next) {
+          range.setEnd(node, start + text.length - offset)
+          break
+        }
+        offset = next
+      }
       const scroll = source.closest('.paper-scroll')!
       scroll.scrollTop +=
         range.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 120
