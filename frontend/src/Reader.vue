@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/vue'
-import type { Item, Span, Workbench } from './core'
+import type { Item, Segment, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
-import { rangeNoticeKey, type Proposal } from './core/adjudication'
+import { rangeNoticeKey } from './core/adjudication'
 import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -27,9 +27,9 @@ const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
 const focus = ref<Span>()
-const pinned = ref<Proposal>()
-const hovering = ref<Proposal>()
-const proposal = computed(() => hovering.value ?? pinned.value)
+const pinned = ref<Segment>()
+const hovering = ref<Segment>()
+const candidate = computed(() => hovering.value ?? pinned.value)
 const size = ref(19)
 const editing = computed(() => w.canEditItems && !preview.value)
 const origin = computed(() => (full.value ? 0 : w.range.start))
@@ -103,16 +103,16 @@ type Run = {
   text: string
   focused?: boolean
   group?: string
-  proposed?: string
+  previewLabel?: string
   first?: boolean
 }
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
   const boundaries = [range.value.start, range.value.end]
-  const plan = proposal.value
-  const highlighted = plan ? undefined : focus.value
+  const itemPreview = candidate.value
+  const highlighted = itemPreview ? undefined : focus.value
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
-  if (plan) boundaries.push(...plan.items.flatMap(({ start, end }) => [start, end]))
+  if (itemPreview) boundaries.push(itemPreview.start, itemPreview.end)
   boundaries.sort((a, b) => a - b)
   const unmarked = preview.value ? [] : w.pending
   const breakpoints = [...boundaries, ...unmarked.flatMap((span) => [span.start, span.end])].sort(
@@ -126,12 +126,12 @@ const sections = computed(() => {
     for (const right of [...edges.filter((point) => point > from && point < to), to]) {
       if (left === right) continue
       const span = { start: left, end: right }
-      const match = plan?.items.find((entry) => inside(span, entry))
+      const match = itemPreview && inside(span, itemPreview) ? itemPreview : undefined
       runs.push({
         start: left,
         active: inside(span, range.value),
         focused: highlighted && inside(span, highlighted),
-        proposed: match?.labels.at(-1),
+        previewLabel: match?.labels.at(-1),
         first: match?.start === left,
         group: item ? undefined : unmarked.find((group) => inside(span, group))?.id,
         text: chars.value.slice(left, right).join(''),
@@ -172,7 +172,7 @@ let fullBeforeAdjust = false
 function adjust(enabled: boolean) {
   if (enabled && !preview.value) fullBeforeAdjust = full.value
   focus.value = undefined
-  previewPlan(undefined, true)
+  previewItem(undefined, true)
   preview.value = enabled ? { ...w.range } : undefined
   emit('adjust', enabled)
   show(enabled || fullBeforeAdjust).then(() => {
@@ -198,18 +198,18 @@ function locate() {
 }
 
 function compare(span?: Span) {
-  previewPlan(undefined, true)
+  previewItem(undefined, true)
   focus.value = span
   if (!span) return
   if (!inside(span, w.range)) show(true)
   nextTick(() => source.value?.querySelector('.focused')?.scrollIntoView({ block: 'center' }))
 }
 
-function previewPlan(plan?: Proposal, pin = false) {
-  if (pin) pinned.value = plan
-  hovering.value = pin ? undefined : plan
-  if (!plan) return
-  if (!inside(plan.span, w.range)) show(true)
+function previewItem(item?: Segment, pin = false) {
+  if (pin) pinned.value = item
+  hovering.value = pin ? undefined : item
+  if (!item) return
+  if (!inside(item, w.range)) show(true)
   nextTick(() =>
     source.value?.querySelector('[data-preview],.focused')?.scrollIntoView({ block: 'nearest' }),
   )
@@ -219,13 +219,13 @@ watch(
   () => w.doc?.id,
   () => {
     readingPosition = 0
-    previewPlan(undefined, true)
+    previewItem(undefined, true)
     focus.value = undefined
     full.value = false
     if (scroll.value) scroll.value.scrollTop = 0
   },
 )
-defineExpose({ locate, adjust, compare, previewPlan })
+defineExpose({ locate, adjust, compare, previewItem })
 
 // 序号用伪元素渲染，Range 的字符串仅包含原文，换行也按正文码点计数。
 function selection() {
@@ -457,20 +457,20 @@ onUnmounted(() => events.abort())
               :key="part.start"
               :data-start="part.runs ? undefined : part.start"
               :data-id="part.item?.id"
-              :data-preview="part.first ? part.proposed : undefined"
+              :data-preview="part.first ? part.previewLabel : undefined"
               :data-group="part.group"
               :title="part.group && '查看未处理的分歧'"
               :style="
-                part.proposed
-                  ? labelStyles.get(part.proposed)
+                part.previewLabel
+                  ? labelStyles.get(part.previewLabel)
                   : part.item && labelStyles.get(part.item.label)
               "
               :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
               :class="{
                 inside: part.active,
                 focused: part.focused,
-                proposed: part.proposed,
-                masked: proposal && part.item && overlaps(part.item, proposal.span),
+                previewed: part.previewLabel,
+                masked: candidate && part.item && overlaps(part.item, candidate),
                 outside: !part.active && !part.runs,
                 selected: !preview && part.item?.id === w.selectedId,
               }"
@@ -481,10 +481,10 @@ onUnmounted(() => events.abort())
                 v-for="run in part.runs"
                 :key="run.start"
                 :data-start="run.start"
-                :data-preview="run.first ? run.proposed : undefined"
-                :style="run.proposed && labelStyles.get(run.proposed)"
+                :data-preview="run.first ? run.previewLabel : undefined"
+                :style="run.previewLabel && labelStyles.get(run.previewLabel)"
                 :class="[
-                  { focused: run.focused, proposed: run.proposed },
+                  { focused: run.focused, previewed: run.previewLabel },
                   run.active ? 'inside' : 'outside',
                 ]"
                 >{{ run.text }}</span
@@ -527,8 +527,7 @@ onUnmounted(() => events.abort())
       {{ direction === 'above' ? '↑ 裁判理由在上方' : '↓ 裁判理由在下方' }}
     </span>
     <span class="word-count"
-      ><span v-if="proposal" class="preview-label"
-        >预览方案 {{ proposal.name }} · {{ proposal.items.length }} 条</span
+      ><span v-if="candidate" class="preview-label">预览原始条目</span
       >{{ full ? chars.length : count }} 字</span
     >
   </section>
@@ -555,7 +554,7 @@ onUnmounted(() => events.abort())
 #source .masked::before {
   display: none;
 }
-#source .proposed {
+#source .previewed {
   background: var(--tint);
   border-bottom: 2px solid var(--tag);
   padding: 0.12em 0;

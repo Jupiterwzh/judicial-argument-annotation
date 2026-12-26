@@ -2,8 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { GroupDecision, Segment, Span, Workbench } from './core'
-import { affectedGroups, originalRows, type GroupView, type Proposal } from './core/adjudication'
-import GroupProposals from './GroupProposals.vue'
+import { affectedGroups, originalKey, originalRows, type GroupView } from './core/adjudication'
 import Modal from './Modal.vue'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -12,7 +11,7 @@ const { w, locked, disabled } = defineProps<{ w: Workbench; locked: boolean; dis
 const emit = defineEmits<{
   compare: [span?: Span]
   locate: [id: string]
-  preview: [proposal?: Proposal, pin?: boolean]
+  preview: [item?: Segment, pin?: boolean]
 }>()
 const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
@@ -89,18 +88,12 @@ function decide(id: string, decision: GroupDecision) {
 
 defineExpose({ results: () => switchTab('results'), pending, locateGroup })
 
-function adopt(group: GroupView, plan: Proposal) {
-  if (
-    w.choose(
-      group.id,
-      plan.items.map((item) => item.id),
-    )
-  )
-    emit('compare', plan.span)
+function hover(event: PointerEvent, item?: Segment) {
+  if (!disabled && event.pointerType === 'mouse') emit('preview', item)
 }
 
 function toggle(id: string, item: Segment) {
-  if (w.choose(id, [item.id])) emit('compare', item)
+  if (w.choose(id, item.id)) emit('compare', item)
 }
 
 function tag(item: Segment) {
@@ -153,10 +146,7 @@ function tag(item: Segment) {
             </tr></thead
           >
           <tbody>
-            <tr
-              v-for="{ item, sources } in rows"
-              :key="item.start + '-' + item.end + '-' + item.labels.at(-1)"
-            >
+            <tr v-for="{ item, sources } in rows" :key="originalKey(item)">
               <td
                 ><button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
                   <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{
@@ -201,53 +191,46 @@ function tag(item: Segment) {
           <header v-else class="row">
             <strong>第 {{ index + 1 }} 组</strong>
             <span>{{ group.difference }}</span>
-            <span v-if="group.candidates.length === 1"
-              >{{ group.candidates[0].sources.length }} / {{ submissions.length }} 份</span
-            >
             <span class="pending push">待处理</span>
           </header>
           <template v-if="!group.confirmed || expanded.has(group.id)">
-            <div v-if="group.confirmed" class="row original-title"
-              ><strong>原始方案</strong>{{ group.difference }}
-              <span v-if="group.candidates.length === 1"
-                >{{ group.candidates[0].sources.length }} / {{ submissions.length }} 份</span
-              ></div
+            <div v-if="group.confirmed" class="row original-title">
+              <strong>原始条目</strong>{{ group.difference }}
+            </div>
+            <div
+              v-for="{ item, sources, selected, outside, reason } in group.candidates"
+              :key="item.id"
+              class="choice"
+              :class="{ kept: selected, unavailable: !group.confirmed && reason }"
+              @pointerenter="hover($event, item)"
+              @pointerleave="hover($event)"
+              @click.self="!disabled && emit('preview', item, true)"
             >
-            <GroupProposals
-              :group="group"
-              :locked="locked"
-              :disabled="disabled"
-              @adopt="adopt(group, $event)"
-              @preview="(plan, pin) => emit('preview', plan, pin)"
-              @locate="emit('compare', $event)"
-              v-slot="{ item, state }"
-            >
-              <div
-                class="choice"
-                :class="{ kept: state.selected, unavailable: !group.confirmed && state.reason }"
-              >
-                <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
-                  <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
-                  <span v-if="state.outside" class="pending">超出裁判理由范围</span>
-                  {{ item.text }}
-                </button>
-                <span v-if="group.confirmed" class="verdict">{{
-                  state.selected ? '已保留' : '未保留'
-                }}</span>
-                <ToolButton
-                  v-else
-                  :aria-pressed="state.selected"
-                  :hint="state.selected ? '从裁定结果中移除此条' : '将此条加入裁定结果'"
-                  :disabled-reason="state.reason"
-                  :aria-description="state.reason || undefined"
-                  :explain-on-click="!!state.reason"
-                  :disabled="locked"
-                  @click="toggle(group.id, item)"
+              <button class="excerpt" :disabled="disabled" @click="emit('preview', item, true)">
+                <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
+                <span v-if="outside" class="pending">超出裁判理由范围</span>
+                {{ item.text }}
+                <span class="sources"
+                  ><span>{{ sources.length }}/{{ group.total }} 人</span
+                  >{{ sources.join('、') }}</span
                 >
-                  <Check v-if="state.selected" />{{ state.selected ? '移除' : '保留' }}
-                </ToolButton>
-              </div>
-            </GroupProposals>
+              </button>
+              <span v-if="group.confirmed" class="verdict">{{
+                selected ? '已保留' : '未保留'
+              }}</span>
+              <ToolButton
+                v-else
+                :aria-pressed="selected"
+                :hint="selected ? '从裁定结果中移除此条' : '将此条加入裁定结果'"
+                :disabled-reason="reason"
+                :aria-description="reason || undefined"
+                :explain-on-click="!!reason"
+                :disabled="locked"
+                @click="toggle(group.id, item)"
+              >
+                <Check v-if="selected" />{{ selected ? '移除' : '保留' }}
+              </ToolButton>
+            </div>
             <div v-if="group.confirmed" class="verdict-detail">
               <div class="row">
                 <strong>当前裁定</strong>
@@ -261,7 +244,7 @@ function tag(item: Segment) {
                 >
               </div>
               <button
-                v-for="item in group.kept"
+                v-for="item in group.modified"
                 :key="item.id"
                 class="excerpt"
                 :disabled="disabled"
@@ -272,13 +255,6 @@ function tag(item: Segment) {
                 }}</span>
                 {{ item.text }}
               </button>
-              <button
-                v-if="!group.kept.length"
-                class="excerpt"
-                :disabled="disabled"
-                @click="emit('compare', group.span)"
-                >{{ group.text }}</button
-              >
             </div>
             <template v-else>
               <div v-if="group.modified.length" class="row modified-note">
@@ -295,7 +271,7 @@ function tag(item: Segment) {
               >
               <footer class="row">
                 <span>{{
-                  group.kept.length ? '保留 ' + group.kept.length + ' 条' : '请选择方案'
+                  group.kept.length ? '保留 ' + group.kept.length + ' 条' : '请选择条目'
                 }}</span>
                 <button class="push" :disabled="locked" @click="decide(group.id, 'discard')"
                   >全部舍弃</button
@@ -448,18 +424,41 @@ header strong {
 .choice {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px;
-  border-radius: 5px;
+  margin-top: 8px;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 .choice .excerpt {
   flex: 1;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.sources {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--gray);
+}
+.sources > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .choice.kept {
-  box-shadow: inset 0 0 0 1px #72b8ae;
+  border-color: #72b8ae;
   background: #f1faf8;
 }
-.choice.unavailable .excerpt {
+.choice:hover,
+.choice:focus-within {
+  border-color: var(--teal);
+}
+.choice.unavailable {
+  background: #f7f9fb;
+}
+.choice.unavailable .excerpt,
+.choice .verdict {
   color: var(--gray);
 }
 .choice.unavailable .tag {
@@ -471,6 +470,9 @@ header strong {
 }
 .choice > :last-child {
   flex: none;
+}
+.choice.kept .verdict,
+.choice [aria-pressed] {
   color: var(--teal);
 }
 .choice [aria-pressed='false'] {

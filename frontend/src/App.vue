@@ -431,7 +431,7 @@ onUnmounted(() => {
         :locked="!w.editable || !!interactionBlock"
         :disabled="!!interactionBlock"
         @compare="reader?.compare($event)"
-        @preview="(plan, pin) => reader?.previewPlan(plan, pin)"
+        @preview="(item, pin) => reader?.previewItem(item, pin)"
         @locate="locate"
       >
         <Annotations
