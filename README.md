@@ -31,4 +31,10 @@ npm run dev
 
 ## 停止与恢复
 
-在两个终端分别按 `Ctrl+C` 停止服务。后端自动启停独立的 PostgreSQL，数据保存在 `backend/.demo/postgres/`。保留该目录，在原位置重新启动两个服务即可继续处理已保存的工作。
+在两个终端分别按 `Ctrl+C` 停止服务。后端自动启停独立的 PostgreSQL，数据默认保存在 `backend/.demo/postgres/`。使用相同的存储格式和数据目录重新启动即可继续处理已保存的工作。
+
+存储格式变更后，保留原目录，在 `backend/` 下指定一个未使用的目录启动新库。后续启动沿用同一命令。
+
+```powershell
+mvn spring-boot:run "-Dspring-boot.run.arguments=--demo.directory=.demo/fresh"
+```
