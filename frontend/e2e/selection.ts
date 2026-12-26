@@ -36,3 +36,16 @@ export async function draw(page: Page, text: string, last = false) {
   await page.mouse.move(coordinates.x2, coordinates.y2, { steps: 10 })
   await page.mouse.up()
 }
+
+export async function dragEdge(page: Page, edge: 'start' | 'end', text: string) {
+  const { x1, y1, x2, y2 } = await locateText(page, text)
+  const handle = page.locator(`[data-edge="${edge}"]`)
+  await handle.hover()
+  await page.mouse.down()
+  await page.mouse.move(edge === 'start' ? x1 : x2, edge === 'start' ? y1 : y2, { steps: 12 })
+}
+
+export async function resize(page: Page, edge: 'start' | 'end', text: string) {
+  await dragEdge(page, edge, text)
+  await page.mouse.up()
+}

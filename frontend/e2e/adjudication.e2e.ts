@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { ReviewCopy } from '../src/core/adjudication'
-import { draw } from './selection'
+import { draw, resize } from './selection'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dispute = (page: Page, id: string) => page.locator('article[data-group="' + id + '"]')
@@ -151,41 +151,77 @@ test('核对分歧、保存改判、补划后定稿，终版只读且原始提�
   expect(result.items.map((item) => item.text)).not.toContain('原告主张另有劳务报酬 600 元，')
 })
 
-test('多段裁判理由隐藏间隙，删除区间可撤销，确认重新比对后恢复原始范围', async ({ page }) => {
+test('提交范围不相接时可补划中间原文，拖动起止点、保存重载和重新比对沿用连续范围', async ({
+  page,
+}) => {
   const { initial, read, path } = await openReview(page, 'review-02')
   await page.setViewportSize({ width: 390, height: 844 })
   for (const name of ['切换文书', '保存', '定稿', '确认范围'])
     await expect(button(page, name)).toBeInViewport({ ratio: 1 })
   await page.setViewportSize({ width: 1440, height: 900 })
   const chars = Array.from(initial.text)
-  const [left, right] = initial.ranges
-  const gap = chars.slice(left.end, right.start).join('').trim()
-  expect(gap).not.toBe('')
+  const ranges = initial.submissions.map((copy) => copy.range)
+  const { start, end } = initial.range
+  expect(start).toBe(Math.min(...ranges.map((range) => range.start)))
+  expect(end).toBe(Math.max(...ranges.map((range) => range.end)))
+  const gap = '双方在交接单上注明房屋设施完好。'
+  const offset = initial.text.indexOf(gap)
+  expect(offset).toBeGreaterThan(start)
+  expect(ranges.every((range) => range.end <= offset || range.start >= offset + gap.length)).toBe(
+    true,
+  )
+  const original = chars.slice(start, end).join('')
   const source = page.locator('#source')
-  await expect(source).not.toContainText(gap, { useInnerText: true })
+  await expect(source).toHaveText(original, { useInnerText: true })
   const full = page.getByRole('checkbox', { name: '显示全文' })
-  await full.check()
-  await expect(source).toContainText(gap, { useInnerText: true })
-  await full.uncheck()
-  await button(page, '调整裁判理由范围').click()
-  await page.getByLabel('当前区间').selectOption('1')
-  await button(page, '删除区间').click()
-  await button(page, '确认范围').click()
+  const adjust = button(page, '调整裁判理由范围')
+  const apply = button(page, '应用范围')
+  const prefix = '本院认为，'
+  await adjust.click()
+  await expect(full).toBeDisabled()
+  await expect(source).toHaveText(initial.text)
+  await expect(page.locator('[data-edge]')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /新增区间|删除区间/ })).toHaveCount(0)
+  await button(page, '定位终点').click()
+  await resize(page, 'end', '签收。')
+  await button(page, '还原').click()
+  await expect(source.locator('.inside')).toHaveText(original)
+  await button(page, '定位起点').click()
+  await resize(page, 'start', prefix)
+  await expect(source.locator('.inside')).toHaveText(prefix + original)
+  if (process.env.ADJUDICATION_RANGE_SCREENSHOT)
+    await page.screenshot({ path: process.env.ADJUDICATION_RANGE_SCREENSHOT })
+  await apply.click()
+  await expect(full).not.toBeChecked()
+  await expect(source).toHaveText(prefix + original)
   await button(page, '撤销').click()
   await expect(button(page, '确认范围')).toBeVisible()
   await button(page, '重做').click()
+  await draw(page, gap)
+  await button(page, 'SF 个别事实判断').click()
+  await expect(source.locator('[data-id]')).toHaveText(gap)
   const saved = page.waitForResponse((r) => r.url().endsWith(path + '/draft'))
   await button(page, '保存').click()
   expect((await saved).ok()).toBe(true)
-  expect((await read()).ranges).toEqual([left])
+  const adjusted = { start: start - prefix.length, end }
+  expect((await read()).range).toEqual(adjusted)
+  await page.reload()
+  await expect(source).toHaveText(prefix + original)
+  await expect(source.locator('[data-id]')).toHaveText(gap)
+  await adjust.click()
+  await resize(page, 'end', '签收。')
+  await apply.click()
+  await button(page, '定位越界片段').click()
+  await expect(full).toBeChecked()
+  await expect(source.locator('.selected')).toHaveText(gap)
   await button(page, '重新比对').click()
   await page.keyboard.press('Escape')
-  expect((await read()).ranges).toEqual([left])
+  expect((await read()).range).toEqual(adjusted)
   await button(page, '重新比对').click()
   await button(page, '确认重新比对').click()
   await expect(button(page, '确认范围')).toBeVisible()
   expect(await read()).toMatchObject({
-    ranges: initial.ranges,
+    range: initial.range,
     rangeConfirmed: false,
     items: initial.items,
     confirmed: [],

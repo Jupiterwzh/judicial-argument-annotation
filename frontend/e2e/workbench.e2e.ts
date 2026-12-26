@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test as base, type Page } from '@playwright/test'
 import type { DocumentCopy, Summary } from '../src/core'
 import type { RelationCopy } from '../src/core/relations'
-import { draw, locateText } from './selection'
+import { dragEdge, draw, locateText, resize } from './selection'
 
 // 只接受空白演示文书。清理使用测试实际写入的版本，避免覆盖并发编辑。
 const test = base.extend<{ sample: DocumentCopy[] }>({
@@ -62,19 +62,6 @@ const test = base.extend<{ sample: DocumentCopy[] }>({
     }
   },
 })
-
-async function dragEdge(page: Page, edge: 'start' | 'end', text: string) {
-  const { x1, y1, x2, y2 } = await locateText(page, text)
-  const handle = page.locator(`[data-edge="${edge}"]`)
-  await handle.hover()
-  await page.mouse.down()
-  await page.mouse.move(edge === 'start' ? x1 : x2, edge === 'start' ? y1 : y2, { steps: 12 })
-}
-
-async function resize(page: Page, edge: 'start' | 'end', text: string) {
-  await dragEdge(page, edge, text)
-  await page.mouse.up()
-}
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' })
