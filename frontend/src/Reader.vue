@@ -416,7 +416,7 @@ onUnmounted(() => events.abort())
       }}
     </div>
     <div v-if="showNotice && !preview" class="notice row">
-      <span>各份提交的裁判理由范围不同，默认取最早起点到最晚终点。</span>
+      <span>各份提交的裁判理由范围不同，默认取最早起点到最晚终点。请核对，必要时可调整范围。</span>
       <button class="outline push" @click="dismissNotice">好的</button>
     </div>
     <div v-if="!preview && outside.length" class="notice row overflow-note">
@@ -619,6 +619,9 @@ onUnmounted(() => events.abort())
   opacity: 0;
   user-select: none;
   cursor: ew-resize;
+}
+.notice.row > span {
+  flex: 1;
 }
 .notice .row {
   margin-top: 6px;

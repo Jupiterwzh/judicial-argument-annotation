@@ -93,7 +93,8 @@ export function assessChoice(candidates: Segment[], items: Segment[], range: Spa
       continue
     }
     const conflict = items.find((item) => overlaps(item, candidate))
-    if (!inside(candidate, range)) reason = '超出裁判理由范围，请先调整范围'
+    if (!inside(candidate, range))
+      reason = '「' + candidate.text + '」超出裁判理由范围，请先调整范围'
     else if (conflict) reason ||= '与已保留的「' + conflict.text + '」冲突，请先移除或调整该片段'
     else if (additions.some((other) => overlaps(other, candidate))) reason ||= '所选片段互相重叠'
     additions.push(candidate)
