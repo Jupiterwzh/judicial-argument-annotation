@@ -8,9 +8,8 @@ import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
 
-const { w, locked, tool } = defineProps<{
+const { w, tool } = defineProps<{
   w: Workbench
-  locked: boolean
   tool: 'split' | 'select'
 }>()
 const emit = defineEmits<{
@@ -32,7 +31,7 @@ const pinned = ref<Proposal>()
 const hovering = ref<Proposal>()
 const proposal = computed(() => hovering.value ?? pinned.value)
 const size = ref(19)
-const editing = computed(() => !locked && !preview.value && !w.resolving)
+const editing = computed(() => w.canEditItems && !preview.value)
 const origin = computed(() => (full.value ? 0 : w.range.start))
 function invalidItem(span: Span, id?: string) {
   return !inside(span, w.range) || w.items.some((item) => item.id !== id && overlaps(item, span))
@@ -46,7 +45,7 @@ function excludesItem(span: Span) {
   return w.items.some((item) => !inside(item, span))
 }
 const edgeTarget = computed<EdgeTarget | undefined>(() => {
-  if (locked) return
+  if (!w.editable) return
   if (preview.value)
     return {
       kind: 'range',
@@ -404,7 +403,7 @@ onUnmounted(() => events.abort())
           ><Plus
         /></ToolButton>
       </div>
-      <button v-if="!locked && !preview" class="outline" :disabled="!!drag" @click="adjust(true)"
+      <button v-if="w.editable && !preview" class="outline" :disabled="!!drag" @click="adjust(true)"
         ><ScanLine />调整裁判理由范围</button
       >
     </header>
@@ -429,7 +428,7 @@ onUnmounted(() => events.abort())
         >
         <button class="outline" :disabled="!!drag" @click="preview = { ...w.range }">还原</button>
         <button class="push" :disabled="!!drag" @click="adjust(false)">取消</button>
-        <button class="primary" :disabled="!!drag || locked" @click="apply">应用范围</button>
+        <button class="primary" :disabled="!!drag || !w.editable" @click="apply">应用范围</button>
       </div>
     </div>
     <div

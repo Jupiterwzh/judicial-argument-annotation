@@ -100,7 +100,8 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       !uncertain.value,
   )
   const dirty = computed(() => draft.value !== saved.value)
-  const canEditItems = computed(() => editable.value && !resolving.value)
+  const itemsReadOnly = computed(() => submitted.value || resolving.value)
+  const canEditItems = computed(() => editable.value && !itemsReadOnly.value)
   const status = computed(() => {
     if (operation.value) return operation.value
     if (failed.value) return failed.value === 'autosaving' ? 'autosaveFailed' : 'failed'
@@ -428,6 +429,9 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     canUndo,
     canRedo,
     dirty,
+    editable,
+    itemsReadOnly,
+    canEditItems,
     busy,
     autosaving,
     submitted,
