@@ -85,10 +85,14 @@ async function save(page: Page) {
   return (await response).status()
 }
 
-test('两页帮助只讲工作台操作，桌面和窄屏均可读至末尾并关闭', async ({ page, sample, request }) => {
+test('各阶段帮助只讲工作台操作，桌面和窄屏均可读至末尾并关闭', async ({
+  page,
+  sample,
+  request,
+}) => {
   const copy: RelationCopy = await (await request.get('/api/relations/relation-01')).json()
   await page.goto('/')
-  for (const stage of ['命题标注', '关系标注']) {
+  for (const stage of ['命题标注', '命题裁定', '关系标注']) {
     await page.getByRole('link', { name: stage }).click()
     await expect(button(page, '切换文书')).toBeVisible()
     const help = page.getByRole('dialog', { name: new RegExp(stage) })
@@ -97,8 +101,8 @@ test('两页帮助只讲工作台操作，桌面和窄屏均可读至末尾并�
       await button(page, '帮助').click()
       await expect(help).toBeInViewport({ ratio: 1 })
       await expect(help).toContainText('Ctrl+S')
-      await expect(help).toContainText(stage === '命题标注' ? '标签速览' : '快速新建')
-      await expect(help).toContainText('提交')
+      await expect(help).toContainText(stage === '关系标注' ? '快速新建' : '标签速览')
+      await expect(help).toContainText(stage === '命题裁定' ? '定稿' : '提交')
       if (width === 1440) {
         const text = await help.innerText()
         for (const rule of [...sample[0].labels, ...copy.types]) {
