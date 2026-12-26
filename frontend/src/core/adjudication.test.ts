@@ -391,20 +391,27 @@ it('没有分歧时直接编辑，无须逐组确认', async () => {
   expect(w.remove(common.id)).toBe(true)
 })
 
-it('手改后改判保留快照，保存重载仍可直接确认，跨阶段撤销重做保留对应基准', async () => {
-  const { w, fetch } = await setup({ ...copy, confirmed: ['g'] })
-  expect(w.add(0, 2)).toBe(true)
-  const custom = { id: w.items[0].id, start: 0, end: 2, labels: [], text: '𠮷乙' }
-  const items = [custom, common]
+it('改判须先同意撤销冲突，一次清空本组选择并保留相邻增改，可撤销重做和保存重载', async () => {
+  const { w, fetch } = await setup({ ...copy, items: [...split, common], confirmed: ['g'] })
+  expect(w.setLabel('b', '')).toBe(true)
+  expect(w.add(3, 4)).toBe(true)
+  const extra = segment(w.items[2].id, 3, 4)
+  expect(w.setLabel(extra.id, 'SF')).toBe(true)
+  const before = w.items
+  expect(w.groups[0].modified.map((item) => item.id)).toEqual(['b'])
+  expect(w.decide('g', 'reopen')).toBe(false)
+  expect(w.items).toEqual(before)
+  expect(w.review?.confirmed).toEqual(['g'])
+  expect(w.decide('g', 'reset')).toBe(true)
+  const items = [extra, common]
   const editingBase = { range, items, confirmed: ['g'] }
-  expect(w.decide('g', 'reopen')).toBe(true)
   expect(w.review?.editingBase).toEqual(editingBase)
-  expect(w.setRange(0, 6)).toBe(true)
-  expect(w.remove(custom.id)).toBe(false)
-  expect(w.groups[0].options[0].reason).toContain('确认全部分歧')
-  expect(w.choose('g', ['a', 'b'])).toBe(false)
+  expect(w.groups[0]).toMatchObject({ kept: [], canConfirm: false, confirmed: false })
+  expect(w.items.map((item) => item.id)).toEqual([extra.id, common.id])
+  expect(w.remove(extra.id)).toBe(false)
   expect(w.undo()).toBe(true)
-  expect(w.resolving).toBe(false)
+  expect(w.items).toEqual(before)
+  expect(w.canEditItems).toBe(true)
   expect(w.review?.editingBase).toBeUndefined()
   expect(w.redo()).toBe(true)
   const reopened = { ...copy, version: 2, items, editingBase }
@@ -419,16 +426,69 @@ it('手改后改判保留快照，保存重载仍可直接确认，跨阶段撤�
   expect(await w.reload()).toBe(true)
   expect(w.resolving).toBe(true)
   expect(w.review?.editingBase).toEqual(editingBase)
-  expect(w.decide('g', 'confirm')).toBe(true)
-  expect(w.review?.editingBase).toBeUndefined()
-  expect(w.remove(custom.id)).toBe(true)
-  expect(w.decide('g', 'reopen')).toBe(true)
+  expect(w.decide('g', 'confirm')).toBe(false)
   expect(w.choose('g', ['a', 'b'])).toBe(true)
   expect(w.decide('g', 'confirm')).toBe(true)
   expect(w.groups[0].summary).toBe('已采纳方案 A')
+  expect(w.review?.editingBase).toBeUndefined()
 })
 
-it('范围限制作用于实际候选条目，手动重标与原件重叠时阻止采纳，取消不删除额外条目', async () => {
+it('跨组手改整条撤销，其他受影响组重新确认但保留未冲突的选择，未受影响组不动', async () => {
+  const left = segment('left', 3, 4)
+  const right = segment('right', 4, 5)
+  const shared = segment('cross', 2, 4)
+  const last = segment('last', 5, 6)
+  const groups = [
+    ...copy.groups,
+    {
+      id: 'h',
+      candidates: [left, right, segment('both', 3, 5)].map((item) => ({
+        item,
+        sources: [item === right || item === left ? '甲' : '乙'],
+      })),
+    },
+    { id: 'i', candidates: [{ item: last, sources: ['甲'] }] },
+  ]
+  const { w } = await setup({
+    ...copy,
+    groups,
+    confirmed: ['g', 'h', 'i'],
+    items: [shared, right, last],
+  })
+  expect(w.decide('g', 'reset')).toBe(true)
+  expect(w.review?.confirmed).toEqual(['i'])
+  expect(w.items.map((item) => item.id)).toEqual(['right', 'last'])
+  expect(w.groups[1].choices.get('right')?.selected).toBe(true)
+  expect(w.undo()).toBe(true)
+  expect(w.review?.confirmed).toEqual(['g', 'h', 'i'])
+  expect(w.items[0].id).toBe('cross')
+  expect(w.redo()).toBe(true)
+  expect(w.decide('h', 'confirm')).toBe(true)
+  expect(w.decide('g', 'discard')).toBe(true)
+  expect(w.canEditItems).toBe(true)
+})
+
+it('连续改判只移除各自冲突，待确认期间沿用完整确认时的范围和确认记录', async () => {
+  const groups = [...copy.groups, { id: 'h', candidates: [{ item: common, sources: ['甲'] }] }]
+  const items = [segment('x', 1, 2), segment('y', 3, 4), segment('z', 4, 5)]
+  const confirmed = ['h', 'g']
+  const { w } = await setup({ ...copy, groups, items, confirmed })
+  expect(w.decide('g', 'reset')).toBe(true)
+  expect(w.review?.editingBase?.items).toEqual(items.slice(1))
+  expect(w.setRange(1, 5)).toBe(true)
+  expect(w.decide('h', 'reset')).toBe(true)
+  expect(w.review).toEqual({ confirmed: [], editingBase: { range, confirmed, items: [items[1]] } })
+  expect(w.range).toEqual({ start: 1, end: 5 })
+  expect(w.undo()).toBe(true)
+  expect(w.review?.editingBase?.items).toEqual(items.slice(1))
+  expect(w.redo()).toBe(true)
+  expect(w.decide('g', 'discard')).toBe(true)
+  expect(w.review?.editingBase?.items).toEqual([items[1]])
+  expect(w.decide('h', 'discard')).toBe(true)
+  expect(w.review?.editingBase).toBeUndefined()
+})
+
+it('候选越界仍不可采纳，重划到组外的原条目既不阻止改判也不会被舍弃', async () => {
   const { w } = await setup()
   expect(w.setRange(1, 6)).toBe(true)
   expect(w.groups[0].options[0].reason).toContain('超出裁判理由范围')
@@ -436,27 +496,14 @@ it('范围限制作用于实际候选条目，手动重标与原件重叠时阻�
   expect(w.groups[0].choices.get(split[1].id)?.reason).toBe('')
   expect(w.undo()).toBe(true)
   expect(w.groups[0].options[0].reason).toBe('')
-  expect(w.decide('g', 'discard')).toBe(true)
-  expect(w.add(1, 2)).toBe(true)
-  expect(w.decide('g', 'reopen')).toBe(true)
-  const custom = w.items[0]
-  expect(w.groups[0]).toMatchObject({ modified: [custom], canConfirm: true, canDiscard: false })
-  expect(w.groups[0].options[0].reason).toContain(custom.text)
-  expect(w.choose('g', ['a', 'b'])).toBe(false)
-  expect(w.choose('g', ['a'])).toBe(true)
-  expect(w.choose('g', ['a'])).toBe(true)
-  expect(w.items.map((item) => item.id)).toEqual([custom.id, common.id])
-  expect(w.decide('g', 'confirm')).toBe(true)
-  expect(w.remove(custom.id)).toBe(true)
-  expect(w.decide('g', 'reopen')).toBe(true)
-  expect(w.groups[0].options[0].reason).toBe('')
   expect(w.choose('g', ['a'])).toBe(true)
   expect(w.decide('g', 'confirm')).toBe(true)
   expect(w.redraw('a', 3, 4)).toBe(true)
+  expect(w.groups[0].modified).toEqual([])
   expect(w.decide('g', 'reopen')).toBe(true)
   expect(w.choose('g', ['a', 'b'])).toBe(true)
   expect(w.issues).toEqual([])
-  expect(w.choose('g', ['a', 'b'])).toBe(true)
+  expect(w.decide('g', 'discard')).toBe(true)
   expect(w.items.map((item) => item.text)).toEqual(['丁', common.text])
 })
 
