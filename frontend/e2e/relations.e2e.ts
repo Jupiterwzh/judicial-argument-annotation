@@ -376,6 +376,7 @@ test('原文居中显示标题，切换全文保留命题和裁判理由前后�
   await full.uncheck()
   await expect(text).toHaveText(reasons)
   await button('下一篇').click()
+  await expect(button('上一篇')).toBeEnabled()
   await button('原文').click()
   await expect(page.locator('h1')).toContainText('陈某与林某')
   await expect(text).not.toContainText('余某')
