@@ -1,6 +1,6 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
-import { affects, envelope, sameItem } from './adjudication'
+import { affects, decisionSummary, envelope, proposals, sameItem } from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -59,7 +59,9 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       const span = envelope(group.candidates.map(({ item }) => item))
       const kept = items.value.filter((item) => affects(group, item))
       const text = points.value.slice(span.start, span.end).join('')
-      return [{ id: group.id, number: index + 1, span, text, kept }]
+      const sources = doc.value!.comparison!.submissions.map((entry) => entry.source)
+      const summary = decisionSummary(proposals(group, sources), kept)
+      return [{ id: group.id, number: index + 1, span, text, kept, summary }]
     }),
   )
   const origin = computed(() => {
