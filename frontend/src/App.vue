@@ -436,6 +436,7 @@ onUnmounted(() => {
         :locked="blocked"
         :disabled="!!interactionBlock"
         @compare="reader?.compare($event)"
+        @preview="(plan, pin) => reader?.previewPlan(plan, pin)"
         @locate="locate"
       >
         <Annotations
