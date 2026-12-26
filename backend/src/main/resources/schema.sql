@@ -60,17 +60,36 @@ create table if not exists proposition_adjudication (
 );
 
 alter table proposition_adjudication add column if not exists legacy_work jsonb;
+alter table proposition_adjudication add column if not exists legacy_version bigint;
 
--- 旧区间按原文顺序存放，标注位置始终相对全文。多段终版保留原件，未定稿副本须重新确认范围。
+-- 旧区间按原文顺序存放，标注位置始终相对全文。
 update proposition_adjudication
 set legacy_work = case when jsonb_array_length(work->'ranges') > 1 then work end,
     work = (work - 'ranges') || jsonb_build_object(
         'range', jsonb_build_object(
             'start', work->'ranges'->0->'start',
             'end', work->'ranges'->-1->'end'
-        ),
-        'rangeConfirmed', case when finalized_at is null and jsonb_array_length(work->'ranges') > 1
-            then false else (work->>'rangeConfirmed')::boolean end
+        )
     ),
     version = version + case when finalized_at is null and jsonb_array_length(work->'ranges') > 1 then 1 else 0 end
 where jsonb_array_length(work->'ranges') > 0;
+
+-- 旧草稿曾允许越界。仅向外扩展到覆盖已有条目，保留原副本和全文坐标。
+with bounds as (
+    select a.document_id, min((item->>'start')::int) as lo, max((item->>'end')::int) as hi
+    from proposition_adjudication a cross join lateral jsonb_array_elements(a.work->'items') item
+    where a.finalized_at is null and a.work->'rangeConfirmed' is not null
+    group by a.document_id
+)
+update proposition_adjudication a
+set legacy_work = coalesce(a.legacy_work, a.work),
+    work = jsonb_set(a.work, '{range}', jsonb_build_object(
+        'start', least((a.work->'range'->>'start')::int, bounds.lo),
+        'end', greatest((a.work->'range'->>'end')::int, bounds.hi))),
+    version = a.version + 1
+from bounds
+where bounds.document_id = a.document_id
+  and (bounds.lo < (a.work->'range'->>'start')::int or bounds.hi > (a.work->'range'->>'end')::int);
+
+update proposition_adjudication set work=work-'rangeConfirmed' where work->'rangeConfirmed' is not null;
+update proposition_adjudication set legacy_version=version where legacy_work is not null and legacy_version is null;

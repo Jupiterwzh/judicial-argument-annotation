@@ -6,6 +6,7 @@ import static cn.edu.nju.annotation.DemoTask.ADJUDICATION;
 import static cn.edu.nju.annotation.Elements.Item;
 import static cn.edu.nju.annotation.Elements.Range;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,17 +32,11 @@ class Adjudications {
             List<PropositionComparison.Group> groups,
             Range range,
             boolean legacyCoverage,
-            boolean rangeConfirmed,
             List<Item> items,
             List<String> confirmed) {}
 
-    record Change(
-            Long version,
-            String binding,
-            Range range,
-            boolean rangeConfirmed,
-            List<Item> items,
-            List<String> confirmed) {}
+    @JsonIgnoreProperties("rangeConfirmed")
+    record Change(Long version, String binding, Range range, List<Item> items, List<String> confirmed) {}
 
     private final AdjudicationService service;
 

@@ -10,38 +10,21 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 
-record AdjudicationWork(Range range, boolean rangeConfirmed, List<Item> items, List<String> confirmed) {
+record AdjudicationWork(Range range, List<Item> items, List<String> confirmed) {
     static AdjudicationWork initial(PropositionComparison comparison) {
-        return new AdjudicationWork(comparison.range(), comparison.exact(), comparison.common(), List.of());
+        return new AdjudicationWork(comparison.range(), comparison.common(), List.of());
     }
 
-    AdjudicationWork checked(Adjudications.Copy previous, PropositionComparison comparison, boolean finalizing) {
-        var text = previous.text();
-        int length = text.codePointCount(0, text.length());
-        if (range == null || !range.inside(0, length)) {
-            throw new Failure(422, "请在全文内选择裁判理由。");
-        }
+    AdjudicationWork checked(Adjudications.Copy previous, boolean finalizing) {
         var pending = new HashSet<String>();
-        for (var group : comparison.groups()) pending.add(group.id());
+        for (var group : previous.groups()) pending.add(group.id());
         if (confirmed == null || confirmed.stream().anyMatch(id -> !pending.remove(id))) {
             throw new Failure(422, "分歧组不存在或重复确认。");
         }
-        boolean unchanged =
-                range.equals(previous.range())
-                        && confirmed.equals(previous.confirmed())
-                        && previous.items().equals(items);
-        if (!rangeConfirmed && !unchanged && (!confirmed.isEmpty() || !comparison.common().equals(items))) {
-            throw new Failure(422, "请重新确认裁判理由范围，再保存标注条目和裁定决定。");
-        }
-        var issues = new ArrayList<Issue>();
-        if (finalizing) {
-            if (!rangeConfirmed) issues.add(new Issue("请确认裁判理由范围。", null));
-            if (!pending.isEmpty()) issues.add(new Issue("请处理并确认全部分歧。", null));
-        }
-        issues.addAll(
-                Elements.check(previous.labels(), text, finalizing ? range : new Range(0, length), items, finalizing));
+        var issues = new ArrayList<>(Elements.check(previous.labels(), previous.text(), range, items, finalizing));
+        if (finalizing && !pending.isEmpty()) issues.add(new Issue("请处理并确认全部分歧。", null));
         if (!issues.isEmpty()) throw new Failure(422, issues.getFirst().message(), issues);
         return new AdjudicationWork(
-                range, rangeConfirmed, items.stream().sorted(Comparator.comparingInt(Item::start)).toList(), confirmed);
+                range, items.stream().sorted(Comparator.comparingInt(Item::start)).toList(), confirmed);
     }
 }
