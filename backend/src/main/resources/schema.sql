@@ -46,3 +46,17 @@ create table if not exists relation_basis (
 
 alter table assignment add column if not exists relation_rows jsonb not null default '[]';
 alter table assignment add column if not exists next_number integer not null default 1;
+
+create table if not exists proposition_adjudication (
+    document_id text primary key references document,
+    submissions jsonb not null,
+    actor text,
+    generation bigint not null default 1,
+    version bigint not null default 0,
+    work jsonb not null,
+    finalized_at timestamptz,
+    finalized_by text,
+    check (finalized_by is null or finalized_at is not null)
+);
+
+alter table relation_basis add column if not exists ranges jsonb;
