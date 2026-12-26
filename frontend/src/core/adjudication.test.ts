@@ -1,14 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { useWorkbench } from './index'
+import { useWorkbench, type Segment } from './index'
 import {
   asWorkbenchCopy,
-  decisionSummary,
-  rangeNoticeKey,
+  describeGroup,
   originalRows,
-  proposals,
-  sharedItems,
+  prepareGroups,
+  rangeNoticeKey,
   type ReviewCopy,
 } from './adjudication'
+import { describe } from './annotations'
 
 const text = '𠮷乙丙丁戊己'
 const range = { start: 0, end: 6 }
@@ -86,56 +86,66 @@ it('五人提交按整组分段与标签合并，相同方案中的共享条目�
   const [first, second] = split
   const alternate = { ...first, id: 'd', labels: ['SM'] }
   const people = ['甲', '乙', '丙', '丁', '戊']
-  const plans = proposals(
-    {
-      id: 'g',
-      candidates: [
-        { item: second, sources: ['甲', '丙', '丁', '戊'] },
-        { item: first, sources: ['戊', '甲', '丁'] },
-        { item: whole, sources: ['乙'] },
-        { item: alternate, sources: ['丙'] },
-      ],
-    },
-    people,
-  )
-  expect(plans.map(({ name, items, sources }) => [name, sources, items])).toEqual([
+  const group = {
+    id: 'g',
+    candidates: [
+      { item: second, sources: ['甲', '丙', '丁', '戊'] },
+      { item: first, sources: ['戊', '甲', '丁'] },
+      { item: whole, sources: ['乙'] },
+      { item: alternate, sources: ['丙'] },
+    ],
+  }
+  const submissions = people.map((source) => ({
+    source,
+    range,
+    items: group.candidates.filter((c) => c.sources.includes(source)).map((c) => c.item),
+  }))
+  const [prepared] = prepareGroups({ groups: [group], submissions }, Array.from(text))
+  expect(prepared.plans.map(({ name, items, sources }) => [name, sources, items])).toEqual([
     ['A', ['甲', '丁', '戊'], [first, second]],
     ['B', ['乙'], [whole]],
     ['C', ['丙'], [alternate, second]],
   ])
-  expect(sharedItems(plans)).toEqual([{ item: second, names: ['A', 'C'] }])
-  expect(sharedItems(plans.slice(0, 2))).toEqual([])
-  expect(decisionSummary(plans, [second])).toBe('自定义保留 1 条')
-  expect(decisionSummary(plans, [second, { ...alternate, id: 'redrawn' }])).toBe('已采纳方案 C')
-  expect(decisionSummary(plans, [first, second])).toBe('已采纳方案 A')
-  expect(decisionSummary(plans, [{ ...first, labels: ['Non'] }, second])).toBe('自定义保留 2 条')
-  expect(decisionSummary(plans, [])).toBe('已舍弃')
+  expect(prepared.shared).toEqual([{ item: second, names: ['A', 'C'] }])
+  expect(prepared.difference).toBe('范围和标签不同')
+  function summary(items: Segment[]) {
+    return describeGroup(prepared, describe(items, copy.labels), range, true, false).summary
+  }
+  expect(summary([second])).toBe('自定义保留 1 条')
+  expect(summary([second, { ...alternate, id: 'redrawn' }])).toBe('已采纳方案 C')
+  expect(summary([first, second])).toBe('已采纳方案 A')
+  expect(summary([{ ...first, labels: ['Non'] }, second])).toBe('自定义保留 2 条')
+  expect(summary([])).toBe('已舍弃')
 })
 
 it('部分提交仅列非空方案，总人数仍包括未标注者，整组舍弃后可改判', async () => {
   const sources = ['甲', '乙', '丙', '丁', '戊']
   const group = { id: 'g', candidates: [{ item: whole, sources: ['乙', '丙', '丁'] }] }
-  const plans = proposals(group, sources)
-  expect(plans.map(({ name, sources, items }) => [name, sources, items])).toEqual([
-    ['A', ['乙', '丙', '丁'], [whole]],
-  ])
   const { w } = await setup({
     ...copy,
     groups: [group],
     submissions: sources.map((source) => ({
       source,
       range,
-      items: [...(plans.find((plan) => plan.sources.includes(source))?.items ?? []), common],
+      items: group.candidates[0].sources.includes(source) ? [whole, common] : [common],
     })),
   })
   expect(w.items.map((item) => item.id)).toEqual(['common'])
   expect(w.pending).toHaveLength(1)
-  expect(w.doc?.comparison?.submissions).toHaveLength(5)
-  expect(w.decisions).toEqual([])
+  expect(w.groups[0]).toMatchObject({
+    total: 5,
+    confirmed: false,
+    shared: [],
+    difference: '部分提交',
+  })
+  const plans = w.groups[0].options.map(({ plan }) => plan)
+  expect(plans.map(({ name, sources, items }) => [name, sources, items])).toEqual([
+    ['A', ['乙', '丙', '丁'], [whole]],
+  ])
   w.choose('g', [])
   expect(w.decide('g', true)).toBe(true)
   expect(w.pending).toEqual([])
-  expect(w.decisions).toMatchObject([{ id: 'g', number: 1, text: whole.text, kept: [] }])
+  expect(w.groups).toMatchObject([{ id: 'g', confirmed: true, text: whole.text, kept: [] }])
   expect(w.decide('g', false)).toBe(true)
   expect(w.pending).toHaveLength(1)
   w.choose(
@@ -143,8 +153,8 @@ it('部分提交仅列非空方案，总人数仍包括未标注者，整组舍�
     plans[0].items.map((item) => item.id),
   )
   expect(w.decide('g', true)).toBe(true)
-  expect(w.decisions[0].kept.map((item) => item.id)).toEqual([whole.id])
-  expect(w.decisions[0].summary).toBe('已采纳方案 A')
+  expect(w.groups[0].kept.map((item) => item.id)).toEqual([whole.id])
+  expect(w.groups[0].summary).toBe('已采纳方案 A')
   expect(w.items.map((item) => item.id)).toEqual([whole.id, 'common'])
 })
 
@@ -153,21 +163,21 @@ it('裁定决定随撤销重做和重新加载恢复，删除关联条目仅更�
   const initial = { ...copy, groups, items: [whole], confirmed: ['h', 'g'] }
   const { w, fetch } = await setup(initial)
   expect(w.pending).toEqual([])
-  expect(w.decisions.map((entry) => [entry.number, entry.kept.length])).toEqual([
-    [1, 1],
-    [2, 0],
+  expect(w.groups.map((entry) => [entry.id, entry.kept.length])).toEqual([
+    ['g', 1],
+    ['h', 0],
   ])
   w.remove(whole.id)
   expect(w.pending).toEqual([])
-  expect(w.decisions.map((entry) => entry.summary)).toEqual(['已舍弃', '已舍弃'])
+  expect(w.groups.map((entry) => entry.summary)).toEqual(['已舍弃', '已舍弃'])
   w.undo()
   expect(w.pending).toEqual([])
   w.redo()
-  expect(w.decisions.map((entry) => entry.id)).toEqual(['g', 'h'])
+  expect(w.groups.map((entry) => entry.id)).toEqual(['g', 'h'])
   fetch.mockResolvedValueOnce(Response.json(initial))
   await w.reload()
-  expect(w.decisions.map((entry) => entry.kept.length)).toEqual([1, 0])
-  expect(w.decisions.map((entry) => entry.summary)).toEqual(['已采纳方案 B', '已舍弃'])
+  expect(w.groups.map((entry) => entry.kept.length)).toEqual([1, 0])
+  expect(w.groups.map((entry) => entry.summary)).toEqual(['已采纳方案 B', '已舍弃'])
 })
 
 it('裁定自动保存回执丢失后暂停新写入，核实原请求只确认发出时的快照', async () => {
@@ -313,30 +323,32 @@ it('共享条目不阻止补齐整组，取消采纳只移除该方案，撤销�
     groups: [group],
     submissions: [...copy.submissions, { source: '丙', range, items: [alternate, shared, common] }],
   })
-  const other = [alternate, shared]
+  expect(w.groups[0].sharedNumbers.get(shared.id)).toBe(1)
+  const sharedPlan = w.groups[0].options[0].plan
   expect(w.choose('g', ['b'])).toBe(true)
-  expect(w.choice([whole]).reason).toContain(shared.text)
-  expect(w.choice(split)).toMatchObject({ selected: false, reason: '', additions: [first] })
-  expect(w.choice(other).reason).toBe('')
+  expect(w.groups[0].choices.get(whole.id)?.reason).toContain(shared.text)
+  expect(w.groups[0].options[0]).toMatchObject({ selected: false, reason: '', additions: [first] })
+  expect(w.groups[0].options[2].reason).toBe('')
   expect(w.choose('g', ['a', 'b'])).toBe(true)
-  expect(w.choice(split).selected).toBe(true)
-  expect(w.choice(other).reason).toContain(first.text)
-  expect(w.choice([alternate]).reason).toContain(first.text)
+  expect(w.groups[0].options[0].selected).toBe(true)
+  expect(w.groups[0].options[0].plan).toBe(sharedPlan)
+  expect(w.groups[0].options[2].reason).toContain(first.text)
+  expect(w.groups[0].choices.get(alternate.id)?.reason).toContain(first.text)
   expect(w.choose('g', ['d', 'b'])).toBe(false)
   expect(w.choose('g', ['a', 'b'])).toBe(true)
   expect(w.items.map((item) => item.id)).toEqual(['common'])
   expect(w.decide('g', true)).toBe(false)
-  expect(w.choice(other).reason).toBe('')
+  expect(w.groups[0].options[2].reason).toBe('')
   expect(w.undo()).toBe(true)
-  expect(w.choice(split).selected).toBe(true)
+  expect(w.groups[0].options[0].selected).toBe(true)
   expect(w.redo()).toBe(true)
   expect(w.choose('g', ['d', 'b'])).toBe(true)
   expect(w.decide('g', true)).toBe(true)
-  expect(w.decisions[0].summary).toBe('已采纳方案 C')
+  expect(w.groups[0].summary).toBe('已采纳方案 C')
   expect(w.decide('g', false)).toBe(true)
-  expect(w.choice(other).selected).toBe(true)
+  expect(w.groups[0].options[2].selected).toBe(true)
   expect(w.choose('g', ['d', 'b'])).toBe(true)
-  expect(w.choice(split).reason).toBe('')
+  expect(w.groups[0].options[0].reason).toBe('')
 })
 
 it('分歧期间仅可选取原件或调整范围，确认后立即解锁，撤销重做切换权限', async () => {
@@ -370,7 +382,7 @@ it('分歧期间仅可选取原件或调整范围，确认后立即解锁，撤�
   expect(w.split('b', 2)).toBe(true)
   expect(w.remove('b')).toBe(true)
   expect(w.resolving).toBe(false)
-  expect(w.decisions[0].summary).toBe('自定义保留 1 条')
+  expect(w.groups[0].summary).toBe('自定义保留 1 条')
 })
 
 it('没有分歧时直接编辑，无须逐组确认', async () => {
@@ -390,7 +402,7 @@ it('手改后改判保留快照，保存重载仍可直接确认，跨阶段撤�
   expect(w.review?.editingBase).toEqual(editingBase)
   expect(w.setRange(0, 6)).toBe(true)
   expect(w.remove(custom.id)).toBe(false)
-  expect(w.choice(split).reason).toContain('确认全部分歧')
+  expect(w.groups[0].options[0].reason).toContain('确认全部分歧')
   expect(w.choose('g', ['a', 'b'])).toBe(false)
   expect(w.undo()).toBe(true)
   expect(w.resolving).toBe(false)
@@ -414,23 +426,24 @@ it('手改后改判保留快照，保存重载仍可直接确认，跨阶段撤�
   expect(w.decide('g', false)).toBe(true)
   expect(w.choose('g', ['a', 'b'])).toBe(true)
   expect(w.decide('g', true)).toBe(true)
-  expect(w.decisions[0].summary).toBe('已采纳方案 A')
+  expect(w.groups[0].summary).toBe('已采纳方案 A')
 })
 
 it('范围限制作用于实际候选条目，手动重标与原件重叠时阻止采纳，取消不删除额外条目', async () => {
   const { w } = await setup()
   expect(w.setRange(1, 6)).toBe(true)
-  expect(w.choice(split).reason).toContain('超出裁判理由范围')
-  expect(w.choice(split).reason).toContain(split[0].text)
-  expect(w.choice([split[1]]).reason).toBe('')
+  expect(w.groups[0].options[0].reason).toContain('超出裁判理由范围')
+  expect(w.groups[0].options[0].reason).toContain(split[0].text)
+  expect(w.groups[0].choices.get(split[1].id)?.reason).toBe('')
   expect(w.undo()).toBe(true)
-  expect(w.choice(split).reason).toBe('')
+  expect(w.groups[0].options[0].reason).toBe('')
   expect(w.choose('g', [])).toBe(true)
   expect(w.decide('g', true)).toBe(true)
   expect(w.add(1, 2)).toBe(true)
   expect(w.decide('g', false)).toBe(true)
   const custom = w.items[0]
-  expect(w.choice(split).reason).toContain(custom.text)
+  expect(w.groups[0]).toMatchObject({ modified: [custom], canConfirm: true, canDiscard: false })
+  expect(w.groups[0].options[0].reason).toContain(custom.text)
   expect(w.choose('g', ['a', 'b'])).toBe(false)
   expect(w.choose('g', ['a'])).toBe(true)
   expect(w.choose('g', ['a'])).toBe(true)
@@ -438,7 +451,7 @@ it('范围限制作用于实际候选条目，手动重标与原件重叠时阻�
   expect(w.decide('g', true)).toBe(true)
   expect(w.remove(custom.id)).toBe(true)
   expect(w.decide('g', false)).toBe(true)
-  expect(w.choice(split).reason).toBe('')
+  expect(w.groups[0].options[0].reason).toBe('')
   expect(w.choose('g', ['a'])).toBe(true)
   expect(w.decide('g', true)).toBe(true)
   expect(w.redraw('a', 3, 4)).toBe(true)
@@ -465,10 +478,10 @@ it('整组采纳和逐条取舍可撤销，增改关联片段后分歧仍已确�
   expect(w.choose('g', [])).toBe(false)
   w.remove('b')
   expect(w.pending).toHaveLength(0)
-  expect(w.decisions[0].summary).toBe('自定义保留 1 条')
+  expect(w.groups[0].summary).toBe('自定义保留 1 条')
   w.undo()
   expect(w.pending).toHaveLength(0)
-  expect(w.decisions[0].summary).toBe('已采纳方案 A')
+  expect(w.groups[0].summary).toBe('已采纳方案 A')
   w.decide('g', false)
   w.choose('g', [])
   expect(w.add(0, 2)).toBe(false)
@@ -497,7 +510,7 @@ it('重新比对清空历史，定稿后不能修改、重置或撤回', async (
   expect(w.itemsReadOnly).toBe(true)
   expect(w.canEditItems).toBe(false)
   expect(fetch.mock.calls.at(-1)?.[0]).toBe('/api/adjudications/one/finalize')
-  expect(w.decisions[0].summary).toBe('已舍弃')
+  expect(w.groups[0].summary).toBe('已舍弃')
   expect(await w.reset()).toBe(false)
   expect(await w.withdraw()).toBe(false)
   expect(w.decide('g', false)).toBe(false)
