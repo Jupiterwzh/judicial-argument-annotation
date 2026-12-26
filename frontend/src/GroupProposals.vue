@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { proposals, sharedItems, type Group, type Proposal } from './core/adjudication'
 import type { Segment } from './core'
 
@@ -15,37 +15,23 @@ const emit = defineEmits<{
   preview: [proposal?: Proposal, pin?: boolean]
   locate: [item: Segment]
 }>()
-const checked = ref<string[]>([])
-const comparing = computed(() => checked.value.length === 2)
 const plans = computed(() => proposals(group, sources))
-const visible = computed(() =>
-  plans.value.filter((plan) => !comparing.value || checked.value.includes(plan.name)),
-)
-const shared = computed(() => sharedItems(visible.value))
+const shared = computed(() => sharedItems(plans.value))
 const sharedNumbers = computed(() => new Map(shared.value.map(({ item }, i) => [item.id, i + 1])))
 
 function hover(event: PointerEvent, plan?: Proposal) {
   if (!disabled && event.pointerType === 'mouse') emit('preview', plan)
 }
-
-function endComparison() {
-  checked.value = []
-  emit('preview', undefined, true)
-}
 </script>
 
 <template>
-  <div v-if="checked.length" class="row comparison">
-    <span>{{ comparing ? '正在并排对照' : '再选一种方案即可并排对照' }}</span>
-    <button class="push" @click="endComparison">{{ comparing ? '结束对照' : '取消对照' }}</button>
-  </div>
   <div v-for="({ item, names }, i) in shared" :key="item.id" class="shared">
     <strong>共享条目 {{ i + 1 }}</strong> · 方案 {{ names.join('、') }}
     <slot :item="item" />
   </div>
-  <div class="plans" :class="{ comparing }">
+  <div class="plans">
     <section
-      v-for="plan in visible"
+      v-for="plan in plans"
       :key="plan.name"
       class="proposal"
       :aria-label="'方案 ' + plan.name"
@@ -67,16 +53,6 @@ function endComparison() {
         <span class="sources" @click="!disabled && emit('preview', plan, true)">{{
           plan.sources.join('、')
         }}</span>
-        <label class="row full-toggle" v-if="plans.length > 1">
-          <input
-            type="checkbox"
-            :aria-label="'对照方案 ' + plan.name"
-            :value="plan.name"
-            v-model="checked"
-            :disabled="disabled"
-          />
-          对照
-        </label>
         <button
           v-if="!confirmed && group.candidates.length > 1 && plan.items.length"
           class="outline adopt"
@@ -107,9 +83,6 @@ function endComparison() {
   grid-template-columns: minmax(0, 1fr);
   margin-top: 8px;
   gap: 10px;
-}
-.plans.comparing {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .proposal,
 .shared {
@@ -155,13 +128,6 @@ header {
   min-height: 28px;
   padding: 0 10px;
 }
-.full-toggle {
-  gap: 4px;
-}
-.full-toggle input {
-  width: 14px;
-  height: 14px;
-}
 .reference,
 .missing {
   padding: 2px 6px;
@@ -171,30 +137,14 @@ header {
 .reference {
   color: var(--teal);
 }
-.comparison {
-  margin-top: 8px;
-  background: var(--soft);
-  color: var(--teal);
-  padding: 2px 8px;
-  border-radius: 5px;
-}
-.comparing .sources {
-  flex-basis: 100%;
-}
-.comparing .adopt {
-  margin-left: auto;
-}
 @container (max-width:440px) {
   .sources {
     order: 1;
     flex-basis: 100%;
     padding-left: 3px;
   }
-  .full-toggle {
+  .adopt {
     margin-left: auto;
-  }
-  .comparing .full-toggle {
-    margin-left: 0;
   }
   .plans {
     gap: 6px;
