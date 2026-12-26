@@ -2,7 +2,6 @@ import { overlaps } from './annotations'
 import type { DocumentCopy, Segment, Span } from './api'
 
 export interface Review {
-  rangeConfirmed: boolean
   confirmed: string[]
 }
 
@@ -13,6 +12,7 @@ export interface Group {
 
 export interface Comparison {
   legacyCoverage?: boolean
+  legacyConfirmation?: boolean
   submissions: { source: string; range: Span; items: Segment[] }[]
   groups: Group[]
 }
@@ -62,7 +62,14 @@ export function sharedItems(plans: Proposal[]) {
 
 export type ReviewCopy = Omit<DocumentCopy, 'canWithdraw' | 'review' | 'comparison'> &
   Comparison &
-  Review
+  Review & { rangeConfirmed?: boolean }
+
+export function rangeNoticeKey(doc: DocumentCopy) {
+  if (!doc.comparison || doc.submitted) return
+  const ranges = doc.comparison.submissions.map(({ range }) => [range.start, range.end])
+  if (ranges.every(([start, end]) => start === ranges[0][0] && end === ranges[0][1])) return
+  return 'adjudication.rangeNotice.' + JSON.stringify([doc.id, doc.binding, ranges])
+}
 
 export function envelope(spans: Span[]) {
   return {
@@ -109,7 +116,12 @@ export function asWorkbenchCopy(copy: ReviewCopy): DocumentCopy {
   return {
     ...common,
     canWithdraw: false,
-    review: { rangeConfirmed, confirmed },
-    comparison: { submissions, groups, legacyCoverage },
+    review: { confirmed },
+    comparison: {
+      submissions,
+      groups,
+      legacyCoverage,
+      legacyConfirmation: rangeConfirmed !== undefined,
+    },
   }
 }

@@ -82,7 +82,6 @@ function label(code: string) {
             }}<ChevronRight />
           </button>
         </template>
-        <span v-else-if="w.review && !w.review.rangeConfirmed">请先确认范围</span>
         <span v-else-if="w.pending.length">还有 {{ w.pending.length }} 组分歧</span>
         <span v-else class="ready"
           ><CircleCheck />{{ w.review ? '满足定稿条件' : '满足提交条件' }}</span
