@@ -57,14 +57,17 @@ function difference({ candidates }: Group) {
 }
 
 export function prepareGroups({ submissions, groups }: Comparison, points: string[]) {
+  const names = submissions.map(({ source }) => source)
   return groups.map((group) => {
     const span = envelope(group.candidates.map(({ item }) => item))
+    const present = new Set(group.candidates.flatMap(({ sources }) => sources))
     return {
       ...group,
       span,
       text: points.slice(span.start, span.end).join(''),
       difference: difference(group),
       total: submissions.length,
+      sources: names.filter((name) => present.has(name)),
       candidates: [...group.candidates].sort(byPosition),
     }
   })
@@ -102,12 +105,24 @@ export function describeGroup(
 ) {
   const kept = items.filter((item) => group.candidates.some((c) => overlaps(c.item, item)))
   const candidates = group.candidates.map((entry) => assessCandidate(entry, kept, range, group))
+  const sources = group.sources.map((name) => {
+    const entries = candidates.filter(({ sources }) => sources.includes(name))
+    const selected = entries.every((entry) => entry.selected)
+    return {
+      name,
+      entries,
+      selected,
+      partial: !selected && entries.some((entry) => entry.selected),
+      reason: entries.find((entry) => entry.reason)?.reason,
+    }
+  })
   const retained = new Set(candidates.map((entry) => entry.retained))
   const modified = kept.filter((item) => !retained.has(item.id))
   const summary = kept.length ? '已保留 ' + kept.length + ' 条' : '已舍弃'
   return {
     ...group,
     candidates,
+    sources,
     confirmed,
     kept,
     modified,

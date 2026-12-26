@@ -202,16 +202,23 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     })
   }
 
-  function choose(id: string, candidateId: string) {
+  function choose(id: string, target: string | { source: string }) {
     const group = groups.value.find((entry) => entry.id === id)
     if (!editable.value || !group || group.confirmed) return false
-    const choice = group.candidates.find(({ item }) => item.id === candidateId)
-    if (!choice) return false
-    const { item, retained, reason } = choice
-    if (reason) return reject(reason)
-    if (retained !== undefined) return replace([retained])
+    const entries =
+      typeof target === 'string'
+        ? group.candidates.filter(({ item }) => item.id === target)
+        : group.sources.find(({ name }) => name === target.source)?.entries
+    if (!entries?.length) return false
+    const blocked = entries.find((entry) => entry.reason)
+    if (blocked) return reject(blocked.reason)
+    const missing = entries.filter((entry) => !entry.selected)
+    if (!missing.length) return replace(entries.map((entry) => entry.retained!))
     // 已重划到别处的片段仍占用原标识，重新保留时两条并存。
-    return replace([], [find(item.id) ? { ...item, id: crypto.randomUUID() } : item])
+    return replace(
+      [],
+      missing.map(({ item }) => (find(item.id) ? { ...item, id: crypto.randomUUID() } : item)),
+    )
   }
 
   function segment(start: number, end: number, codes: string[], id: string = crypto.randomUUID()) {
