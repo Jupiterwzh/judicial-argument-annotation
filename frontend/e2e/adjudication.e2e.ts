@@ -4,6 +4,18 @@ import { draw, resize } from './selection'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dispute = (page: Page, id: string) => page.locator('article[data-group="' + id + '"]')
+const unmarked = '根据原告提交的欠条、微信转账记录可以认定，'
+
+async function discardAll(page: Page, copy: ReviewCopy) {
+  for (const { id, candidates } of copy.groups) {
+    const group = dispute(page, id)
+    const name = candidates.length === 1 ? '舍弃' : '舍弃本组'
+    await group.getByRole('button', { name, exact: true }).click()
+    await group.getByRole('button', { name: '确认本组' }).click()
+  }
+  await expect(button(page, '分歧比对')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, '拆分')).toBeEnabled()
+}
 
 async function screenshot(page: Page, path?: string) {
   if (path) await page.screenshot({ path, animations: 'disabled' })
@@ -50,7 +62,7 @@ test('相同方案合并来源，全部方案纵向展示，悬停和点击标�
   await expect(page.getByText('本组未标注')).toHaveCount(0)
   await expect(page.getByRole('checkbox', { name: '仅未处理' })).toHaveCount(0)
   await expect(page.getByText(/各份提交的裁判理由范围不同/)).toBeVisible()
-  await expect(button(page, '拆分')).toBeEnabled()
+  await expect(button(page, '拆分')).toBeDisabled()
   await expect(button(page, '调整裁判理由范围')).toBeEnabled()
   await screenshot(page, process.env.ADJUDICATION_NOTICE_SCREENSHOT)
   await button(page, '好的').click()
@@ -95,16 +107,50 @@ test('相同方案合并来源，全部方案纵向展示，悬停和点击标�
   await expect(first.getByRole('button', { name: '确认本组' })).toBeDisabled()
 })
 
-test('提交范围一致时不出现范围提醒', async ({ page }) => {
+test('所有提交一致时无核对提醒，直接允许编辑完整结果', async ({ page }) => {
   await page.route('**/api/adjudications/review-01', async (route) => {
     const response = await route.fetch()
     const copy: ReviewCopy = await response.json()
-    for (const submission of copy.submissions) submission.range = copy.range
+    for (const submission of copy.submissions) {
+      submission.range = copy.range
+      submission.items = copy.items
+    }
+    copy.groups = []
     await route.fulfill({ response, json: copy })
   })
   await openReview(page, 'review-01')
   await expect(button(page, '好的')).toHaveCount(0)
-  await expect(button(page, '采纳标注者甲')).toBeEnabled()
+  await expect(button(page, '拆分')).toBeEnabled()
+  await draw(page, unmarked)
+  await expect(button(page, 'SF 个别事实判断')).toBeEnabled()
+})
+
+test('处理分歧时可定位结果，不能用划选、手柄、标签或删除快捷键更改命题', async ({ page }) => {
+  const { initial } = await openReview(page, 'review-01')
+  const source = page.locator('#source')
+  const marks = source.locator('[data-id]')
+  const results = page.locator('article[data-id]')
+  await expect(button(page, '调整裁判理由范围')).toBeEnabled()
+  await draw(page, unmarked)
+  await expect(button(page, '分歧比对')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, '裁定结果').click()
+  await expect(page.getByText(/只读.*还有 3 组分歧/)).toBeVisible()
+  await expect(page.getByText('待重标')).toHaveCount(0)
+  await expect(results).toHaveCount(initial.items.length)
+  await results.first().locator('.entry').click()
+  await expect(source.locator('.selected')).toHaveText(initial.items[0].text)
+  await expect(page.locator('[data-edge]')).toHaveCount(0)
+  await expect(button(page, '删除')).toBeDisabled()
+  await expect(results.getByRole('button', { name: /删除/ })).toHaveCount(0)
+  await expect(button(page, '清除标签')).toHaveCount(0)
+  await expect(button(page, 'SF 个别事实判断')).toHaveCount(0)
+  await page.keyboard.press('Delete')
+  await expect(marks).toHaveCount(initial.items.length)
+  await expect(button(page, '撤销')).toBeDisabled()
+  await expect(page.locator('.commands .status')).toHaveText('已保存')
+  await screenshot(page, process.env.ADJUDICATION_READONLY_SCREENSHOT)
+  await draw(page, unmarked)
+  await expect(marks).toHaveCount(initial.items.length)
 })
 
 test('共享条目只限制冲突选项，禁用方案仍可预览，取消采纳与撤销恢复可用状态', async ({ page }) => {
@@ -147,6 +193,7 @@ test('未采纳原件不限制缩短范围，越界方案禁用且仍可查看�
   const shared = first.locator('.shared').getByRole('button', { name: '保留', exact: true })
   const plan = first.getByRole('region', { name: '方案 A' })
   const adopt = plan.getByRole('button', { name: '采纳标注者甲' })
+  await discardAll(page, initial)
   await button(page, '裁定结果').click()
   for (const item of initial.items.slice(0, 3))
     await page
@@ -155,6 +202,9 @@ test('未采纳原件不限制缩短范围，越界方案禁用且仍可查看�
       .getByRole('button', { name: /删除/ })
       .click()
   await button(page, '分歧比对').click()
+  await first.getByRole('button', { name: /第 1 组/ }).click()
+  await first.getByRole('button', { name: '改判' }).click()
+  await expect(button(page, '拆分')).toBeDisabled()
   await button(page, '调整裁判理由范围').click()
   await resize(page, 'start', '原告已依约提供劳务，')
   await button(page, '应用范围').click()
@@ -253,6 +303,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
     await expect(group(id).locator('.proposal').first()).toBeVisible()
   }
   const results = button(page, '裁定结果')
+  const split = button(page, '拆分')
   const choose = (id: string, name: string) =>
     group(id).getByRole('button', { name, exact: true }).click()
   const marks = page.locator('#source [data-id]')
@@ -288,6 +339,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   expect((await saved).ok()).toBe(true)
   await page.reload()
   await collapsed('G1', '已采纳方案 B')
+  await expect(split).toBeDisabled()
   await expand('G1')
   await expect(group('G1').locator('.proposal')).toHaveCount(3)
   await summary('G1').click()
@@ -322,18 +374,27 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await expect(comparison).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('已确认 3 / 3')).toBeVisible()
   await collapsed('G3', '已舍弃')
+  await expect(split).toBeEnabled()
+  await page.keyboard.press('Control+z')
+  await expect(split).toBeDisabled()
+  await page.keyboard.press('Control+y')
+  await expect(split).toBeEnabled()
   const discarded = page.waitForResponse((r) => r.url().endsWith(path + '/draft'))
   await button(page, '保存').click()
   expect((await discarded).ok()).toBe(true)
   await page.reload()
   await expect(comparison).toHaveAttribute('aria-pressed', 'true')
+  await expect(split).toBeEnabled()
   await collapsed('G1', '自定义保留 1 条')
   await collapsed('G2', '已采纳方案 A')
   await collapsed('G3', '已舍弃')
   await screenshot(page, process.env.ADJUDICATION_COLLAPSED_SCREENSHOT)
   await expand('G3')
+  await expect(split).toBeEnabled()
+  await expect(group('G3').getByRole('button', { name: '保留', exact: true })).toHaveCount(0)
   await screenshot(page, process.env.ADJUDICATION_EXPANDED_SCREENSHOT)
   await choose('G3', '改判')
+  await expect(split).toBeDisabled()
   await choose('G3', '保留')
   await choose('G3', '确认本组')
   await collapsed('G3', '已采纳方案 A')
@@ -348,12 +409,52 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   await expect(button(page, '改判')).toHaveCount(0)
   await expect(page.locator('article[data-id]')).toHaveCount(initial.items.length + 2)
   await screenshot(page, process.env.ADJUDICATION_RESULTS_SCREENSHOT)
-  const added = '根据原告提交的欠条、微信转账记录可以认定，'
-  await draw(page, added)
+  await draw(page, unmarked)
   await button(page, 'SF 个别事实判断').click()
-  await expect(page.locator('article[data-id]').filter({ hasText: added })).toContainText(
-    '裁定增改',
-  )
+  const added = page.locator('article[data-id]').filter({ hasText: unmarked })
+  await expect(added).toContainText('裁定增改')
+  const debt = '被告尚欠原告劳务报酬 11000 元，'
+  const relabeled = page.locator('article[data-id]').filter({ hasText: debt })
+  await relabeled.locator('.entry').click()
+  await page.keyboard.press('Delete')
+  await expect(relabeled).toHaveCount(0)
+  await expect(split).toBeEnabled()
+  await draw(page, debt)
+  await button(page, 'IS 争议焦点').click()
+  await expect(relabeled).toContainText('IS 争议焦点')
+  await comparison.click()
+  await collapsed('G2', '自定义保留 1 条')
+  await expand('G2')
+  await expect(split).toBeEnabled()
+  await choose('G2', '改判')
+  await expect(split).toBeDisabled()
+  await expect(group('G2').getByRole('button', { name: '采纳标注者乙' })).toBeDisabled()
+  await expect(group('G2')).toContainText('本组保留了裁定增改')
+  await expect(group('G2').getByRole('button', { name: /舍弃/ })).toHaveCount(0)
+  const pending = page.waitForResponse((r) => r.url().endsWith(path + '/draft'))
+  await button(page, '保存').click()
+  expect((await pending).ok()).toBe(true)
+  await page.reload()
+  await expect(split).toBeDisabled()
+  await expect(group('G2')).toContainText('裁定增改')
+  await screenshot(page, process.env.ADJUDICATION_REOPENED_SCREENSHOT)
+  await results.click()
+  await expect(added).toContainText('裁定增改')
+  await expect(relabeled).toContainText('IS 争议焦点')
+  await relabeled.locator('.entry').click()
+  await page.keyboard.press('Delete')
+  await expect(relabeled).toContainText('IS 争议焦点')
+  await comparison.click()
+  await choose('G2', '确认本组')
+  await expect(split).toBeEnabled()
+  await expect(comparison).toHaveAttribute('aria-pressed', 'true')
+  await results.click()
+  await relabeled.locator('.entry').click()
+  await button(page, 'SF 个别事实判断').click()
+  await expect(relabeled).toContainText('SF 个别事实判断')
+  await expect(button(page, '删除')).toBeEnabled()
+  await expect(page.locator('[data-edge]')).toHaveCount(2)
+  await screenshot(page, process.env.ADJUDICATION_EDITABLE_SCREENSHOT)
   await button(page, '定稿').click()
   await expect(page.getByRole('dialog')).toContainText('只读')
   await button(page, '确认定稿').click()
@@ -371,7 +472,7 @@ test('确认后按原序折叠，刷新后可展开改判，补划定稿后只�
   const result = await read()
   expect(result.submitted).toBe(true)
   expect(result.submissions).toEqual(initial.submissions)
-  expect(result.items).toContainEqual(expect.objectContaining({ text: added, labels: ['SF'] }))
+  expect(result.items).toContainEqual(expect.objectContaining({ text: unmarked, labels: ['SF'] }))
   expect(result.items).toContainEqual(
     expect.objectContaining({ text: '被告尚欠原告劳务报酬 11000 元，', labels: ['SF'] }),
   )
@@ -426,6 +527,9 @@ test('提交范围不相接时可补划中间原文，拖动起止点、保存�
   await button(page, '撤销').click()
   await expect(source).toHaveText(original)
   await button(page, '重做').click()
+  await draw(page, gap)
+  await expect(source.locator('[data-id]')).toHaveCount(0)
+  await discardAll(page, initial)
   await draw(page, gap)
   await button(page, 'SF 个别事实判断').click()
   await expect(source.locator('[data-id]')).toHaveText(gap)
