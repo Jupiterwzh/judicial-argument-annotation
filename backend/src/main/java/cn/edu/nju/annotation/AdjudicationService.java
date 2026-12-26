@@ -91,7 +91,7 @@ class AdjudicationService {
         String sql =
                 """
                 select d.title,d.body,d.body_version,t.guide_version,t.label_version,t.stage_open,
-                    a.generation,a.version,a.submissions,a.work,a.finalized_at,a.legacy_work is not null as legacy
+                    a.generation,a.version,a.submissions,a.work,a.finalized_at,a.version=a.legacy_version as legacy
                 """
                         + ASSIGNED
                         + " and d.id = ?"
@@ -131,7 +131,6 @@ class AdjudicationService {
                                             comparison.groups(),
                                             work.range(),
                                             rs.getBoolean("legacy"),
-                                            work.rangeConfirmed(),
                                             work.items(),
                                             work.confirmed());
                             return new State(copy, rs.getBoolean("stage_open"), comparison);
@@ -162,21 +161,15 @@ class AdjudicationService {
                     var work =
                             op == Operation.RESET
                                     ? AdjudicationWork.initial(state.comparison)
-                                    : new AdjudicationWork(
-                                                    change.range(),
-                                                    change.rangeConfirmed(),
-                                                    change.items(),
-                                                    change.confirmed())
-                                            .checked(copy, state.comparison, finalizing);
+                                    : new AdjudicationWork(change.range(), change.items(), change.confirmed())
+                                            .checked(copy, finalizing);
                     jdbc.update(
                             """
                             update proposition_adjudication set work=?::jsonb, version=version+1,
-                                legacy_work=case when ? then null else legacy_work end,
                                 finalized_at=case when ? then now() end, finalized_by=?
                             where document_id=?
                             """,
                             requests.json(work),
-                            work.rangeConfirmed() || op == Operation.RESET,
                             finalizing,
                             finalizing ? actor : null,
                             id);
