@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
-import { envelope, rangeNoticeKey, type Proposal } from './core/adjudication'
+import { rangeNoticeKey, type Proposal } from './core/adjudication'
 import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -106,9 +106,6 @@ type Run = {
   proposed?: string
   first?: boolean
 }
-const disputes = computed(() =>
-  w.pending.map(({ id, candidates }) => ({ id, ...envelope(candidates.map(({ item }) => item)) })),
-)
 const sections = computed(() => {
   const parts: (Run & { item?: Item; runs?: Run[] })[] = []
   const boundaries = [range.value.start, range.value.end]
@@ -117,7 +114,7 @@ const sections = computed(() => {
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
   if (plan) boundaries.push(...plan.items.flatMap(({ start, end }) => [start, end]))
   boundaries.sort((a, b) => a - b)
-  const unmarked = preview.value ? [] : disputes.value
+  const unmarked = preview.value ? [] : w.pending
   const breakpoints = [...boundaries, ...unmarked.flatMap((span) => [span.start, span.end])].sort(
     (a, b) => a - b,
   )

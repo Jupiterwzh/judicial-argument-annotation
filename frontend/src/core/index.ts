@@ -1,13 +1,6 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { createApi, ApiError } from './api'
-import {
-  affects,
-  assessChoice,
-  decisionSummary,
-  envelope,
-  proposals,
-  sameItem,
-} from './adjudication'
+import { assessChoice, describeGroup, prepareGroups, sameItem } from './adjudication'
 import { describe, inside, labelPath, overlaps, validate } from './annotations'
 import type { DocumentCopy, Draft, Issue, Segment, Span, Summary } from './api'
 
@@ -56,22 +49,28 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const range = computed(() => draft.value.range)
   const review = computed(() => draft.value.review)
   const discarding = computed(() => draft.value.discarding ?? [])
-  const groups = computed(() => doc.value?.comparison?.groups ?? [])
+  const preparedGroups = computed(() => {
+    const comparison = doc.value?.comparison
+    return comparison ? prepareGroups(comparison, points.value) : []
+  })
+  const confirmedIds = computed(() => new Set(review.value?.confirmed))
+  const groups = computed(() =>
+    preparedGroups.value.map((group) =>
+      describeGroup(
+        group,
+        items.value,
+        range.value,
+        confirmedIds.value.has(group.id),
+        discarding.value.includes(group.id),
+      ),
+    ),
+  )
   const pending = computed(() =>
-    groups.value.filter((group) => !review.value?.confirmed.includes(group.id)),
+    preparedGroups.value
+      .filter(({ id }) => !confirmedIds.value.has(id))
+      .map(({ id, span }) => ({ id, ...span })),
   )
   const resolving = computed(() => pending.value.length > 0)
-  const decisions = computed(() =>
-    groups.value.flatMap((group, index) => {
-      if (!review.value?.confirmed.includes(group.id)) return []
-      const span = envelope(group.candidates.map(({ item }) => item))
-      const kept = items.value.filter((item) => affects(group, item))
-      const text = points.value.slice(span.start, span.end).join('')
-      const sources = doc.value!.comparison!.submissions.map((entry) => entry.source)
-      const summary = decisionSummary(proposals(group, sources), kept)
-      return [{ id: group.id, number: index + 1, span, text, kept, summary }]
-    }),
-  )
   const origin = computed(() => {
     const originals = doc.value?.comparison?.submissions.flatMap((entry) => entry.items) ?? []
     return new Map(
@@ -184,13 +183,8 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     const current = review.value
     const group = groups.value.find((entry) => entry.id === id)
     if (!editable.value || !current || !group) return false
-    if (
-      confirm &&
-      !discarding.value.includes(id) &&
-      !items.value.some((item) => affects(group, item))
-    )
-      return reject('请先选择要保留的条目，或明确舍弃本组')
-    if (current.confirmed.includes(id) === confirm) return false
+    if (confirm && !group.canConfirm) return reject('请先选择要保留的条目，或明确舍弃本组')
+    if (group.confirmed === confirm) return false
     const confirmed = confirm
       ? [...current.confirmed, id]
       : current.confirmed.filter((key) => key !== id)
@@ -208,19 +202,15 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     })
   }
 
-  function choice(candidates: Segment[]) {
-    return assessChoice(candidates, draft.value.items, range.value, groups.value)
-  }
-
   /** 空数组表示明确舍弃。非空时仅补入缺少的条目，若已全部保留则取消这批条目。 */
   function choose(id: string, candidateIds: string[]) {
     const group = groups.value.find((entry) => entry.id === id)
-    if (!editable.value || !group || review.value?.confirmed.includes(id)) return false
-    const originals = group.candidates.map((entry) => entry.item)
-    const chosen = originals.filter((item) => candidateIds.includes(item.id))
+    if (!editable.value || !group || group.confirmed) return false
+    const entries = [...group.choices.values()]
+    const chosen = entries.filter(({ item }) => candidateIds.includes(item.id))
     if (chosen.length !== candidateIds.length) return false
-    if (!chosen.length) return replace(choice(originals).retained, [], { group: id, discard: true })
-    const { selected, retained, additions, reason } = choice(chosen)
+    if (!chosen.length) return replace(group.retained, [], { group: id, discard: true })
+    const { selected, retained, additions, reason } = assessChoice(chosen)
     if (reason) return reject(reason)
     if (selected) return replace(retained, [], { group: id })
     // 已重划到别处的片段仍占用原标识，重新采纳时保留两者。
@@ -414,14 +404,11 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     labels,
     range,
     review,
-    discarding,
     groups,
     pending,
     resolving,
-    decisions,
     origin,
     decide,
-    choice,
     choose,
     reset: () => write('reset'),
     items,

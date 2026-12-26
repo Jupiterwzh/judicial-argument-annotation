@@ -2,8 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, CircleCheck, FileSearch, ListChecks, Split } from '@lucide/vue'
 import type { Segment, Span, Workbench } from './core'
-import { affects, originalRows, sameItem, type Group, type Proposal } from './core/adjudication'
-import { inside } from './core/annotations'
+import { originalRows, type GroupView, type Proposal } from './core/adjudication'
 import GroupProposals from './GroupProposals.vue'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -17,44 +16,10 @@ const emit = defineEmits<{
 const tab = ref<'groups' | 'results' | 'sources'>(w.submitted ? 'results' : 'groups')
 const list = ref<HTMLElement>()
 const expanded = ref(new Set<string>())
-const decisions = computed(() => new Map(w.decisions.map((d) => [d.id, d])))
 const styles = useLabelStyles(w)
 const labels = computed(() => new Map(w.labels.map((entry) => [entry.code, entry.name])))
 const submissions = computed(() => w.doc!.comparison!.submissions)
-const sources = computed(() => submissions.value.map((entry) => entry.source))
 const rows = computed(() => originalRows(submissions.value))
-
-const groups = computed(() =>
-  w.groups.map((group, index) => {
-    const { candidates } = group
-    const decision = decisions.value.get(group.id)
-    const retained = w.choice(candidates.map(({ item }) => item)).retained
-    const modified = w.items.filter(
-      (item) => affects(group, item) && !candidates.some((c) => sameItem(c.item, item)),
-    )
-    const first = candidates[0].item
-    const boundsDiffer = candidates.some(
-      ({ item }) => item.start !== first.start || item.end !== first.end,
-    )
-    const labelsDiffer = candidates.some(({ item }) => item.labels.at(-1) !== first.labels.at(-1))
-    const difference =
-      candidates.length === 1
-        ? '部分提交'
-        : boundsDiffer
-          ? labelsDiffer
-            ? '范围和标签不同'
-            : '范围不同'
-          : '标签不同'
-    return {
-      group,
-      index,
-      decision,
-      count: retained.length + modified.length,
-      modified,
-      difference,
-    }
-  }),
-)
 
 function switchTab(value: typeof tab.value) {
   tab.value = value
@@ -108,7 +73,7 @@ function decide(id: string, confirm: boolean) {
 
 defineExpose({ results: () => switchTab('results'), pending, locateGroup })
 
-function adopt(group: Group, plan: Proposal) {
+function adopt(group: GroupView, plan: Proposal) {
   if (
     w.choose(
       group.id,
@@ -127,7 +92,7 @@ function tag(item: Segment) {
   return code + ' ' + labels.value.get(code)
 }
 
-function discard(event: MouseEvent, group: Group) {
+function discard(event: MouseEvent, group: GroupView) {
   if (!w.choose(group.id, [])) return
   emit('compare', group.candidates[0].item)
   const confirm = (event.currentTarget as HTMLElement).nextElementSibling as HTMLElement
@@ -158,7 +123,7 @@ function discard(event: MouseEvent, group: Group) {
         ><FileSearch />原始提交</button
       >
       <span v-if="tab === 'groups'" class="push status"
-        >已确认 {{ w.decisions.length }} / {{ w.groups.length }}</span
+        >已确认 {{ w.review!.confirmed.length }} / {{ w.groups.length }}</span
       >
       <span v-else-if="tab === 'sources'" class="push status"
         >{{ submissions.length }} 份有效提交 · 只读</span
@@ -199,19 +164,19 @@ function discard(event: MouseEvent, group: Group) {
         <p v-if="!rows.length">暂无原始标注。</p>
       </div>
       <div v-else ref="list" class="entries comparisons">
-        <div class="empty" v-if="!groups.length">
+        <div class="empty" v-if="!w.groups.length">
           <strong>各份提交的标注一致</strong>
           <button class="outline" :disabled="disabled" @click="switchTab('results')"
             >查看裁定结果</button
           >
         </div>
         <article
-          v-for="{ group, index, decision, count, modified, difference } in groups"
+          v-for="(group, index) in w.groups"
           :key="group.id"
           :data-group="group.id"
-          :class="{ confirmed: decision, open: expanded.has(group.id) }"
+          :class="{ confirmed: group.confirmed, open: expanded.has(group.id) }"
         >
-          <header v-if="decision">
+          <header v-if="group.confirmed">
             <button
               class="summary"
               :aria-expanded="expanded.has(group.id)"
@@ -219,31 +184,28 @@ function discard(event: MouseEvent, group: Group) {
               @click="inspect(group.id)"
             >
               <CircleCheck /><strong>第 {{ index + 1 }} 组</strong>
-              <span class="quote" :title="decision.text">{{ decision.text }}</span>
-              <span class="push">{{ decision.summary }}</span>
+              <span class="quote" :title="group.text">{{ group.text }}</span>
+              <span class="push">{{ group.summary }}</span>
               <ChevronDown />
             </button>
           </header>
           <header v-else class="row">
             <strong>第 {{ index + 1 }} 组</strong>
-            <span>{{ difference }}</span>
+            <span>{{ group.difference }}</span>
             <span v-if="group.candidates.length === 1"
               >{{ group.candidates[0].sources.length }} / {{ submissions.length }} 份</span
             >
             <span class="pending push">待处理</span>
           </header>
-          <template v-if="!decision || expanded.has(group.id)">
-            <div v-if="decision" class="row original-title"
-              ><strong>原始方案</strong>{{ difference }}
+          <template v-if="!group.confirmed || expanded.has(group.id)">
+            <div v-if="group.confirmed" class="row original-title"
+              ><strong>原始方案</strong>{{ group.difference }}
               <span v-if="group.candidates.length === 1"
                 >{{ group.candidates[0].sources.length }} / {{ submissions.length }} 份</span
               ></div
             >
             <GroupProposals
-              :confirmed="!!decision"
               :group="group"
-              :sources="sources"
-              :choice="w.choice"
               :locked="locked"
               :disabled="disabled"
               @adopt="adopt(group, $event)"
@@ -253,14 +215,14 @@ function discard(event: MouseEvent, group: Group) {
             >
               <div
                 class="choice"
-                :class="{ kept: state.selected, unavailable: !decision && state.reason }"
+                :class="{ kept: state.selected, unavailable: !group.confirmed && state.reason }"
               >
                 <button class="excerpt" :disabled="disabled" @click="emit('compare', item)">
                   <span class="tag" :style="styles.get(item.labels.at(-1)!)">{{ tag(item) }}</span>
-                  <span v-if="!inside(item, w.range)" class="pending">超出裁判理由范围</span>
+                  <span v-if="state.outside" class="pending">超出裁判理由范围</span>
                   {{ item.text }}
                 </button>
-                <span v-if="decision" class="verdict">{{
+                <span v-if="group.confirmed" class="verdict">{{
                   state.selected ? '已保留' : '未保留'
                 }}</span>
                 <ToolButton
@@ -277,10 +239,10 @@ function discard(event: MouseEvent, group: Group) {
                 </ToolButton>
               </div>
             </GroupProposals>
-            <div v-if="decision" class="verdict-detail">
+            <div v-if="group.confirmed" class="verdict-detail">
               <div class="row">
                 <strong>当前裁定</strong>
-                <span>{{ decision.summary }}</span>
+                <span>{{ group.summary }}</span>
                 <button
                   v-if="!w.submitted"
                   class="outline push"
@@ -290,7 +252,7 @@ function discard(event: MouseEvent, group: Group) {
                 >
               </div>
               <button
-                v-for="item in decision.kept"
+                v-for="item in group.kept"
                 :key="item.id"
                 class="excerpt"
                 :disabled="disabled"
@@ -302,19 +264,19 @@ function discard(event: MouseEvent, group: Group) {
                 {{ item.text }}
               </button>
               <button
-                v-if="!decision.kept.length"
+                v-if="!group.kept.length"
                 class="excerpt"
                 :disabled="disabled"
-                @click="emit('compare', decision.span)"
-                >{{ decision.text }}</button
+                @click="emit('compare', group.span)"
+                >{{ group.text }}</button
               >
             </div>
             <template v-else>
-              <p v-if="modified.length" class="modified-note"
+              <p v-if="group.modified.length" class="modified-note"
                 >本组保留了裁定增改，可直接确认。确认全部分歧后可在「裁定结果」修改。</p
               >
               <button
-                v-for="item in modified"
+                v-for="item in group.modified"
                 :key="item.id"
                 class="excerpt"
                 :disabled="disabled"
@@ -323,19 +285,19 @@ function discard(event: MouseEvent, group: Group) {
               >
               <footer class="row">
                 <span>{{
-                  count
-                    ? '保留 ' + count + ' 条'
-                    : w.discarding.includes(group.id)
+                  group.kept.length
+                    ? '保留 ' + group.kept.length + ' 条'
+                    : group.discarding
                       ? '拟舍弃，待确认'
                       : '请选择方案'
                 }}</span>
                 <button
-                  v-if="!modified.length || count > modified.length"
+                  v-if="group.canDiscard"
                   class="push"
-                  :disabled="locked || w.discarding.includes(group.id)"
+                  :disabled="locked || group.discarding"
                   @click="discard($event, group)"
                   >{{
-                    modified.length
+                    group.modified.length
                       ? '舍弃原标注'
                       : group.candidates.length === 1
                         ? '舍弃'
@@ -344,8 +306,8 @@ function discard(event: MouseEvent, group: Group) {
                 >
                 <button
                   class="primary"
-                  :class="{ push: modified.length && count === modified.length }"
-                  :disabled="locked || (!count && !w.discarding.includes(group.id))"
+                  :class="{ push: !group.canDiscard }"
+                  :disabled="locked || !group.canConfirm"
                   @click="decide(group.id, true)"
                   >确认本组</button
                 >
