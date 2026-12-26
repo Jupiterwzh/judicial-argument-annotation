@@ -3,6 +3,7 @@ import type { DocumentCopy, Segment, Span } from './api'
 
 export interface Review {
   confirmed: string[]
+  editingBase?: { range: Span; items: Segment[]; confirmed: string[] }
 }
 
 export interface Group {
@@ -82,7 +83,12 @@ export function sameItem(a: Segment, b: Segment) {
   return a.start === b.start && a.end === b.end && a.labels.join('/') === b.labels.join('/')
 }
 
-export function assessChoice(candidates: Segment[], items: Segment[], range: Span) {
+export function assessChoice(
+  candidates: Segment[],
+  items: Segment[],
+  range: Span,
+  groups: Group[],
+) {
   const retained: string[] = []
   const additions: Segment[] = []
   let reason = ''
@@ -95,8 +101,16 @@ export function assessChoice(candidates: Segment[], items: Segment[], range: Spa
     const conflict = items.find((item) => overlaps(item, candidate))
     if (!inside(candidate, range))
       reason = '「' + candidate.text + '」超出裁判理由范围，请先调整范围'
-    else if (conflict) reason ||= '与已保留的「' + conflict.text + '」冲突，请先移除或调整该片段'
-    else if (additions.some((other) => overlaps(other, candidate))) reason ||= '所选片段互相重叠'
+    else if (conflict) {
+      const original = groups.some((group) =>
+        group.candidates.some(({ item }) => sameItem(conflict, item)),
+      )
+      reason ||=
+        '与已保留的「' +
+        conflict.text +
+        '」冲突，' +
+        (original ? '请先移除该条目' : '请先确认全部分歧，在裁定结果中调整该片段，再改判本组')
+    } else if (additions.some((other) => overlaps(other, candidate))) reason ||= '所选片段互相重叠'
     additions.push(candidate)
   }
   return { selected: !additions.length, retained, additions, reason }
@@ -132,11 +146,12 @@ export function affects(group: Group, item: Segment) {
 }
 
 export function asWorkbenchCopy(copy: ReviewCopy): DocumentCopy {
-  const { submissions, groups, legacyCoverage, rangeConfirmed, confirmed, ...common } = copy
+  const { submissions, groups, legacyCoverage, rangeConfirmed, confirmed, editingBase, ...common } =
+    copy
   return {
     ...common,
     canWithdraw: false,
-    review: { confirmed },
+    review: { confirmed, ...(editingBase && { editingBase }) },
     comparison: {
       submissions,
       groups,

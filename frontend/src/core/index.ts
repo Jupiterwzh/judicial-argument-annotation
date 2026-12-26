@@ -60,6 +60,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   const pending = computed(() =>
     groups.value.filter((group) => !review.value?.confirmed.includes(group.id)),
   )
+  const resolving = computed(() => pending.value.length > 0)
   const decisions = computed(() =>
     groups.value.flatMap((group, index) => {
       if (!review.value?.confirmed.includes(group.id)) return []
@@ -99,6 +100,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
       !uncertain.value,
   )
   const dirty = computed(() => draft.value !== saved.value)
+  const canEditItems = computed(() => editable.value && !resolving.value)
   const status = computed(() => {
     if (operation.value) return operation.value
     if (failed.value) return failed.value === 'autosaving' ? 'autosaveFailed' : 'failed'
@@ -160,24 +162,20 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     return draft.value.items.find((item) => item.id === id)
   }
 
-  function replace(ids: string[], segments: Segment[] = [], discard?: string) {
-    if (!editable.value) return false
+  function replace(
+    ids: string[],
+    segments: Segment[] = [],
+    choice?: { group: string; discard?: boolean },
+  ) {
+    if (choice ? !editable.value : !canEditItems.value) return false
     const current = draft.value
     const next = current.items.filter((item) => !ids.includes(item.id))
-    const affected = [...current.items.filter((item) => ids.includes(item.id)), ...segments]
-    function unaffected(id: string) {
-      const group = groups.value.find((entry) => entry.id === id)
-      return group && !affected.some((item) => affects(group, item))
-    }
-    const pendingDiscard = discarding.value.filter(unaffected)
-    if (discard && !pendingDiscard.includes(discard)) pendingDiscard.push(discard)
+    const pendingDiscard = discarding.value.filter((id) => id !== choice?.group)
+    if (choice?.discard) pendingDiscard.push(choice.group)
     return change({
-      range: range.value,
+      ...current,
       items: next.concat(segments).sort((a, b) => a.start - b.start),
-      ...(current.review && {
-        review: { ...current.review, confirmed: current.review.confirmed.filter(unaffected) },
-        discarding: pendingDiscard,
-      }),
+      ...(choice && { discarding: pendingDiscard }),
     })
   }
 
@@ -195,15 +193,22 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     const confirmed = confirm
       ? [...current.confirmed, id]
       : current.confirmed.filter((key) => key !== id)
+    // 改判时手动编辑可能尚未保存，须一并保留改判前的完整快照，直至再次确认全部分歧。
+    const editingBase = !resolving.value
+      ? { range: range.value, items: draft.value.items, confirmed: current.confirmed }
+      : current.editingBase
     return change({
       ...draft.value,
       discarding: discarding.value.filter((key) => key !== id),
-      review: { ...current, confirmed },
+      review: {
+        confirmed,
+        ...(editingBase && confirmed.length < groups.value.length && { editingBase }),
+      },
     })
   }
 
   function choice(candidates: Segment[]) {
-    return assessChoice(candidates, draft.value.items, range.value)
+    return assessChoice(candidates, draft.value.items, range.value, groups.value)
   }
 
   /** 空数组表示明确舍弃。非空时仅补入缺少的条目，若已全部保留则取消这批条目。 */
@@ -213,14 +218,15 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     const originals = group.candidates.map((entry) => entry.item)
     const chosen = originals.filter((item) => candidateIds.includes(item.id))
     if (chosen.length !== candidateIds.length) return false
-    if (!chosen.length) return replace(choice(originals).retained, [], id)
+    if (!chosen.length) return replace(choice(originals).retained, [], { group: id, discard: true })
     const { selected, retained, additions, reason } = choice(chosen)
     if (reason) return reject(reason)
-    if (selected) return replace(retained)
+    if (selected) return replace(retained, [], { group: id })
     // 已重划到别处的片段仍占用原标识，重新采纳时保留两者。
     return replace(
       [],
       additions.map((item) => (find(item.id) ? { ...item, id: crypto.randomUUID() } : item)),
+      { group: id },
     )
   }
 
@@ -229,7 +235,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   }
 
   function draw(start: number, end: number, old?: Segment) {
-    if (!editable.value || start === end) return false
+    if (!canEditItems.value || start === end) return false
     if (!inside({ start, end }, range.value)) return reject('请在裁判理由范围内划选')
     const conflicts = items.value.filter(
       (item) => item.id !== old?.id && overlaps(item, { start, end }),
@@ -251,7 +257,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
 
   function setLabel(id: string, code: string) {
     const old = find(id)
-    if (!old || !editable.value) return false
+    if (!old || !canEditItems.value) return false
     const path = labelPath(labels.value, code)
     if (!path) return reject('标签不属于当前标注规范')
     if ((old.labels.at(-1) ?? '') === code) return true
@@ -259,7 +265,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
   }
 
   function remove(id: string) {
-    return editable.value && !!find(id) && replace([id])
+    return canEditItems.value && !!find(id) && replace([id])
   }
 
   function checkRange(next: Span) {
@@ -283,7 +289,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
 
   function split(id: string, at: number) {
     const old = find(id)
-    if (!editable.value || !old) return false
+    if (!canEditItems.value || !old) return false
     if (!Number.isInteger(at) || at <= old.start || at >= old.end)
       return reject('请选择片段内部的拆分位置')
     return replace([id], [segment(old.start, at, old.labels, id), segment(at, old.end, old.labels)])
@@ -410,6 +416,7 @@ export function useWorkbench(onEditError?: (message: string) => void, adjudicati
     discarding,
     groups,
     pending,
+    resolving,
     decisions,
     origin,
     decide,
