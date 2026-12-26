@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/v
 import type { Item, Segment, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
 import { rangeNoticeKey, sameItem } from './core/adjudication'
-import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
+import { spanRects, splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
 
@@ -100,14 +100,13 @@ type Run = {
   active: boolean
   text: string
   focused?: boolean
-  group?: string
-  groupNumber?: number
-  pending?: boolean
   previewLabel?: string
   first?: boolean
 }
+type Part = Run & { item?: Item; runs?: Run[]; emphasized?: boolean }
+type Section = { start: number; group?: string; number?: number; parts: Part[] }
 const sections = computed(() => {
-  const parts: (Run & { item?: Item; runs?: Run[]; emphasized?: boolean })[] = []
+  const parts: Part[] = []
   const groups = preview.value ? [] : w.pending
   const boundaries = [
     range.value.start,
@@ -127,17 +126,12 @@ const sections = computed(() => {
       if (left === right) continue
       const span = { start: left, end: right }
       const match = item ? undefined : items?.find((entry) => inside(span, entry))
-      const group = groups.find((group) => inside(span, group))
       runs.push({
         start: left,
         active: inside(span, range.value),
         focused: highlighted && inside(span, highlighted),
         previewLabel: match?.labels.at(-1),
         first: match?.start === left,
-        group: group?.id,
-        groupNumber:
-          group?.start === left ? w.groups.findIndex((g) => g.id === group.id) + 1 : undefined,
-        pending: group && !item,
         text: chars.value.slice(left, right).join(''),
       })
       left = right
@@ -153,7 +147,6 @@ const sections = computed(() => {
         item,
         emphasized,
         runs,
-        groupNumber: runs[0].groupNumber,
       })
   }
   let pos = origin.value
@@ -169,12 +162,29 @@ const sections = computed(() => {
     pos = item.end
   }
   add(pos, full.value ? chars.value.length : w.range.end)
-  return parts
+  const result: Section[] = []
+  for (const part of parts) {
+    const group = groups.find(({ start, end }) => start <= part.start && part.start < end)
+    const previous = result.at(-1)
+    if (previous && previous.group === group?.id) previous.parts.push(part)
+    else
+      result.push({
+        start: part.start,
+        group: group?.id,
+        number:
+          group?.start === part.start
+            ? w.groups.findIndex((g) => g.id === group.id) + 1
+            : undefined,
+        parts: [part],
+      })
+  }
+  return result
 })
 
 let readingPosition = 0
 async function show(all: boolean) {
   if (drag.value || full.value === all) return
+  if (!all && locating.value) clearFocus()
   if (all) readingPosition = scroll.value?.scrollTop ?? 0
   full.value = all
   await nextTick()
@@ -186,7 +196,7 @@ async function show(all: boolean) {
 let fullBeforeAdjust = false
 function adjust(enabled: boolean) {
   if (enabled && !preview.value) fullBeforeAdjust = full.value
-  focus.value = undefined
+  clearFocus()
   previewItems()
   preview.value = enabled ? { ...w.range } : undefined
   emit('adjust', enabled)
@@ -206,21 +216,69 @@ function apply() {
 
 function locate() {
   if (preview.value) adjust(false)
-  focus.value = undefined
+  clearFocus()
   const item = w.items.find((entry) => entry.id === w.selectedId)
   if (item && !inside(item, w.range)) show(true)
   nextTick(() => source.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }))
 }
 
+const locating = ref<string>()
+const fading = ref(false)
+const frames = ref<DOMRect[]>([])
+let fadeTimer: number | undefined
 let focusTimer: number | undefined
-function compare(span?: Span, temporary = false) {
+function clearFocus() {
+  window.clearTimeout(fadeTimer)
   window.clearTimeout(focusTimer)
+  locating.value = undefined
+  fading.value = false
+  frames.value = []
+  focus.value = undefined
+}
+
+// 已确认范围可能横穿编辑后的命题，定位框不改变文字节点和浏览器选区。
+function paintFrames() {
+  const element = source.value
+  const group = locating.value && w.groups.find(({ id }) => id === locating.value)
+  if (!element || !group || !group.confirmed) return
+  const box = element.getBoundingClientRect()
+  const height = size.value * 1.8
+  const pad = size.value * 0.16
+  frames.value = spanRects(element, group.span).map(
+    (r) =>
+      new DOMRect(
+        r.left - box.left - pad,
+        r.top - box.top + (r.height - height) / 2,
+        r.width + 2 * pad,
+        height,
+      ),
+  )
+}
+const observer = new ResizeObserver(paintFrames)
+onMounted(() => observer.observe(source.value!))
+onUnmounted(() => {
+  observer.disconnect()
+  clearFocus()
+})
+watch([sections, size], paintFrames, { flush: 'post' })
+
+function compare(span?: Span, groupId?: string) {
+  clearFocus()
   previewItems()
-  focus.value = span
   if (!span) return
   if (!inside(span, w.range)) show(true)
-  nextTick(() => {
-    const parts = source.value?.querySelectorAll('.focused')
+  if (groupId) {
+    locating.value = groupId
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!reduce) fadeTimer = window.setTimeout(() => (fading.value = true), 1000)
+    focusTimer = window.setTimeout(clearFocus, reduce ? 1000 : 1400)
+  } else focus.value = span
+  nextTick(async () => {
+    if (groupId) {
+      paintFrames()
+      await nextTick()
+    }
+    const parts = scroll.value?.querySelectorAll('.focused, .group-focus')
     if (!parts?.length || !scroll.value) return
     const first = parts[0].getBoundingClientRect()
     const last = parts[parts.length - 1].getBoundingClientRect()
@@ -228,13 +286,12 @@ function compare(span?: Span, temporary = false) {
     const space = viewport.height - (last.bottom - first.top)
     scroll.value.scrollTop += first.top - viewport.top - Math.max(0, space / 2)
   })
-  if (temporary) focusTimer = window.setTimeout(() => (focus.value = undefined), 1200)
 }
-onUnmounted(() => window.clearTimeout(focusTimer))
 
 function previewItems(items?: Segment[]) {
   candidates.value = items
   if (!items) return
+  clearFocus()
   if (items.some((item) => !inside(item, w.range))) show(true)
   nextTick(() =>
     source.value?.querySelector('[data-preview],.emphasized')?.scrollIntoView({ block: 'nearest' }),
@@ -246,7 +303,7 @@ watch(
   () => {
     readingPosition = 0
     previewItems()
-    focus.value = undefined
+    clearFocus()
     full.value = false
     if (scroll.value) scroll.value.scrollTop = 0
   },
@@ -327,6 +384,7 @@ let ignoreClick = false
 
 function start(event: PointerEvent) {
   clearRangeHint()
+  if (locating.value) clearFocus()
   ignoreClick = false
   if (event.button === 0 && event.isPrimary && editing.value && !splitting.value) {
     drawing.value = event.pointerId
@@ -486,20 +544,30 @@ onUnmounted(() => events.abort())
             }"
             @pointerleave="cut = undefined"
             @pointerdown="start"
-            ><template v-for="part in sections" :key="part.start"
+            ><div
+              v-for="section in sections"
+              :key="section.start"
+              :data-group="section.group"
+              :class="{
+                'pending-group': section.group,
+                'group-focus': section.group && section.group === locating,
+                fading: fading && section.group === locating,
+              }"
+              :title="section.group ? '查看分歧组' : undefined"
+              @click.self="click($event, undefined, section.group)"
               ><button
-                v-if="part.groupNumber"
-                :data-group-number="part.groupNumber"
-                :aria-label="'查看第 ' + part.groupNumber + ' 组'"
+                v-if="section.group && section.number"
+                :data-group-number="section.number"
+                :aria-label="'查看第 ' + section.number + ' 组'"
                 @pointerdown.stop
-                @click.stop="emit('group', w.groups[part.groupNumber - 1].id)"
+                @click.stop="emit('group', section.group)"
               ></button
               ><span
+                v-for="part in section.parts"
+                :key="part.start"
                 :data-start="part.runs ? undefined : part.start"
                 :data-id="part.item?.id"
                 :data-preview="part.first ? part.previewLabel : undefined"
-                :data-group="part.group"
-                :title="part.group && !splitting ? '查看分歧组' : undefined"
                 :style="
                   part.previewLabel
                     ? labelStyles.get(part.previewLabel)
@@ -508,7 +576,6 @@ onUnmounted(() => events.abort())
                 :data-number="part.item?.number ? 'P' + part.item.number : part.item?.label"
                 :class="{
                   inside: part.active,
-                  'pending-group': part.pending,
                   focused: part.focused,
                   previewed: part.previewLabel,
                   emphasized: part.emphasized,
@@ -516,28 +583,30 @@ onUnmounted(() => events.abort())
                   selected: !preview && part.item?.id === w.selectedId,
                 }"
                 @pointermove="aim($event, part.item)"
-                @click="click($event, part.item, part.group)"
+                @click="click($event, part.item, section.group)"
                 >{{ part.text
-                }}<template v-for="run in part.runs" :key="run.start"
-                  ><button
-                    v-if="run.start !== part.start && run.groupNumber"
-                    :data-group-number="run.groupNumber"
-                    :aria-label="'查看第 ' + run.groupNumber + ' 组'"
-                    @pointerdown.stop
-                    @click.stop="emit('group', w.groups[run.groupNumber - 1].id)"
-                  ></button
-                  ><span
-                    :data-start="run.start"
-                    :data-group="run.group"
-                    :title="run.group && !splitting ? '查看分歧组' : undefined"
-                    @click.stop="click($event, part.item, run.group)"
-                    :class="[{ focused: run.focused }, run.active ? 'inside' : 'outside']"
-                    >{{ run.text }}</span
-                  ></template
+                }}<span
+                  v-for="run in part.runs"
+                  :key="run.start"
+                  :data-start="run.start"
+                  :class="[{ focused: run.focused }, run.active ? 'inside' : 'outside']"
+                  >{{ run.text }}</span
                 ></span
-              ></template
+              ></div
             ></div
           >
+          <div
+            v-for="(box, index) in frames"
+            :key="index"
+            class="group-focus frame"
+            :class="{ fading }"
+            :style="{
+              top: box.y + 'px',
+              left: box.x + 'px',
+              width: box.width + 'px',
+              height: box.height + 'px',
+            }"
+          />
           <div
             v-if="cut"
             class="cut"
@@ -581,6 +650,9 @@ onUnmounted(() => events.abort())
 </template>
 
 <style scoped>
+.source-text > div {
+  display: contents;
+}
 .source-text [data-group-number] {
   display: inline-block;
   box-sizing: border-box;
@@ -588,7 +660,7 @@ onUnmounted(() => events.abort())
   border: none;
   min-width: 21px;
   padding: 0 3px;
-  margin: 0 4px;
+  margin: 0 4px 0 0;
   border-radius: 50%;
   color: #874800;
   background: #ffe0a3;
@@ -607,12 +679,34 @@ onUnmounted(() => events.abort())
   color: white;
   background: #874800;
 }
-#source:not(.splitting) [data-group] {
+.source-text > .pending-group {
+  display: inline;
   cursor: pointer;
+  padding: 0.32em 0.22em 0.4em;
+  box-decoration-break: clone;
+  background: #fff1d9;
+  box-shadow: inset 0 0 0 1px #e6ad60;
+  border-radius: 6px;
 }
-#source .pending-group {
-  background: #fff4dc;
-  border-bottom: 2px dashed #c78428;
+.pending-group :is([data-id], .previewed) {
+  box-decoration-break: clone;
+}
+.frame {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 6px;
+}
+.surface .group-focus:not(.fading) {
+  background-color: #ffd489;
+  box-shadow: inset 0 0 0 2px #ba6406;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .group-focus.fading {
+    transition:
+      background-color 0.4s ease-out,
+      box-shadow 0.4s ease-out;
+  }
 }
 #source .focused {
   background: #ffe0a3;
@@ -695,7 +789,7 @@ onUnmounted(() => events.abort())
   user-select: none;
   cursor: default;
 }
-#source.adjusting > span[data-id] {
+#source.adjusting span[data-id] {
   cursor: inherit;
 }
 #source.rejected ::selection {
@@ -706,11 +800,11 @@ onUnmounted(() => events.abort())
   user-select: none;
   cursor: not-allowed;
 }
-#source.splitting > span[data-id],
-.resizing #source > span[data-id] {
+#source.splitting span[data-id],
+.resizing #source span[data-id] {
   cursor: inherit;
 }
-#source.splittable > span[data-id] {
+#source.splittable span[data-id] {
   cursor:
     url('/scissors.svg') 1 15,
     crosshair;
@@ -740,7 +834,7 @@ onUnmounted(() => events.abort())
   border-bottom-color: #b13614;
   margin-top: -5px;
 }
-#source > span.selected {
+#source span.selected {
   box-shadow: 0 0 0 2px var(--edge);
 }
 .resizing #source {
@@ -750,7 +844,7 @@ onUnmounted(() => events.abort())
 .resizing.invalid #source {
   cursor: not-allowed;
 }
-.resizing #source > span.selected {
+.resizing #source span.selected {
   background: none;
   box-shadow: none;
   border-color: transparent;

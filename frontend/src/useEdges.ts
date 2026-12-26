@@ -57,7 +57,8 @@ function position(source: HTMLElement, x: number, y: number, origin: number) {
   return caretAt(source, Math.min(Math.max(x, box.left + 1), box.right - 1), y, origin)?.at
 }
 
-function previewRects(source: HTMLElement, span: Span) {
+/** 按全文码点取可见原文区间，每行返回一个视口坐标矩形。 */
+export function spanRects(source: HTMLElement, span: Span) {
   const range = document.createRange()
   for (const element of source.querySelectorAll<HTMLElement>('[data-start]')) {
     const start = Number(element.dataset.start)
@@ -112,7 +113,7 @@ export function useEdges(
     const box = element.getBoundingClientRect()
     const adjusting = active.value.kind === 'range'
     const span = target.value ?? (adjusting ? active.value.span : undefined)
-    const rects = span ? previewRects(element, span) : []
+    const rects = span ? spanRects(element, span) : []
     const padding = adjusting ? 4 : 0
     highlights.value = rects.map(
       (r) =>

@@ -9,7 +9,7 @@ import { useLabelStyles } from './labelStyle'
 
 const { w, locked, disabled } = defineProps<{ w: Workbench; locked: boolean; disabled: boolean }>()
 const emit = defineEmits<{
-  compare: [span?: Span, temporary?: boolean]
+  compare: [span?: Span, groupId?: string]
   locate: [id: string]
   preview: [items?: Segment[]]
 }>()
@@ -85,7 +85,7 @@ function inspect({ id, confirmed, span }: GroupView) {
     if (expanded.value.has(id)) expanded.value.delete(id)
     else expanded.value.add(id)
   }
-  emit('compare', span, true)
+  emit('compare', span, id)
 }
 
 function reopen(group: GroupView) {
