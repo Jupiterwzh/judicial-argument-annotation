@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDownToLine, ArrowUpToLine, Minus, Plus, ScanLine } from '@lucide/vue'
 import type { Item, Segment, Span, Workbench } from './core'
 import { inside, overlaps } from './core/annotations'
-import { rangeNoticeKey } from './core/adjudication'
+import { rangeNoticeKey, sameItem } from './core/adjudication'
 import { splitPoint, useEdges, type EdgeTarget } from './useEdges'
 import ToolButton from './ToolButton.vue'
 import { useLabelStyles } from './labelStyle'
@@ -28,9 +28,7 @@ const scroll = ref<HTMLElement>()
 const full = ref(false)
 const preview = ref<Span>()
 const focus = ref<Span>()
-const pinned = ref<Segment[]>()
-const hovering = ref<Segment[]>()
-const candidates = computed(() => hovering.value ?? pinned.value)
+const candidates = ref<Segment[]>()
 const size = ref(19)
 const editing = computed(() => w.canEditItems && !preview.value)
 const origin = computed(() => (full.value ? 0 : w.range.start))
@@ -110,7 +108,7 @@ type Run = {
   first?: boolean
 }
 const sections = computed(() => {
-  const parts: (Run & { item?: Item; runs?: Run[] })[] = []
+  const parts: (Run & { item?: Item; runs?: Run[]; emphasized?: boolean })[] = []
   const groups = preview.value ? [] : w.groups
   const boundaries = [
     range.value.start,
@@ -122,14 +120,14 @@ const sections = computed(() => {
   if (highlighted) boundaries.push(highlighted.start, highlighted.end)
   for (const item of items ?? []) boundaries.push(item.start, item.end)
   boundaries.sort((a, b) => a - b)
-  function add(from: number, to: number, item?: Item) {
+  function add(from: number, to: number, item?: Item, emphasized = false) {
     if (from >= to) return
     const runs: Run[] = []
     let left = from
     for (const right of [...boundaries.filter((point) => point > from && point < to), to]) {
       if (left === right) continue
       const span = { start: left, end: right }
-      const match = items?.find((entry) => inside(span, entry))
+      const match = item ? undefined : items?.find((entry) => inside(span, entry))
       const index = groups.findIndex((group) => inside(span, group.span))
       const group = groups[index]
       runs.push({
@@ -147,13 +145,14 @@ const sections = computed(() => {
     }
     // 预览边界穿过命题时只拆分文字样式，编号和选中状态仍归同一片段。
     if (!item) parts.push(...runs)
-    else if (runs.length === 1) parts.push({ ...runs[0], item })
+    else if (runs.length === 1) parts.push({ ...runs[0], item, emphasized })
     else
       parts.push({
         start: from,
         active: false,
         text: '',
         item,
+        emphasized,
         runs,
         groupNumber: runs[0].groupNumber,
       })
@@ -161,11 +160,13 @@ const sections = computed(() => {
   let pos = origin.value
   for (const item of w.items) {
     if (!full.value && !inside(item, w.range)) continue
+    const candidate = items?.find((entry) => overlaps(item, entry))
+    if (candidate && !sameItem(item, candidate)) continue
     const moving = !preview.value && drag.value?.edge === 'start' && item.id === w.selectedId
     const left =
       moving && target.value && target.value.start >= pos ? target.value.start : item.start
     add(pos, left)
-    add(left, item.end, item)
+    add(left, item.end, item, !!candidate)
     pos = item.end
   }
   add(pos, full.value ? chars.value.length : w.range.end)
@@ -187,7 +188,7 @@ let fullBeforeAdjust = false
 function adjust(enabled: boolean) {
   if (enabled && !preview.value) fullBeforeAdjust = full.value
   focus.value = undefined
-  previewItems(undefined, true)
+  previewItems()
   preview.value = enabled ? { ...w.range } : undefined
   emit('adjust', enabled)
   show(enabled || fullBeforeAdjust).then(() => {
@@ -215,7 +216,7 @@ function locate() {
 let focusTimer: number | undefined
 function compare(span?: Span, temporary = false) {
   window.clearTimeout(focusTimer)
-  previewItems(undefined, true)
+  previewItems()
   focus.value = span
   if (!span) return
   if (!inside(span, w.range)) show(true)
@@ -232,13 +233,12 @@ function compare(span?: Span, temporary = false) {
 }
 onUnmounted(() => window.clearTimeout(focusTimer))
 
-function previewItems(items?: Segment[], pin = false) {
-  if (pin) pinned.value = items
-  hovering.value = pin ? undefined : items
+function previewItems(items?: Segment[]) {
+  candidates.value = items
   if (!items) return
   if (items.some((item) => !inside(item, w.range))) show(true)
   nextTick(() =>
-    source.value?.querySelector('[data-preview],.focused')?.scrollIntoView({ block: 'nearest' }),
+    source.value?.querySelector('[data-preview],.emphasized')?.scrollIntoView({ block: 'nearest' }),
   )
 }
 
@@ -246,7 +246,7 @@ watch(
   () => w.doc?.id,
   () => {
     readingPosition = 0
-    previewItems(undefined, true)
+    previewItems()
     focus.value = undefined
     full.value = false
     if (scroll.value) scroll.value.scrollTop = 0
@@ -512,7 +512,7 @@ onUnmounted(() => events.abort())
                   'pending-group': part.pending,
                   focused: part.focused,
                   previewed: part.previewLabel,
-                  masked: part.item && candidates?.some((item) => overlaps(part.item!, item)),
+                  emphasized: part.emphasized,
                   outside: !part.active && !part.runs,
                   selected: !preview && part.item?.id === w.selectedId,
                 }"
@@ -532,12 +532,7 @@ onUnmounted(() => events.abort())
                     :data-group="run.group"
                     :title="run.group && !splitting ? '查看分歧组' : undefined"
                     @click.stop="click($event, part.item, run.group)"
-                    :data-preview="run.first ? run.previewLabel : undefined"
-                    :style="run.previewLabel && labelStyles.get(run.previewLabel)"
-                    :class="[
-                      { focused: run.focused, previewed: run.previewLabel },
-                      run.active ? 'inside' : 'outside',
-                    ]"
+                    :class="[{ focused: run.focused }, run.active ? 'inside' : 'outside']"
                     >{{ run.text }}</span
                   ></template
                 ></span
@@ -628,12 +623,8 @@ onUnmounted(() => events.abort())
   color: var(--teal);
   margin-right: 16px;
 }
-#source .masked {
-  background: transparent;
-  border-color: transparent;
-}
-#source .masked::before {
-  display: none;
+#source .emphasized {
+  box-shadow: 0 0 0 2px var(--tag);
 }
 #source .previewed {
   background: var(--tint);
