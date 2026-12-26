@@ -159,9 +159,6 @@ article.related {
   border-color: var(--teal);
   background: #f8fcfb;
 }
-.unavailable:not(.related, .selected) {
-  opacity: 0.54;
-}
 @media (max-width: 960px) {
   .pane-head {
     padding: 0 6px;

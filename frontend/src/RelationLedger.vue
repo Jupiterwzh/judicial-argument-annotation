@@ -91,9 +91,6 @@ watch(
 .related {
   border-color: var(--teal);
 }
-.unavailable:not(.related) {
-  opacity: 0.55;
-}
 .formula {
   display: block;
   font:

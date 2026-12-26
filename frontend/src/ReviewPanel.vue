@@ -205,37 +205,37 @@ function tag(item: Segment) {
           v-for="(group, index) in w.groups"
           :key="group.id"
           :data-group="group.id"
-          :class="{ confirmed: group.confirmed, open: expanded.has(group.id) }"
+          :class="{ confirmed: group.confirmed }"
         >
-          <header v-if="group.confirmed">
+          <header>
             <button
               class="summary"
-              :aria-expanded="expanded.has(group.id)"
-              :disabled="disabled"
-              @click="inspect(group)"
-            >
-              <CircleCheck /><strong>第 {{ index + 1 }} 组</strong>
-              <span class="quote" :title="group.text">{{ group.text }}</span>
-              <span class="push">{{ group.summary }}</span>
-              <ChevronDown />
-            </button>
-          </header>
-          <header v-else>
-            <button
-              class="group-title"
               title="定位本组原文"
+              :aria-expanded="group.confirmed ? expanded.has(group.id) : undefined"
               :disabled="disabled"
               @click="inspect(group)"
             >
               <strong>第 {{ index + 1 }} 组</strong>
-              <span>{{ group.difference }}</span>
-              <span class="pending push">待处理</span>
+              <span
+                v-if="group.confirmed && !expanded.has(group.id)"
+                class="quote"
+                :title="group.text"
+                >{{ group.text }}</span
+              >
+              <span v-else class="difference">{{ group.difference }}</span>
+              <template v-if="group.confirmed">
+                <span class="row push"><CircleCheck />{{ group.summary }}</span>
+                <ChevronDown />
+              </template>
+              <span v-else class="pending push">待处理</span>
             </button>
           </header>
-          <template v-if="!group.confirmed || expanded.has(group.id)">
-            <div v-if="group.confirmed" class="row original-title">
-              <strong>原始条目</strong>{{ group.difference }}
-            </div>
+          <div
+            v-if="!group.confirmed || expanded.has(group.id)"
+            class="details"
+            role="group"
+            aria-label="分歧明细"
+          >
             <div class="source-controls row" role="group" aria-label="本组来源">
               <ToolButton
                 v-for="source in group.sources"
@@ -247,9 +247,10 @@ function tag(item: Segment) {
                     ? '移除该标注者在本组的全部条目，包括多人标注的条目'
                     : '补齐该标注者在本组的全部条目'
                 "
-                :disabled="locked || group.confirmed"
-                :disabled-reason="group.confirmed ? '本组已确认，仅可预览' : source.reason"
-                :aria-description="group.confirmed ? undefined : source.reason"
+                :class="{ 'preview-only': group.confirmed && !source.reason }"
+                :disabled="disabled || (locked && !group.confirmed)"
+                :disabled-reason="source.reason || (group.confirmed ? '本组已确认，仅可预览' : '')"
+                :aria-description="source.reason"
                 :explain-on-click="!!source.reason"
                 @pointermove="hover($event, source)"
                 @pointerleave="hover($event)"
@@ -263,15 +264,15 @@ function tag(item: Segment) {
               class="choice"
               :class="{
                 kept: selected,
-                unavailable: !group.confirmed && reason,
+                'preview-only': group.confirmed && !reason,
                 highlighted: highlighted.includes(item.id),
               }"
               :aria-pressed="selected"
               :hint="selected ? '点击取消保留' : '点击保留此条'"
               :disabled="disabled || (locked && !group.confirmed)"
-              :disabled-reason="group.confirmed ? '本组已确认，仅可预览' : reason"
-              :aria-description="(!group.confirmed && reason) || undefined"
-              :explain-on-click="!group.confirmed && !!reason"
+              :disabled-reason="reason || (group.confirmed ? '本组已确认，仅可预览' : '')"
+              :aria-description="reason || undefined"
+              :explain-on-click="!!reason"
               @pointermove="hover($event, item)"
               @pointerleave="hover($event)"
               @click="toggle(group.id, item.id)"
@@ -340,7 +341,7 @@ function tag(item: Segment) {
                 >
               </footer>
             </template>
-          </template>
+          </div>
         </article>
       </div>
     </template>
@@ -375,45 +376,41 @@ function tag(item: Segment) {
 }
 .comparisons {
   overflow-anchor: none;
+  --card-inset: clamp(8px, 2.4cqi, 12px);
 }
-.comparisons article.confirmed {
-  padding: 0;
-  background: #f7fbfa;
+.details {
+  padding: 0 var(--card-inset) var(--card-inset);
 }
-.comparisons article.confirmed.open {
-  padding: 0 12px 12px;
-  background: white;
-}
-.group-title,
 .summary {
   width: 100%;
   justify-content: flex-start;
   gap: 8px;
   text-align: left;
-}
-.group-title {
-  padding: 0;
-  min-height: 24px;
-  flex-wrap: wrap;
-}
-.summary {
-  padding: 10px 12px;
+  padding: 10px var(--card-inset);
+  border: none;
+  min-height: 44px;
   color: var(--teal);
 }
-.open .summary {
-  padding-inline: 0;
+.summary .row {
+  gap: 4px;
 }
-.summary[aria-expanded='true'] svg:last-child {
+.summary[aria-expanded='false']:not(:hover) {
+  background: #f7fbfa;
+}
+.summary[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);
 }
-.quote {
+.quote,
+.difference {
   font-weight: 400;
   color: var(--gray);
+}
+.difference {
+  white-space: normal;
+}
+.quote {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.original-title {
-  margin-top: 6px;
 }
 .modified-note {
   margin: 10px 0 4px;
@@ -472,7 +469,6 @@ function tag(item: Segment) {
   padding: 4px var(--inset) 16px;
 }
 .comparisons article {
-  padding: 12px;
   color: var(--gray);
   font-size: 13px;
   margin-bottom: 14px;
@@ -484,7 +480,7 @@ header strong {
 .source-controls {
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  padding-top: 4px;
 }
 .source-controls button {
   min-height: 28px;
@@ -510,9 +506,7 @@ header strong {
 .source-controls button:hover {
   border-color: var(--teal);
 }
-.confirmed .source-controls button,
-.confirmed .choice {
-  opacity: 1;
+.confirmed .preview-only {
   cursor: default;
 }
 .choice {
@@ -555,19 +549,9 @@ header strong {
 .choice:focus-within {
   border-color: var(--teal);
 }
-.choice.unavailable {
-  background: #f7f9fb;
-  opacity: 1;
-}
 .choice.highlighted {
   border-color: var(--teal);
   box-shadow: inset 3px 0 var(--teal);
-}
-.choice.unavailable .excerpt {
-  color: var(--gray);
-}
-.choice.unavailable .tag {
-  filter: grayscale(1);
 }
 .excerpt {
   white-space: pre-wrap;
@@ -638,11 +622,6 @@ td:first-child {
   }
   .status {
     font-size: 12px;
-  }
-}
-@container (max-width:445px) {
-  .comparisons article {
-    padding: 8px;
   }
 }
 @media (max-width: 825px) {
